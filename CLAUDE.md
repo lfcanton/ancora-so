@@ -1,6 +1,8 @@
-# Job Board
+# ancora (repo: job-board)
 
 A free aggregator of product design and UX jobs, worldwide with a Europe focus: every relevant listing from the sources we cover, well filtered, always fresh, linking out to the original. `docs/brief.md` is the source of truth for the product, constraints, working rules and phases. Read it before any work.
+
+**Name (J91):** the product is **ancora**, always lowercase, also at the start of a sentence. Domain `ancora.so`, contact `hello@ancora.so`. "Job Board" was a placeholder: replace it in user-facing copy and docs as you touch them; repo and folder names stay `job-board`.
 
 ## Talking to the founder
 
