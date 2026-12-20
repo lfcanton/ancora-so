@@ -526,11 +526,13 @@ function buildFixture(): SnapshotSource {
       level: levelOf(posting.level),
       work_mode: posting.mode,
       remote_from: posting.remoteFrom,
-      locations: posting.locations.map((location) => {
+      locations: posting.locations.map((location, locationIndex) => {
         const base = locationOf(location);
+        const locationQuery =
+          posting.locations.length > 1 ? `?loc=${locationIndex}` : '';
         return {
           ...base,
-          apply_url: `https://careers.${company.website}/jobs/${posting.id}`,
+          apply_url: `https://careers.${company.website}/jobs/${posting.id}${locationQuery}`,
           loc_key: `${posting.id}:${sha256Hex(
             `${posting.id}:${base.city}:${base.country}:${base.region}`,
           ).slice(0, 16)}`,

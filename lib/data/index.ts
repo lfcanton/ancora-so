@@ -134,6 +134,12 @@ export interface UnavailableResult {
   verified_at: string | null;
   expires_at: string | null;
   checked_age_minutes: number | null;
+  /**
+   * Posting title when the member row or detail blob is still known to the
+   * generation (W5: used only to build its canonical facts-page redirect).
+   * Absent for known-ID index entries that left the view.
+   */
+  title?: string;
 }
 
 export interface ClosedResult {
@@ -390,6 +396,7 @@ export function getJob(
           verified_at: null,
           expires_at: null,
           checked_age_minutes: null,
+          title: row.title,
         };
       }
       if (isExpired(receipt, nowMs)) {
@@ -400,6 +407,7 @@ export function getJob(
           verified_at: receipt.verified_at,
           expires_at: receipt.expires_at,
           checked_age_minutes: ageMinutes(receipt.verified_at, nowMs),
+          title: row.title,
         };
       }
       const detail = source.details[id];
@@ -411,6 +419,7 @@ export function getJob(
           verified_at: receipt.verified_at,
           expires_at: receipt.expires_at,
           checked_age_minutes: ageMinutes(receipt.verified_at, nowMs),
+          title: row.title,
         };
       }
       const company =
