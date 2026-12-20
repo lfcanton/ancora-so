@@ -7,17 +7,27 @@
 import type { JobFacts } from '../../components/product/FactsBody';
 import { workModeLabel } from './format';
 
+function knownCompanyName(company: JobFacts['company']): string | null {
+  const name = company.name?.trim() ?? '';
+  if (name === '' || name === 'Not stated') return null;
+  return name;
+}
+
 export function jobMetaTitle(
   job: Pick<JobFacts, 'title' | 'company'>,
 ): string {
-  return `${job.title} at ${job.company.name} · Job Board`;
+  const company = knownCompanyName(job.company);
+  return company
+    ? `${job.title} at ${company} · Job Board`
+    : `${job.title} · Job Board`;
 }
 
 export function jobMetaDescription(job: JobFacts): string {
   const cities = job.locations
     .map((location) => location.city.trim())
     .filter(Boolean);
-  const firstSentence = `${job.title} at ${job.company.name}${
+  const company = knownCompanyName(job.company);
+  const firstSentence = `${job.title}${company ? ` at ${company}` : ''}${
     cities.length > 0 ? ` in ${cities.join(', ')}` : ''
   }.`;
 

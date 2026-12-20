@@ -571,6 +571,20 @@ test('axe: 0 serious/critical for every state at 1280 and 390, light and dark', 
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ colorScheme });
+        // Hydration commits the native `indeterminate` property that matches
+        // aria-checked="mixed" on section checkboxes; axe checks the DOM
+        // property, so wait for it instead of racing the SSR HTML.
+        await expect
+          .poll(() =>
+            page.evaluate(() =>
+              Array.from(
+                document.querySelectorAll<HTMLInputElement>(
+                  'input[type="checkbox"][aria-checked="mixed"]',
+                ),
+              ).every((input) => input.indeterminate),
+            ),
+          )
+          .toBe(true);
         const results = await new AxeBuilder({ page }).analyze();
         const serious = results.violations.filter(
           (violation) =>

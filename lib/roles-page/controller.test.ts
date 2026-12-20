@@ -232,6 +232,18 @@ describe('roles controller state and transitions', () => {
     expect(resetState.resolvedRegion).toBe('Europe');
     expect(historyIntent(afterBack, resetState)).toBe('push');
   });
+
+  test('routeChanged to the state already shown keeps the same state (peek pop no-op)', () => {
+    const url = `/?roles=${roleKey}&levels=Senior`;
+    const state = createRolesState(routeFrom(url, 'Europe'), {
+      regionFromLocation: 'Europe',
+    });
+    const same = reduce(state, {
+      type: 'routeChanged',
+      route: routeFrom(url, 'Europe'),
+    });
+    expect(same).toBe(state);
+  });
 });
 
 describe('historyIntent', () => {

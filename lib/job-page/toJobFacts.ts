@@ -10,13 +10,14 @@
  * Unknown fields stay null/empty so FactsBody renders "Not stated" (AC-D5).
  * `closed` stays undefined: open pages only, the closed state is W4b.
  */
-import type { JobPayload } from '../data';
+import type { ClosedResult, JobPayload } from '../data';
 import type {
   JobBasics,
   JobCompany,
   JobFacts,
   JobFromPosting,
   JobLocation,
+  SimilarRole,
 } from '../../components/product/FactsBody';
 import {
   checkedFallbackLabel,
@@ -84,6 +85,60 @@ function toCompany({ job, company }: JobPayload): JobCompany {
     country: company?.country_name ?? company?.country ?? null,
     hiringSystem: job.source ?? null,
   };
+}
+
+function toSimilarRoles(result: ClosedResult): SimilarRole[] {
+  return (result.similar_roles ?? []).slice(0, 4).map((role) => ({
+    id: role.id,
+    title: role.title,
+    company: role.company,
+    location: role.locations[0]?.city ?? null,
+    logo: role.logo,
+    level: role.level,
+    href: role.href,
+  }));
+}
+
+/**
+ * Confirmed closure (AC-D2, AC-K13): same JobFacts shape as the open page,
+ * with the closed date and up to four similar open roles from getJob. No
+ * posting facts exist for a closed tombstone, so optional facts stay empty
+ * and FactsBody reads "Not stated" (principle 1).
+ */
+export function toClosedJobFacts(result: ClosedResult): JobFacts {
+  const { tombstone } = result;
+  return {
+    id: tombstone.id,
+    title: tombstone.title,
+    company: {
+      name: tombstone.company,
+      logo: null,
+      website: null,
+      industry: null,
+      founded: null,
+      headquarters: null,
+      size: null,
+      sizeYear: null,
+      country: null,
+      hiringSystem: null,
+    },
+    locations: [],
+    receipt: { checkedAgeMinutes: null },
+    allowSummary: false,
+    summary: null,
+    focusTags: [],
+    basics: null,
+    fromPosting: null,
+    closed: {
+      closedOn: formatShortDateUtc(tombstone.closed_at) ?? '',
+      similarRoles: toSimilarRoles(result),
+    },
+  };
+}
+
+/** "See all roles" target for a closed job, from the field of its similar roles. */
+export function closedJobField(result: ClosedResult): string {
+  return result.similar_roles?.[0]?.field ?? '';
 }
 
 export function toJobFacts(payload: JobPayload): JobFacts {

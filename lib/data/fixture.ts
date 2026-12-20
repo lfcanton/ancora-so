@@ -159,13 +159,17 @@ function boardIdFor(company: { id: string; ats: string }): string {
 }
 
 function slugify(title: string): string {
-  return title
+  const slug = title
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+  return slug === '' ? 'job' : slug;
 }
+
+/** Exported for the list-href tests: the same fallback rule as slugifyJobTitle. */
+export const slugifyFixtureTitle = slugify;
 
 function formatSalary(salary: Salary | null): string | null {
   if (!salary) return null;

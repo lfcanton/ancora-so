@@ -11,9 +11,12 @@ import {
   type RefObject,
 } from 'react';
 import { Button } from '../../primitives/Button';
+import { EmptyState } from '../../primitives/EmptyState';
 import { Surface } from '../../primitives/Surface';
+import { UNAVAILABLE_TITLE } from '../../../lib/job-page/format';
 import { FactsBody } from '../FactsBody';
 import type { JobFacts, ReportState } from '../FactsBody';
+import { focusAfterPeek } from './focus';
 
 const useIsoLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -21,8 +24,12 @@ const useIsoLayoutEffect =
 /** Scroll distance over which the peek head goes from rest to compact (J70). */
 const COMPRESS_DISTANCE = 96;
 
-export interface PeekProps {
-  job: JobFacts;
+export interface PeekUnavailable {
+  /** "Last checked …" line, computed by the caller (SSR absolute, client age). */
+  description?: string;
+}
+
+interface PeekBaseProps {
   /** Zero-based position in the current results list. */
   index: number;
   /** Number of roles in the current results list. */
@@ -32,14 +39,35 @@ export interface PeekProps {
   onClose: () => void;
   /**
    * Row link that receives focus when the peek closes (R11, J64). If it is
-   * missing or detached, focus moves to the first `[data-row-list]` container,
-   * then to `document.body`.
+   * missing or detached, focus moves to the list's active (or first) row link,
+   * never to the list container or document.body (backlog 81).
    */
   returnFocusRef: RefObject<HTMLElement | null>;
   reportState?: ReportState;
   onReportClosed?: () => void;
+  /** Route-driven peeks remount per URL; announce the current position at once. */
+  announcePositionOnMount?: boolean;
+  /**
+   * True when the peeked role is not in the current filtered list (W4b-4):
+   * hide "Role n of N" and disable J/K and the Prev/Next buttons rather than
+   * showing a false position.
+   */
+  positionHidden?: boolean;
   className?: string;
 }
+
+export interface PeekJobProps extends PeekBaseProps {
+  job: JobFacts;
+  unavailable?: undefined;
+}
+
+export interface PeekUnavailableProps extends PeekBaseProps {
+  /** Unavailable (expired/known) state shown inside the panel instead of facts. */
+  unavailable: PeekUnavailable;
+  job?: undefined;
+}
+
+export type PeekProps = PeekJobProps | PeekUnavailableProps;
 
 function isTypingTarget(active: Element | null): boolean {
   if (!(active instanceof HTMLElement)) return false;
@@ -84,20 +112,38 @@ interface PeekBarProps {
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
+  announceOnMount?: boolean;
+  positionHidden?: boolean;
 }
 
-function PeekBar({ index, total, onPrev, onNext, onClose }: PeekBarProps) {
-  const prevDisabled = index <= 0;
-  const nextDisabled = index >= total - 1;
-  const [positionAnnouncement, setPositionAnnouncement] = useState('');
-  const lastPositionRef = useRef(`${index}:${total}`);
+function PeekBar({
+  index,
+  total,
+  onPrev,
+  onNext,
+  onClose,
+  announceOnMount = false,
+  positionHidden = false,
+}: PeekBarProps) {
+  const showPosition = !positionHidden;
+  const prevDisabled = !showPosition || index <= 0;
+  const nextDisabled = !showPosition || index >= total - 1;
+  const [positionAnnouncement, setPositionAnnouncement] = useState(
+    announceOnMount && showPosition ? `Role ${index + 1} of ${total}` : '',
+  );
+  const lastPositionRef = useRef(showPosition ? `${index}:${total}` : '');
 
   useEffect(() => {
+    if (!showPosition) {
+      lastPositionRef.current = '';
+      return;
+    }
     const position = `${index}:${total}`;
     if (lastPositionRef.current === position) return;
     lastPositionRef.current = position;
     setPositionAnnouncement(`Role ${index + 1} of ${total}`);
-  }, [index, total]);
+  }, [index, total, showPosition]);
+  const liveAnnouncement = showPosition ? positionAnnouncement : '';
 
   return (
     <div
@@ -124,19 +170,21 @@ function PeekBar({ index, total, onPrev, onNext, onClose }: PeekBarProps) {
         onClick={onNext}
         className={`${PEEK_TOUCH_HIT_CLASS} jb:max-[760px]:ml-16`}
       />
-      <span
-        data-peek-position=""
-        className="jb:ml-(--jb-stack-related) jb:tabular-nums"
-      >
-        {index + 1} of {total}
-      </span>
+      {showPosition ? (
+        <span
+          data-peek-position=""
+          className="jb:ml-(--jb-stack-related) jb:tabular-nums"
+        >
+          {index + 1} of {total}
+        </span>
+      ) : null}
       <span
         role="status"
         aria-live="polite"
         data-peek-position-status=""
         className="jb:sr-only"
       >
-        {positionAnnouncement}
+        {liveAnnouncement}
       </span>
       <span className="jb:flex-1" aria-hidden="true" />
       <Button
@@ -159,18 +207,24 @@ function PeekBar({ index, total, onPrev, onNext, onClose }: PeekBarProps) {
  * return, and the scroll-linked compression of the sticky head over the
  * first 96 px of its own scroll. The panel never traps focus.
  */
-export function Peek({
-  job,
-  index,
-  total,
-  onPrev,
-  onNext,
-  onClose,
-  returnFocusRef,
-  reportState = 'idle',
-  onReportClosed,
-  className,
-}: PeekProps) {
+export function Peek(props: PeekProps) {
+  const {
+    index,
+    total,
+    onPrev,
+    onNext,
+    onClose,
+    returnFocusRef,
+    reportState = 'idle',
+    onReportClosed,
+    announcePositionOnMount = false,
+    positionHidden = false,
+    className,
+  } = props;
+  const job = 'job' in props ? props.job : undefined;
+  const unavailable =
+    'unavailable' in props ? props.unavailable : undefined;
+  const jobId = job?.id;
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const rootId = `peek-root-${reactId}`;
   const frameRef = useRef(0);
@@ -281,13 +335,15 @@ export function Peek({
     const root = getRoot();
     if (!root) return;
     root.scrollTop = 0;
-    const title = root.querySelector<HTMLElement>('[data-facts-title]');
+    const title = root.querySelector<HTMLElement>(
+      '[data-facts-title], [data-peek-focus]',
+    );
     title?.focus({ preventScroll: true });
-  }, [getRoot, job.id]);
+  }, [getRoot, jobId]);
 
   useIsoLayoutEffect(() => {
     measureHead();
-  }, [measureHead, job, reportState]);
+  }, [measureHead, job, unavailable, reportState]);
 
   useEffect(() => {
     const root = getRoot();
@@ -329,17 +385,7 @@ export function Peek({
 
   const close = useCallback(() => {
     onClose();
-    const preferred = returnFocusRef.current;
-    if (preferred?.isConnected && typeof preferred.focus === 'function') {
-      preferred.focus();
-      return;
-    }
-    const list = document.querySelector<HTMLElement>('[data-row-list]');
-    if (list?.isConnected && typeof list.focus === 'function') {
-      list.focus();
-      return;
-    }
-    document.body.focus();
+    focusAfterPeek(returnFocusRef.current);
   }, [onClose, returnFocusRef]);
 
   useEffect(() => {
@@ -359,6 +405,7 @@ export function Peek({
         close();
         return;
       }
+      if (positionHidden) return;
       const key = event.key.toLowerCase();
       if (key === 'j') {
         if (index < total - 1) {
@@ -376,7 +423,7 @@ export function Peek({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [close, getRoot, index, onNext, onPrev, total]);
+  }, [close, getRoot, index, onNext, onPrev, total, positionHidden]);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Tab' || event.shiftKey) return;
@@ -403,22 +450,55 @@ export function Peek({
       className={[ROOT_CLASSES, className].filter(Boolean).join(' ')}
       onKeyDown={handleKeyDown}
     >
-      <FactsBody
-        job={job}
-        headingLevel="h2"
-        inPeek
-        reportState={reportState}
-        onReportClosed={onReportClosed}
-        headSlot={
-          <PeekBar
-            index={index}
-            total={total}
-            onPrev={onPrev}
-            onNext={onNext}
-            onClose={close}
+      {unavailable !== undefined ? (
+        <>
+          <div data-peek-head="">
+            <PeekBar
+              index={index}
+              total={total}
+              onPrev={onPrev}
+              onNext={onNext}
+              onClose={close}
+              announceOnMount={announcePositionOnMount}
+              positionHidden={positionHidden}
+            />
+          </div>
+          <EmptyState
+            kind="section"
+            as="h2"
+            icon="rotate-cw"
+            title={
+              <span
+                data-peek-focus=""
+                tabIndex={-1}
+                className="jb:outline-none"
+              >
+                {UNAVAILABLE_TITLE}
+              </span>
+            }
+            description={unavailable.description}
           />
-        }
-      />
+        </>
+      ) : (
+        <FactsBody
+          job={job as JobFacts}
+          headingLevel="h2"
+          inPeek
+          reportState={reportState}
+          onReportClosed={onReportClosed}
+          headSlot={
+            <PeekBar
+              index={index}
+              total={total}
+              onPrev={onPrev}
+              onNext={onNext}
+              onClose={close}
+              announceOnMount={announcePositionOnMount}
+              positionHidden={positionHidden}
+            />
+          }
+        />
+      )}
     </Surface>
   );
 }

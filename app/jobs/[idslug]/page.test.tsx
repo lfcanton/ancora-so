@@ -107,4 +107,49 @@ describe('job facts page route', () => {
     });
     expect(metadata.robots).toEqual({ index: true, follow: true });
   });
+
+  test('a mixed-case slug permanently redirects to the canonical path (W4a-2)', async () => {
+    await expect(
+      Page(props('p1-Senior-Product-Designer')),
+    ).rejects.toThrow('NEXT_REDIRECT:/jobs/p1-senior-product-designer');
+    expect(navigationMocks.permanentRedirect).toHaveBeenCalledWith(
+      '/jobs/p1-senior-product-designer',
+    );
+  });
+
+  test('closed job renders the closed state with similar open roles, no Apply and the field link', async () => {
+    const element = (await Page(
+      props('p99-senior-product-designer-checkout'),
+    )) as ReactElement;
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain('Closed on Dec 17 · no longer at Pantry &amp; Co');
+    expect(html).toContain('Similar open roles');
+    expect(html).toContain('see all roles');
+    expect(html).toContain('href="/"');
+    expect(html).toContain('href="/jobs/');
+    expect(html).not.toContain('/out/');
+    expect(html).not.toContain('Open posting');
+    expect(html).not.toContain('Report as closed');
+  });
+
+  test('unavailable job renders the contracts copy with an absolute UTC fallback and no fresh dot or Apply', async () => {
+    const element = (await Page(props('p18-senior-product-designer'))) as ReactElement;
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain("We can&#x27;t confirm this role is still open");
+    expect(html).toContain('Last checked');
+    expect(html).toContain('UTC');
+    expect(html).not.toMatch(/\b\d+\s+(?:min|h|d)\s+ago\b/);
+    expect(html).not.toContain('data-mark-status="fresh"');
+    expect(html).not.toContain('/out/');
+    expect(html).not.toContain('Open posting');
+    expect(html).toContain('see all roles');
+  });
+
+  test('known-unavailable job also renders the unavailable state with the last check time', async () => {
+    const element = (await Page(props('p98-anything'))) as ReactElement;
+    const html = renderToStaticMarkup(element);
+    expect(html).toContain("We can&#x27;t confirm this role is still open");
+    expect(html).toContain('Last checked Dec 20, 02:00 UTC');
+    expect(html).not.toContain('/out/');
+  });
 });

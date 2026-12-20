@@ -35,6 +35,21 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+const navigationMocks = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  pathname: { current: '/' },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: navigationMocks.push,
+    replace: navigationMocks.replace,
+    refresh: vi.fn(),
+  }),
+  usePathname: () => navigationMocks.pathname.current,
+}));
+
 interface PendingCall {
   state: RolesState;
   options: LoadOptions;
@@ -175,6 +190,9 @@ beforeEach(() => {
       dispatchEvent: vi.fn(() => false),
     })),
   });
+  navigationMocks.pathname.current = '/';
+  navigationMocks.push.mockClear();
+  navigationMocks.replace.mockClear();
   window.history.replaceState(null, '', '/');
   pushStateSpy = vi.spyOn(window.history, 'pushState');
 });

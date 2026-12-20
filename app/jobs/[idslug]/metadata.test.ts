@@ -65,4 +65,47 @@ describe('job page metadata', () => {
       expect(metadata.robots).toEqual({ index: false });
     }
   });
+
+  test('closed, expired, unavailable and error states are noindex', () => {
+    const closed = jobMetadata({
+      idslug: 'p99-senior-product-designer-checkout',
+      now: FIXTURE_NOW,
+    });
+    expect(closed.title).toBe(
+      'Senior Product Designer, Checkout at Pantry & Co · Job Board',
+    );
+    expect(closed.robots).toEqual({ index: false });
+    expect(closed.alternates).toBeUndefined();
+
+    for (const idslug of [
+      'p18-senior-product-designer',
+      'p98-anything',
+    ]) {
+      const metadata = jobMetadata({ idslug, now: FIXTURE_NOW });
+      expect(metadata.title).toBe('Role unavailable · Job Board');
+      expect(metadata.robots).toEqual({ index: false });
+      expect(metadata.alternates).toBeUndefined();
+    }
+
+    // W4b-10: a transient getJob error fails closed to unavailable, not 404.
+    const errored = jobMetadata({
+      idslug: 'p1-senior-product-designer',
+      now: 'not-a-date',
+    });
+    expect(errored.title).toBe('Role unavailable · Job Board');
+    expect(errored.robots).toEqual({ index: false });
+  });
+
+  test('open metadata accepts a mixed-case slug on the canonical route (W4a-2)', () => {
+    const metadata = jobMetadata({
+      idslug: 'p1-Senior-Product-Designer',
+      now: FIXTURE_NOW,
+    });
+    expect(metadata.title).toBe(
+      'Senior Product Designer at Lumen Health · Job Board',
+    );
+    expect(metadata.alternates).toEqual({
+      canonical: '/jobs/p1-senior-product-designer',
+    });
+  });
 });

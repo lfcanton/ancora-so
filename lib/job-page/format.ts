@@ -113,6 +113,42 @@ export function ageMinutesSince(
   return Math.max(0, (nowMs - verifiedMs) / 60000);
 }
 
+/** Relative age label matching Fuse's copy, for example "10 min", "3 h", "2 d". */
+export function formatAgeMinutes(ageMinutes: number): string {
+  const minutes = Math.max(0, ageMinutes);
+  const hours = minutes / 60;
+  if (hours < 1) return `${Math.max(1, Math.round(minutes))} min`;
+  if (hours < 48) return `${Math.ceil(hours)} h`;
+  return `${Math.round(hours / 24)} d`;
+}
+
+export const UNAVAILABLE_TITLE = "We can't confirm this role is still open";
+
+/**
+ * "Last checked …" line for the unavailable state. Without `nowMs` (SSR) it
+ * is a neutral absolute UTC time, never a relative age; with the client's
+ * anchored clock it is the relative age from the last healthy check.
+ */
+export function unavailableLastCheckedLine(
+  timestamp: string | null | undefined,
+  nowMs?: number | null,
+): string {
+  if (!timestamp) return 'Last checked time not stated.';
+  if (
+    typeof nowMs === 'number' &&
+    Number.isFinite(nowMs)
+  ) {
+    const ageMinutes = ageMinutesSince(timestamp, nowMs);
+    if (ageMinutes !== null) {
+      return `Last checked ${formatAgeMinutes(ageMinutes)} ago.`;
+    }
+  }
+  const fallback = checkedFallbackLabel(timestamp);
+  return fallback
+    ? `Last checked ${fallback}.`
+    : 'Last checked time not stated.';
+}
+
 /** Whole days from now until an ISO date (used only for tests and metadata). */
 export function daysUntil(
   target: string | null | undefined,

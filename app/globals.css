@@ -476,13 +476,9 @@
     (100% - var(--jb-peek-logo) - var(--jb-stack-related)) / var(--jb-peek-s)
   );
   font-size: var(--jb-text-page-title);
-  line-height: calc(
-    var(--jb-text-page-title--line-height) +
-      (
-        var(--jb-text-section--line-height) -
-          var(--jb-text-page-title--line-height)
-      ) * var(--jb-peek-c)
-  );
+  /* Backlog 79: keep the full 24 px title line height at the compact end
+     state so descenders are never sliced by the ellipsis box. */
+  line-height: var(--jb-text-page-title--line-height);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -497,12 +493,9 @@
 }
 
 [data-peek][data-peek-ready='true'] [data-peek-head] [data-fhead] [data-facts-title] {
-  height: calc(
-    var(--jb-peek-title-h, var(--jb-text-page-title--line-height)) +
-      (
-        var(--jb-text-section--line-height) -
-          var(--jb-peek-title-h, var(--jb-text-page-title--line-height))
-      ) * var(--jb-peek-c)
+  height: max(
+    var(--jb-peek-title-h, var(--jb-text-page-title--line-height)),
+    var(--jb-text-page-title--line-height)
   );
   overflow: hidden;
 }

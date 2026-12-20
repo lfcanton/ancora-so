@@ -5,6 +5,7 @@ import {
   jobMetaDescription,
   jobMetaTitle,
   parseJobIdSlug,
+  toClosedJobFacts,
   toJobFacts,
 } from '@/lib/job-page';
 
@@ -17,9 +18,10 @@ export interface JobMetadataInput {
 }
 
 /**
- * Metadata for an open job facts page (spec §2 indexing, AC-K23): canonical
- * clean URL, index/follow and a description built from the facts only.
- * Non-open states are W4b; for now they return the not-found metadata.
+ * Metadata for a job facts page (spec §2 indexing, AC-K23): open jobs get the
+ * canonical clean URL, index/follow and a description built from the facts
+ * only. Closed (410) and unavailable (200) states are noindex; unknown ids
+ * and malformed paths get the not-found metadata (also noindex).
  */
 export function jobMetadata({
   idslug,
@@ -34,6 +36,19 @@ export function jobMetadata({
     now: now ?? requestNow().toISOString(),
     ...(source !== undefined ? { source } : {}),
   });
+  if (result.status === 'closed') {
+    const facts = toClosedJobFacts(result);
+    return {
+      title: jobMetaTitle(facts),
+      robots: { index: false },
+    };
+  }
+  if (result.status === 'unavailable' || result.status === 'error') {
+    return {
+      title: 'Role unavailable · Job Board',
+      robots: { index: false },
+    };
+  }
   if (result.status !== 'ok') {
     return { title: 'Not found · Job Board', robots: { index: false } };
   }

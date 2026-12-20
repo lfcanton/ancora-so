@@ -2,11 +2,21 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { FactsBody } from '@/components/product/FactsBody';
-import { getJob, type DataResult, type JobPayload } from '@/lib/data';
-import { FIXTURE_NOW, FIXTURE_SOURCE } from '@/lib/data/fixture';
+import {
+  getJob,
+  type DataResult,
+  type JobPayload,
+} from '@/lib/data';
+import {
+  FIXTURE_CLOSED_ID,
+  FIXTURE_NOW,
+  FIXTURE_SOURCE,
+} from '@/lib/data/fixture';
 import { TAXONOMY } from '@/lib/taxonomy';
 import { withFieldStatus } from '@/tests/fixtures/taxonomy';
-import { toJobFacts } from './toJobFacts';
+import { closedJobField, toClosedJobFacts, toJobFacts } from './toJobFacts';
+import { allRolesHrefForField } from './slug';
+import { jobMetaDescription, jobMetaTitle } from './seo';
 
 afterEach(() => {
   cleanup();
@@ -207,5 +217,73 @@ describe('toJobFacts', () => {
     expect(facts.title).toBe('Senior Product Designer');
     expect(facts.company.name).toBe('Lumen Health');
     expect(facts.locations).toHaveLength(1);
+  });
+
+  test('closed result maps the tombstone, closed date and up to 4 open similar roles', () => {
+    const result = getJob(FIXTURE_CLOSED_ID, { now: FIXTURE_NOW });
+    expect(result.status).toBe('closed');
+    if (result.status !== 'closed') return;
+    const facts = toClosedJobFacts(result);
+    expect(facts.id).toBe(FIXTURE_CLOSED_ID);
+    expect(facts.title).toBe('Senior Product Designer, Checkout');
+    expect(facts.company.name).toBe('Pantry & Co');
+    expect(facts.closed?.closedOn).toBe('Dec 17');
+    expect(facts.closed?.similarRoles?.length).toBeLessThanOrEqual(4);
+    expect(facts.closed?.similarRoles?.length).toBeGreaterThan(0);
+    for (const role of facts.closed?.similarRoles ?? []) {
+      expect(role.id).not.toBe(FIXTURE_CLOSED_ID);
+      expect(role.id).not.toBe('p18');
+      expect(role.href.startsWith('/jobs/')).toBe(true);
+      expect(role.company.length).toBeGreaterThan(0);
+    }
+    expect(closedJobField(result)).toBe('design');
+    expect(
+      allRolesHrefForField(closedJobField(result)),
+    ).toBe('/');
+
+    const { container } = render(
+      <FactsBody job={facts} allRolesHref="/" />,
+    );
+    expect(
+      container.querySelector('[data-receipt="closed"]')?.textContent,
+    ).toBe('Closed on Dec 17 · no longer at Pantry & Co');
+    expect(container.querySelectorAll('[data-closed-similar] [data-row]').length)
+      .toBe(facts.closed?.similarRoles?.length);
+    expect(container.querySelector('a[href^="/out/"]')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Report as closed' }),
+    ).toBeNull();
+    expect(screen.getByRole('link', { name: 'see all roles' }).getAttribute('href'))
+      .toBe('/');
+  });
+
+  test('a closed result with more than 4 similar ids is capped at 4', () => {
+    const result = getJob(FIXTURE_CLOSED_ID, { now: FIXTURE_NOW });
+    expect(result.status).toBe('closed');
+    if (result.status !== 'closed') return;
+    const base = result.similar_roles?.[0];
+    expect(base).toBeDefined();
+    if (!base) return;
+    const many = Array.from({ length: 6 }, (_, index) => ({
+      ...base,
+      id: `p-similar-${index}`,
+      card_id: `card-similar-${index}`,
+    }));
+    const facts = toClosedJobFacts({ ...result, similar_roles: many });
+    expect(facts.closed?.similarRoles).toHaveLength(4);
+  });
+
+  test('missing company drops "at …" from the tab title and description (W4a-6)', () => {
+    const payload = okPayload(getJob('p1', { now: FIXTURE_NOW }));
+    const facts = toJobFacts({ ...payload, company: null });
+    expect(facts.company.name).toBe('Not stated');
+    expect(jobMetaTitle(facts)).toBe('Senior Product Designer · Job Board');
+    expect(jobMetaDescription(facts)).toContain(
+      'Senior Product Designer in Berlin.',
+    );
+    expect(jobMetaDescription(facts)).not.toContain('at Not stated');
+    expect(jobMetaTitle(toJobFacts(payload))).toBe(
+      'Senior Product Designer at Lumen Health · Job Board',
+    );
   });
 });

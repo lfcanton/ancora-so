@@ -162,6 +162,24 @@ export const ClosedJob = meta.story({
   render: () => <DemoPeek jobs={[CLOSED_JOB]} initialIndex={0} />,
 });
 
+export const Unavailable = meta.story({
+  render: () => (
+    <div className="jb:min-h-screen jb:bg-surface-shell jb:p-16 jb:font-sans jb:text-text-primary">
+      <div className="jb:w-[calc(420*1px)] jb:max-w-full">
+        <Peek
+          unavailable={{ description: 'Last checked 10 h ago.' }}
+          index={0}
+          total={1}
+          onPrev={() => {}}
+          onNext={() => {}}
+          onClose={() => {}}
+          returnFocusRef={{ current: null }}
+        />
+      </div>
+    </div>
+  ),
+});
+
 export const LongTitle = meta.story({
   render: () => <DemoPeek jobs={[LONG_TITLE_JOB]} initialIndex={0} />,
 });

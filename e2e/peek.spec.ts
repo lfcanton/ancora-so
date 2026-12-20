@@ -91,6 +91,8 @@ async function measurePeek(page: Page) {
       titleHeight: titleStyle.height,
       titleScrollWidth: title.scrollWidth,
       titleClientWidth: title.clientWidth,
+      titleScrollHeight: title.scrollHeight,
+      titleClientHeight: title.clientHeight,
       titleRectRight: titleRect.right,
       fsubPaddingLeft: getComputedStyle(fsub).paddingLeft,
       fsubHeight: fsubRect.height,
@@ -245,15 +247,20 @@ for (const viewport of [
     expect(compact.headBoxShadow).toContain('rgb(235, 237, 240)');
     expect(Math.round(compact.logoWidth)).toBe(24);
     expect(Math.round(compact.logoHeight)).toBe(24);
-    // The title keeps its 24 px layout font and reaches 15 px by transform only.
+    // The title keeps its 24 px layout font and full line height and reaches
+    // 15 px by transform only; the box no longer slices descenders (backlog 79).
     expect(compact.titleFontSize).toBe(24);
-    expect(compact.titleLineHeight).toBe('22px');
+    expect(compact.titleLineHeight).toBe('32px');
     expect(compact.titleTransform).not.toBe('none');
     expect(compact.titleScale).toBeCloseTo(0.625, 3);
     expect(compact.titleVisualFontSize).toBeCloseTo(15, 1);
     expect(compact.titleWhiteSpace).toBe('nowrap');
     expect(compact.titleTextOverflow).toBe('ellipsis');
-    expect(compact.titleHeight).toBe('22px');
+    expect(compact.titleHeight).toBe('32px');
+    expect(compact.titleClientHeight).toBeGreaterThanOrEqual(32);
+    expect(compact.titleScrollHeight).toBeLessThanOrEqual(
+      compact.titleClientHeight,
+    );
     expect(compact.fsubTextOverflow).toBe('ellipsis');
     expect(compact.fsubWhiteSpace).toBe('nowrap');
     expect(compact.receiptVisibility).toBe('hidden');
@@ -295,7 +302,7 @@ for (const viewport of [
     );
     expect(overflow).toBeLessThanOrEqual(0);
     console.log(
-      `[geometry] Peek compress @${viewport.width}: rest logo=${rest.logoWidth}x${rest.logoHeight} title=${rest.titleFontSize}/${rest.titleLineHeight} head=${rest.headHeight.toFixed(1)} pad=${rest.headPaddingTop}/${rest.headPaddingBottom} shadow=${rest.headBoxShadow}; mid logo=${mid.logoWidth.toFixed(1)} title=${mid.titleFontSize}x${mid.titleScale.toFixed(4)}=${mid.titleVisualFontSize.toFixed(1)} head=${mid.headHeight.toFixed(1)} pad=${mid.headPaddingTop}/${mid.headPaddingBottom}; compact logo=${compact.logoWidth}x${compact.logoHeight} title=${compact.titleFontSize}x${compact.titleScale.toFixed(4)}=${compact.titleVisualFontSize.toFixed(1)}/${compact.titleLineHeight} head=${compact.headHeight.toFixed(1)} pad=${compact.headPaddingTop}/${compact.headPaddingBottom} shadow="${compact.headBoxShadow}" primary=${compact.primaryWidth.toFixed(1)}x${compact.primaryHeight} nav=${compact.navButtonSize.width}x${compact.navButtonSize.height}; root=${Math.round(rest.rootWidth)}x${Math.round(rest.rootHeight)} radius=${rest.rootBorderRadius} overflow=${overflow}`,
+      `[geometry] Peek compress @${viewport.width}: rest logo=${rest.logoWidth}x${rest.logoHeight} title=${rest.titleFontSize}/${rest.titleLineHeight} head=${rest.headHeight.toFixed(1)} pad=${rest.headPaddingTop}/${rest.headPaddingBottom} shadow=${rest.headBoxShadow}; mid logo=${mid.logoWidth.toFixed(1)} title=${mid.titleFontSize}x${mid.titleScale.toFixed(4)}=${mid.titleVisualFontSize.toFixed(1)} head=${mid.headHeight.toFixed(1)} pad=${mid.headPaddingTop}/${mid.headPaddingBottom}; compact logo=${compact.logoWidth}x${compact.logoHeight} title=${compact.titleFontSize}x${compact.titleScale.toFixed(4)}=${compact.titleVisualFontSize.toFixed(1)}/${compact.titleLineHeight} box=${compact.titleClientHeight}/${compact.titleScrollHeight} head=${compact.headHeight.toFixed(1)} pad=${compact.headPaddingTop}/${compact.headPaddingBottom} shadow="${compact.headBoxShadow}" primary=${compact.primaryWidth.toFixed(1)}x${compact.primaryHeight} nav=${compact.navButtonSize.width}x${compact.navButtonSize.height}; root=${Math.round(rest.rootWidth)}x${Math.round(rest.rootHeight)} radius=${rest.rootBorderRadius} overflow=${overflow}`,
     );
   });
 }
@@ -324,7 +331,10 @@ test('long title keeps its full accessible name and shows one ellipsised 15 px l
     .toBe('true');
   const compact = await measurePeek(page);
   expect(compact.titleFontSize).toBe(24);
-  expect(compact.titleLineHeight).toBe('22px');
+  expect(compact.titleLineHeight).toBe('32px');
+  expect(compact.titleClientHeight).toBeGreaterThanOrEqual(
+    compact.titleScrollHeight,
+  );
   expect(compact.titleScale).toBeCloseTo(0.625, 3);
   expect(compact.titleVisualFontSize).toBeCloseTo(15, 1);
   expect(compact.titleTextOverflow).toBe('ellipsis');
@@ -339,7 +349,7 @@ test('long title keeps its full accessible name and shows one ellipsised 15 px l
   );
   expect(overflow).toBeLessThanOrEqual(0);
   console.log(
-    `[geometry] Peek long title: rest=${rest.titleRectHeight.toFixed(1)}px compact title=${compact.titleFontSize}x${compact.titleScale.toFixed(4)}=${compact.titleVisualFontSize.toFixed(1)}/${compact.titleLineHeight} scroll=${compact.titleScrollWidth}>${compact.titleClientWidth} ellipsis=${compact.titleTextOverflow} overflow=${overflow}`,
+    `[geometry] Peek long title: rest=${rest.titleRectHeight.toFixed(1)}px compact title=${compact.titleFontSize}x${compact.titleScale.toFixed(4)}=${compact.titleVisualFontSize.toFixed(1)}/${compact.titleLineHeight} box=${compact.titleClientHeight} scrollH=${compact.titleScrollHeight} scroll=${compact.titleScrollWidth}>${compact.titleClientWidth} ellipsis=${compact.titleTextOverflow} overflow=${overflow}`,
   );
 });
 

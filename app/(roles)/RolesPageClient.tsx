@@ -1,6 +1,7 @@
 'use client';
 
 import NextLink from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   useCallback,
   useEffect,
@@ -8,6 +9,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { AlertCard } from '@/components/product/AlertCard';
 import {
@@ -16,6 +18,7 @@ import {
 } from '@/components/product/AppShell';
 import { FilterRail } from '@/components/product/FilterRail';
 import { FilterSheet } from '@/components/product/FilterSheet';
+import { focusAfterPeek } from '@/components/product/Peek';
 import { RolesList } from '@/components/product/RolesList';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { StickyBar } from '@/components/product/StickyBar';
@@ -43,10 +46,18 @@ import {
 } from '@/lib/filters';
 import { alertInterestKey } from '@/lib/roles-page/alertKey';
 import {
+  canonicalUrl,
   differsFromEntry,
   toRoute,
   type RolesEntry,
 } from '@/lib/roles-page/controller';
+import { parseJobIdSlug } from '@/lib/job-page/slug';
+import {
+  clearPeekBridge,
+  publishPeekBridge,
+  type PeekListBridge,
+} from '../peekBridge';
+import { setPeekTarget } from '../peekSlot';
 import {
   dropActionFor,
   EMPTY_NO_DROP_LINE,
@@ -199,8 +210,11 @@ export function RolesPageClient({
     typeof window === 'undefined' ? null : visitMemory;
   const effectiveRegionFromLocation =
     remembered?.regionFromLocation ?? regionFromLocation;
+  const router = useRouter();
+  const pathname = usePathname();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const lastInterestKeyRef = useRef<string | null>(null);
   const dropLockRef = useRef(false);
   const [railOpen, setRailOpen] = useState(true);
@@ -247,9 +261,14 @@ export function RolesPageClient({
     (onRoute: (route: ResolvedRoute) => void) => {
       const onPopState = () => {
         const url = new URL(window.location.href);
+        // A history entry for an open peek is `/jobs/{id}-{slug}?{list
+        // filters}`: its list state lives in the query, so Forward into it must
+        // resolve like `/` and keep the current filters instead of reading an
+        // unknown path (W4b-2).
+        const routePath = url.pathname.startsWith('/jobs/') ? '/' : url.pathname;
         onRoute(
           resolveRoute({
-            pathname: url.pathname,
+            pathname: routePath,
             params: url.searchParams,
             regionFromLocation: effectiveRegionFromLocation ?? undefined,
           }),
@@ -289,6 +308,73 @@ export function RolesPageClient({
     });
 
   const currentView = view ?? initialView;
+  const peekId = useMemo(() => {
+    if (typeof pathname !== 'string' || !pathname.startsWith('/jobs/')) {
+      return null;
+    }
+    return parseJobIdSlug(pathname.slice('/jobs/'.length))?.id ?? null;
+  }, [pathname]);
+  const listUrl = useMemo(() => canonicalUrl(state), [state]);
+  const listSearch = useMemo(() => {
+    const index = listUrl.indexOf('?');
+    return index === -1 ? '' : listUrl.slice(index);
+  }, [listUrl]);
+  const selectedLinkRef = useCallback((node: HTMLAnchorElement | null) => {
+    if (node) returnFocusRef.current = node;
+  }, []);
+  const setPeekSlotRef = useCallback((node: HTMLDivElement | null) => {
+    setPeekTarget(node);
+  }, []);
+  const openPeek = useCallback(
+    (row: { href: string }, event: ReactMouseEvent<HTMLElement>) => {
+      if (
+        typeof window === 'undefined' ||
+        typeof window.matchMedia !== 'function' ||
+        !window.matchMedia('(min-width: 900px)').matches
+      ) {
+        // Below 900 px the row link is a full-page navigation (R11).
+        return;
+      }
+      event.preventDefault();
+      listScrollRef.current =
+        typeof window === 'undefined' ? null : window.scrollY;
+      router.push(`${row.href}${listSearch}`, { scroll: false });
+    },
+    [router, listSearch],
+  );
+  const replacePeekHref = useCallback(
+    (href: string) => {
+      router.replace(`${href}${listSearch}`, { scroll: false });
+    },
+    [router, listSearch],
+  );
+  const closePeek = useCallback(() => {
+    router.replace(listUrl, { scroll: false });
+  }, [router, listUrl]);
+
+  const listScrollRef = useRef<number | null>(null);
+  const previousPeekIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousPeekIdRef.current;
+    previousPeekIdRef.current = peekId;
+    if (previous !== null && peekId === null) {
+      // Back/Forward closed the peek: return focus to the current row link.
+      focusAfterPeek(returnFocusRef.current);
+    }
+    if (peekId !== null || previous !== null) {
+      // The intercepted navigation is a Next app-router transition, which
+      // can reset the window scroll even with scroll: false. Keep the Roles
+      // list where the visitor left it (R11: list state stays mounted).
+      const y = listScrollRef.current;
+      if (y !== null) {
+        const restore = () => window.scrollTo(0, y);
+        restore();
+        const frame = window.requestAnimationFrame(restore);
+        return () => window.cancelAnimationFrame(frame);
+      }
+    }
+    return undefined;
+  }, [peekId]);
 
   useEffect(() => {
     const anchorMs = Date.now();
@@ -504,6 +590,28 @@ export function RolesPageClient({
     }));
   }, [currentView, hydrated, nowMs]);
 
+  const peekBridge = useMemo<PeekListBridge>(
+    () => ({
+      rows: uiRows.map((row) => ({ id: row.id, href: row.href })),
+      total: currentView.total,
+      replace: replacePeekHref,
+      close: closePeek,
+      returnFocusRef,
+    }),
+    [uiRows, currentView.total, replacePeekHref, closePeek],
+  );
+  const latestPeekBridgeRef = useRef(peekBridge);
+  useEffect(() => {
+    latestPeekBridgeRef.current = peekBridge;
+    publishPeekBridge(peekBridge);
+  }, [peekBridge]);
+  useEffect(
+    () => () => {
+      clearPeekBridge(latestPeekBridgeRef.current);
+    },
+    [],
+  );
+
   const displayNow = hydrated
     ? derivedNowIso(currentView, clientClock)
     : currentView.serverNow;
@@ -700,6 +808,16 @@ export function RolesPageClient({
         }
         railOpen={railOpen}
         railId="filters"
+        peekLandmark="own"
+        peek={
+          peekId === null ? null : (
+            <div
+              ref={setPeekSlotRef}
+              data-peek-slot=""
+              className="jb:contents"
+            />
+          )
+        }
       >
         <Page aria-labelledby="roles-page-title">
           <h1 id="roles-page-title" className="jb:sr-only">
@@ -750,6 +868,9 @@ export function RolesPageClient({
               skeletonRows={skeletonRows}
               statusLive={false}
               now={displayNow}
+              selectedId={peekId}
+              onOpen={openPeek}
+              selectedLinkRef={peekId ? selectedLinkRef : undefined}
             />
           </div>
         </Page>

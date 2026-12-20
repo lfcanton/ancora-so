@@ -32,6 +32,7 @@ function Harness({
   onCloseSpy = vi.fn(),
   onReportClosed = vi.fn(),
   showTypingTargets = false,
+  positionHidden = false,
 }: {
   initialOpen?: boolean;
   initialIndex?: number;
@@ -40,6 +41,7 @@ function Harness({
   onCloseSpy?: () => void;
   onReportClosed?: () => void;
   showTypingTargets?: boolean;
+  positionHidden?: boolean;
 }) {
   const [open, setOpen] = useState(initialOpen);
   const [index, setIndex] = useState(initialIndex);
@@ -74,6 +76,7 @@ function Harness({
           returnFocusRef={returnFocusRef}
           reportState={reportState}
           onReportClosed={onReportClosed}
+          positionHidden={positionHidden}
         />
       ) : null}
       <button type="button">Outside action</button>
@@ -101,6 +104,27 @@ function Harness({
 }
 
 describe('Peek shell and nav row', () => {
+  test('hides the position and disables Prev/Next and J/K when the id is not in the list (W4b-4)', async () => {
+    const user = userEvent.setup();
+    render(<Harness positionHidden />);
+    expect(screen.queryByText('2 of 3')).toBeNull();
+    expect(document.querySelector('[data-peek-position]')).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Previous role' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Next role' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await user.keyboard('j');
+    await user.keyboard('k');
+    expect(state()).toMatchObject({ nextCalls: 0, prevCalls: 0 });
+    expect(document.querySelector('[data-peek-position-status]')?.textContent).toBe(
+      '',
+    );
+  });
+
   test('renders an aside named Role details with the facts heading, nav, position and actions', () => {
     render(<Harness />);
     const aside = screen.getByRole('complementary', { name: 'Role details' });
@@ -382,15 +406,37 @@ describe('Peek focus and keyboard', () => {
   });
 });
 
-function FocusFallbackHarness({ withList }: { withList: boolean }) {
+function FocusFallbackHarness({
+  hasList = true,
+  activeSecond = false,
+  withMainFallback = false,
+}: {
+  hasList?: boolean;
+  activeSecond?: boolean;
+  withMainFallback?: boolean;
+}) {
   const [open, setOpen] = useState(true);
   const detached = useMemo(() => document.createElement('a'), []);
   return (
     <div>
-      {withList ? (
-        <div data-row-list="" tabIndex={-1}>
-          Roles list
-        </div>
+      {hasList ? (
+        <ul data-row-list="">
+          <li data-row="">
+            <a data-row-link="" href="#job-a">
+              First row
+            </a>
+          </li>
+          <li data-row="" aria-current={activeSecond ? 'true' : undefined}>
+            <a data-row-link="" href="#job-b">
+              Second row
+            </a>
+          </li>
+        </ul>
+      ) : null}
+      {withMainFallback ? (
+        <main>
+          <a href="#fallback">Fallback link</a>
+        </main>
       ) : null}
       {open ? (
         <Peek
@@ -407,21 +453,65 @@ function FocusFallbackHarness({ withList }: { withList: boolean }) {
   );
 }
 
-describe('Peek focus fallback when the row link is detached', () => {
-  test('moves focus to the first row list when the return target is detached', async () => {
+describe('Peek focus fallback when the row link is detached (backlog 81)', () => {
+  test('focuses the active row link instead of the list container', async () => {
     const user = userEvent.setup();
-    render(<FocusFallbackHarness withList />);
+    render(<FocusFallbackHarness activeSecond />);
     await user.click(screen.getByRole('button', { name: 'Close details' }));
     expect(document.activeElement).toBe(
-      screen.getByText('Roles list').closest('[data-row-list]'),
+      screen.getByRole('link', { name: 'Second row' }),
+    );
+    expect(document.activeElement?.getAttribute('data-row-list')).toBeNull();
+  });
+
+  test('falls back to the first row link when no row is active', async () => {
+    const user = userEvent.setup();
+    render(<FocusFallbackHarness />);
+    await user.click(screen.getByRole('button', { name: 'Close details' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('link', { name: 'First row' }),
     );
   });
 
-  test('falls back to document.body when no row list exists', async () => {
+  test('never targets document.body: falls back to a link in main when no row list exists', async () => {
     const user = userEvent.setup();
-    render(<FocusFallbackHarness withList={false} />);
+    render(<FocusFallbackHarness hasList={false} withMainFallback />);
     await user.click(screen.getByRole('button', { name: 'Close details' }));
-    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(
+      screen.getByRole('link', { name: 'Fallback link' }),
+    );
+  });
+});
+
+describe('Peek unavailable state', () => {
+  test('shows the unavailable copy inside the panel, without a fresh dot or Apply', () => {
+    const { container } = render(
+      <Peek
+        unavailable={{ description: 'Last checked 10 h ago.' }}
+        index={0}
+        total={3}
+        onPrev={() => {}}
+        onNext={() => {}}
+        onClose={() => {}}
+        returnFocusRef={{ current: null }}
+      />,
+    );
+    const aside = screen.getByRole('complementary', { name: 'Role details' });
+    expect(aside).toBeTruthy();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: "We can't confirm this role is still open",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('Last checked 10 h ago.')).toBeTruthy();
+    expect(screen.getByText('1 of 3')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Open posting/ })).toBeNull();
+    expect(container.querySelector('[data-mark-status="fresh"]')).toBeNull();
+    expect(document.activeElement).toBe(
+      aside.querySelector('[data-peek-focus]'),
+    );
   });
 });
 

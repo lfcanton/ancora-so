@@ -300,11 +300,24 @@ export function reduce(state: RolesState, action: RolesAction): RolesState {
     }
 
     case 'routeChanged': {
-      return stateFromRoute(action.route, {
+      const next = stateFromRoute(action.route, {
         taxonomy,
         regionFromLocation: state.regionFromLocation,
         entry: state.entry,
       });
+      // An intercepted peek push/pop (or any history move that lands on the
+      // state already shown) must not invalidate the settled view or the
+      // request gate. Only take the route's state when it differs.
+      if (
+        sameScope(state.scope, next.scope) &&
+        sameFilters(state.filters, next.filters) &&
+        state.q === next.q &&
+        state.explicitRegion === next.explicitRegion &&
+        state.resolvedRegion === next.resolvedRegion
+      ) {
+        return state;
+      }
+      return next;
     }
 
     default:

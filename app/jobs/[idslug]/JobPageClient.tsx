@@ -1,25 +1,14 @@
 'use client';
 
 import NextLink from 'next/link';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 import { Page } from '@/components/primitives/Page';
 import { TextLink } from '@/components/primitives/TextLink';
 import { FactsBody, type JobFacts } from '@/components/product/FactsBody';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { ageMinutesSince } from '@/lib/job-page/format';
 import { breadcrumbJsonLd } from '@/lib/job-page/seo';
-
-function subscribeHydration() {
-  return () => {};
-}
-
-function getHydratedClientSnapshot() {
-  return true;
-}
-
-function getHydratedServerSnapshot() {
-  return false;
-}
+import { useAnchoredNow } from './useAnchoredNow';
 
 export interface JobPageClientProps {
   facts: JobFacts;
@@ -50,37 +39,7 @@ export function JobPageClient({
   allRolesHref,
   canonicalPath,
 }: JobPageClientProps) {
-  const clockKey = `${serverNow}|${verifiedAt}`;
-  const hydrated = useSyncExternalStore(
-    subscribeHydration,
-    getHydratedClientSnapshot,
-    getHydratedServerSnapshot,
-  );
-  const [clientClock, setClientClock] = useState(() => {
-    const anchorMs = Date.now();
-    return { key: clockKey, anchorMs, nowMs: anchorMs };
-  });
-
-  useEffect(() => {
-    const anchorMs = Date.now();
-    const interval = window.setInterval(() => {
-      setClientClock({
-        key: `${serverNow}|${verifiedAt}`,
-        anchorMs,
-        nowMs: Date.now(),
-      });
-    }, 60_000);
-    return () => window.clearInterval(interval);
-  }, [serverNow, verifiedAt]);
-
-  const serverNowMs = Date.parse(serverNow);
-  const elapsedMs =
-    clientClock.key === clockKey
-      ? Math.max(0, clientClock.nowMs - clientClock.anchorMs)
-      : 0;
-  const anchoredNowMs = hydrated && Number.isFinite(serverNowMs)
-    ? serverNowMs + elapsedMs
-    : Number.NaN;
+  const anchoredNowMs = useAnchoredNow(serverNow);
 
   const displayJob = useMemo<JobFacts>(
     () => ({
@@ -107,6 +66,7 @@ export function JobPageClient({
   return (
     <div
       data-job-page=""
+      data-job-state={facts.closed ? 'closed' : 'open'}
       className="jb:min-h-screen jb:bg-surface-shell jb:font-sans jb:text-text-primary"
     >
       <SiteHeader current={null} LinkComponent={NextLink} />

@@ -37,7 +37,7 @@ export default async function Page({ params, searchParams }: JobPageProps) {
 
   const now = requestNow().toISOString();
   const result = getJob(parsed.id, { now });
-  if (result.status !== 'ok') return renderNonOpen(result);
+  if (result.status !== 'ok') return renderNonOpen(result, { now });
 
   const { job } = result.data;
   if (parsed.slug !== slugifyJobTitle(job.title)) {

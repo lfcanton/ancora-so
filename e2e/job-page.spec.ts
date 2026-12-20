@@ -359,9 +359,10 @@ test('320 px has no horizontal scroll', async ({ page }) => {
   }
 });
 
-test('row link from the Roles page opens the job and Back returns to the same filters', async ({
+test('row link from the Roles page below 900 px opens the full job page and Back returns to the same filters', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const search = '?roles=product&levels=Senior&modes=hybrid&countries=DE';
   await page.goto(`/${search}`);
   const rowLink = page.locator(

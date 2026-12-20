@@ -7,6 +7,7 @@ import {
   useRef,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { Button } from '../../primitives/Button';
 import { EmptyState } from '../../primitives/EmptyState';
@@ -38,6 +39,8 @@ export interface RolesListProps {
   /** Map of row id to the city that matched the active filters (AC-R6, R14). */
   matchedLocations?: Readonly<Record<string, string>>;
   onOpen?: (row: RoleRow, event: ReactMouseEvent<HTMLElement>) => void;
+  /** Title link of the selected row, for focus return from the peek (R11). */
+  selectedLinkRef?: Ref<HTMLAnchorElement>;
   onRetry?: () => void;
   /** Slot for the AC-K18 notice (for example a Line tone="notice"). */
   delayedBanner?: ReactNode;
@@ -77,6 +80,7 @@ export function RolesList({
   selectedId = null,
   matchedLocations,
   onOpen,
+  selectedLinkRef,
   onRetry,
   delayedBanner,
   emptyDescription,
@@ -235,6 +239,9 @@ export function RolesList({
                     matchedLocation={matchedLocations?.[row.id]}
                     selected={selectedId === row.id}
                     onOpen={onOpen}
+                    linkRef={
+                      selectedId === row.id ? selectedLinkRef : undefined
+                    }
                     now={now ?? Number.NaN}
                   />
                 ))}

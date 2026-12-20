@@ -27,7 +27,7 @@ export function Closed({
   allRolesHref = '/',
   className,
 }: ClosedProps) {
-  const similarRoles = closed.similarRoles ?? [];
+  const similarRoles = (closed.similarRoles ?? []).slice(0, 4);
   const hasSimilar = similarRoles.length > 0;
   const headingClass =
     'jb:m-[0px] jb:mt-(--jb-stack-section) jb:flex jb:items-baseline jb:gap-(--jb-inline-icon) jb:text-section jb:font-medium jb:text-text-primary';

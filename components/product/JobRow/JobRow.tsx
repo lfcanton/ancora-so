@@ -1,6 +1,6 @@
 'use client';
 
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, Ref } from 'react';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 import { Mark } from '../../primitives/Mark';
 import { Row, RowRaised } from '../../primitives/Row';
@@ -41,6 +41,8 @@ export interface JobRowProps {
   selected?: boolean;
   /** Unmodified primary click on the stretched title link; call preventDefault to open the peek in place. */
   onOpen?: (row: RoleRow, event: ReactMouseEvent<HTMLElement>) => void;
+  /** The stretched title link, for focus return from the peek (R11). */
+  linkRef?: Ref<HTMLAnchorElement>;
   /** Reference clock for the "Posted 60+ days ago" line; required so nothing reads the system clock. */
   now: string | number | Date;
 }
@@ -163,6 +165,7 @@ export function JobRow({
   matchedLocation,
   selected = false,
   onOpen,
+  linkRef,
   now,
 }: JobRowProps) {
   const company = row.company.trim() || 'Company not stated';
@@ -322,6 +325,7 @@ export function JobRow({
       onClick={
         onOpen ? (event) => onOpen(row, event) : undefined
       }
+      linkRef={linkRef}
       lead={
         <Mark
           of="source"
