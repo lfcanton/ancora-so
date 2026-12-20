@@ -9,6 +9,8 @@ Read first:
 
 Build: {exact API and behaviour, 4–10 bullets, each testable}.
 
+Usual musts (factory audit 2026-12-20; the blocks repeated in rows 8, 9, 10b, W3a2, W3b): after any activation that unmounts or hides the control (Retry, Clear, Reset, close) focus lands on a named target, never `body`; one shared breakpoint source (import the exported constant or media query, never a second literal); no wall-clock in tests or components (pass `now`); a pending or loading state is never shown as a final answer (no empty-state, suggestion or count while a request is in flight).
+
 Rules:
 - Tokens only (lint must pass); spacing uses the named roles; hairlines are shadows that add no pixel; focus ring only on `focus-visible`, using the ring tokens.
 - One story per listed state; every component has a sibling story.
