@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Board directions</title>
+<meta name="claude:search" content="Index of three UX directions for a design job aggregator, each a working prototype: a departures-board table, a sentence that works as the filter, and roles grouped by company. Each lists its cost, risks and one unasked proposal.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#121314,#eeeff0);--mut:light-dark(#585d63,#a4a9ae);--line:light-dark(#e3e5e8,#2a2d31);--card:light-dark(#f5f6f7,#1a1c1f);--acc:light-dark(#1d2bd8,#8f99ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Inter",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:40px max(16px,4vw) 64px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+.lead{font-size:18px;max-width:68ch;color:var(--mut);margin:0 0 32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.d{background:var(--card);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.d h2{margin:0;font-size:24px;letter-spacing:-.01em}
+.d .tone{font-size:14px;color:var(--mut);margin:0}
+.d p{margin:0;font-size:15px}
+.d dl{margin:6px 0 0;display:grid;gap:8px}
+.d dt{font-size:13px;color:var(--mut)}
+.d dd{margin:0;font-size:15px}
+.cost{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center;font-size:14px}
+.bar{height:10px;border-radius:3px;background:var(--acc);width:var(--w)}
+.open{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;min-height:46px;border-radius:999px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600}
+.open:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+section.how{margin-top:40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;border-top:1px solid var(--line);padding-top:24px}
+section.how h3{margin:0 0 6px;font-size:16px}
+section.how p,section.how li{font-size:15px;color:var(--mut);margin:0}
+section.how ul{margin:0;padding-left:18px}
+.rec{background:light-dark(#eceefe,#1d2150);border-radius:14px;padding:18px 22px;margin-bottom:24px;font-size:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>Three directions for the results, facts and coverage pages</h1>
+<p class="lead">Each one is a working prototype with the same fictional sample data. They differ in structure (how you scan and filter) and in temperament (J25 O1). Use the dark bar at the top of each one to switch page, state (loading, empty, data delayed, error) and width (320, 390, 768).</p>
+<p class="rec"><a href="a.html#results"><b>Open the chosen direction (A)</b></a> · <a href="components.html"><b>Component catalogue</b></a> · <a href="families.html"><b>Exploration: beyond design (marketing)</b></a><br><b>Chosen (J26): A, plus B's “what the postings don't tell us” note. A now wears the sister-brand skin (J27): ink actions, one violet for value moments, system type. B and C below are kept as they were, for the record.</b> A is the closest to the Skyscanner premise: you scan many roles fast, with freshness visible on every row. It's also the cheapest to build well. B is the most distinctive and the best to read on a phone, but its sentence filter costs more and pushes the first role below the fold. C answers “who is hiring?”, but it needs a spec change, because grouping breaks the newest-first order.</p>
+<div class="grid" id="dirs"></div>
+<section class="how">
+  <div><h3>What all three share</h3><p>Tokens from <code>docs/design-system.md</code> (same names, different values), counts on every filter option, zero-count options disabled not hidden, “Not stated” instead of guesses, per-location Apply, the closed state with similar roles, and the coverage page with a suggest form.</p></div>
+  <div><h3>What to look for</h3><ul><li>Which one you'd open every morning.</li><li>Phone width: how fast you reach the first role.</li><li>Whether the freshness proof feels reassuring or noisy.</li></ul></div>
+  <div><h3>Not decided here</h3><p>The name (J18) is still a placeholder. Colours and type are each direction's own, and can move between directions once you pick a structure.</p></div>
+</section>
+</main>
+<script>
+{
+const dirs = [
+  { href: "a.html", name: "A · Timetable", tone: "Sister-brand skin: grey ground, white panel, ink actions, one violet.",
+    what: "A dense table like a departures board. A filter rail with counts on the left, a full-screen sheet on phones. Freshness is a column.",
+    proposal: "The freshness fuse: a thin bar under “checked 2 h ago” that fills as the check ages toward the 8-hour cutoff, where the role disappears.",
+    risk: "Can feel like a spreadsheet. The table becomes stacked rows on phones, so two layouts to test.",
+    rows: 9, hours: 14 },
+  { href: "b.html", name: "B · Sentence", tone: "Warm editorial. Spectral and Inter, white, ultramarine.",
+    what: "One reading column. The summary sentence is the filter: “27 design roles at any level, in Europe…”, and each phrase opens its options with counts. Roles are grouped by Today, This week, Earlier.",
+    proposal: "“What the postings don't tell us”: a note saying how many roles hide salary or level, so “Not stated” reads as honesty, not a gap. Facts pages open with one plain sentence built only from known facts.",
+    risk: "The sentence needs careful accessibility and grammar for every combination. On phones the first role is below the fold.",
+    rows: 11, hours: 18 },
+  { href: "c.html", name: "C · By company", tone: "Neutral technical. Inter Tight, steel panels, black readout.",
+    what: "Roles grouped under their company, each with its own check status. Filter pills along the top. A dark readout shows the count and a freshness histogram.",
+    proposal: "The freshness readout: how many of the shown roles were checked in each hour band, so the whole page proves it is fresh at a glance.",
+    risk: "Grouping changes the spec's newest-first order (AC-R5), so it needs a spec amendment. One company with many roles pushes the others down.",
+    rows: 12, hours: 20 }
+];
+const max = Math.max(...dirs.map(d => d.hours));
+document.getElementById("dirs").innerHTML = dirs.map(d => `<article class="d">
+  <h2>${d.name}</h2><p class="tone">${d.tone}</p><p>${d.what}</p>
+  <dl><div><dt>Proposal nobody asked for</dt><dd>${d.proposal}</dd></div><div><dt>Risk</dt><dd>${d.risk}</dd></div>
+  <div><dt>Build cost (my estimate, Builder rows for the component set)</dt><dd class="cost"><span>${d.rows} rows · ~${d.hours} h</span><span class="bar" style="--w:${d.hours / max * 100}%"></span></dd></div></dl>
+  <a class="open" href="${d.href}#results">Open ${d.name.split(" · ")[0]}</a></article>`).join("");
+}
+</script>
+</body>
+</html>

@@ -7,7 +7,7 @@ Date: 2026-12-19. Status: **v2, signed by the founder (J23). The red-team findin
 | Part | Choice | Why |
 |---|---|---|
 | Web | Next.js (App Router, TypeScript) on **Vercel Hobby** | The founder's host (J5). |
-| Read path | **The pipeline publishes a snapshot** (a compact JSON of every visible posting and every company row) to **Vercel Blob**. Web functions load it and filter, count facets and search in memory. Free Hobby quota is **unverified** | The site never queries Postgres. Neon's free compute (100 CU-hours a month, scale to zero after 5 min idle) would run out if every visit or click woke it. |
+| Read path | **The pipeline publishes snapshots to Vercel Blob** (free Hobby quota **unverified**), split so the results page stays light (R8): (1) **results blob**: row fields only for every visible posting and the facet data; (2) **detail blobs**: one per visible posting with the peek and facts fields (J37/J39/J41/J49); (3) **company blob**: company rows, Wikidata facts and logo paths; (4) **tombstone blob**: closed postings (title, company, closed date, similar ids) kept 90 days for the HTTP 410 page (AC-D2). Web functions load these and never query Postgres | The site never queries Postgres. Neon's free compute (100 CU-hours a month) would run out if every visit or click woke it. |
 | Write path (web) | **Upstash Redis** (Vercel Marketplace, free tier **unverified**): counters, rate limits, recheck requests, suggestions. The pipeline drains them into Postgres each run | Keeps visitor traffic off Neon, and gives cheap rate limiting at the edge. J22 |
 | Database | **Neon Postgres, free plan**: 1 GB per project, 100 CU-hours a month ([FAQ](https://neon.com/faqs/free-plan-limits-and-quotas)) | Used only by the pipeline. |
 | ORM and migrations | Drizzle, with SQL migrations | Typed, and migrations are reviewable. |
@@ -15,7 +15,8 @@ Date: 2026-12-19. Status: **v2, signed by the founder (J23). The red-team findin
 | Classifier | Claude Haiku 5.5 via the Anthropic API, at $0.10 / $0.50 per million input/output tokens (Anthropic model table as of 2026-11-03; recheck the pricing page in the Phase 4 spike) | The cheapest current model. The eval decides whether it stays (AC-Q6). |
 | Places | GeoNames `cities15000` (CC BY 4.0) | Offline normalisation of countries and cities. |
 | Email (R2) | Resend free: 100 emails a day, 3,000 a month ([docs](https://resend.com/docs/knowledge-base/account-quotas-and-limits)) | Enough for an alert pilot. |
-| Quality | Vitest, Playwright, Storybook. ESLint and Stylelint rules against raw style values. CI fails on a component without a story | As the brief's working rules require. |
+| Styling | **Tailwind 4** with `prefix(jb)`; every token in `styles/tokens.css` (`@theme`), named by the sister system's roles (J55, design-system §0) | One token file per product, so the two systems merge into a shared package by swapping it. |
+| Quality | Vitest, Playwright, Storybook. The token check (ESLint) blocks arbitrary utility values, raw palette classes and literals in inline styles. CI fails on a component without a story | | As the brief's working rules require. |
 
 **Constraints to respect:**
 - **Vercel Hobby** is "personal or non-commercial" use only ([terms](https://vercel.com/terms)). Any monetisation means moving to Pro first. For that reason the "by svolta" byline is off in R1 (J21).
@@ -24,7 +25,10 @@ Date: 2026-12-19. Status: **v2, signed by the founder (J23). The red-team findin
 ## 2. Repository layout
 
 ```
-app/                 Next.js routes and components (catalogue in Storybook)
+app/                 Next.js routes
+components/primitives/ Sister-compatible primitives (Button, Tabs, Field, Menu, Row, RowList, Section, Surface, Line, EmptyState, Chip, Tag, Count, Mark, TextLink, Tooltip, Checkbox, Page, Toolbar)
+components/          Job Board components composed of primitives (FilterRail, AskField, JobRow, Peek, …); catalogue in Storybook
+styles/tokens.css    The only file with raw values: Tailwind 4 @theme, jb prefix, sister role names
 pipeline/adapters/   One file per applicant tracking system (ATS); each returns RawPosting[]
 pipeline/core/       Normalise, classify, cluster, state machines, leases, snapshot, drain
 db/                  Drizzle schema, migrations, the visible_postings view
@@ -37,12 +41,12 @@ docs/                Brief, research, concept, decisions, spec, architecture, st
 
 | Table | Key columns |
 |---|---|
-| `companies` | id, name, canonical_domain (unique; merges the same company across ATSs), country, blocked |
+| `companies` | id, name, canonical_domain (unique; merges the same company across ATSs), country, blocked, **logo_blocked** (bool, R7: hides the logo without hiding roles), **industry** (nullable; frozen enum, R8: AI & data · Banking & insurance · Consumer & retail · E-commerce · Education · Energy & climate · Fintech · Gaming & media · Government & public · Health · Logistics & mobility · Hardware & robotics · Software & SaaS · Travel & hospitality · Agency & consultancy; set once at discovery by the classifier, spot-checked by the founder; amended by J36), **logo_path** (our Blob copy of the company's own apple-touch-icon or largest declared icon, ≥ 64 px, else null → initials; J42), **logo_fetched_at**, **wikidata_id**, **founded**, **hq**, **size_band**, **website** (from Wikidata, CC0, matched on the official-website property against canonical_domain; refreshed monthly; J41) |
 | `boards` | id, company_id, ats, slug, host, **tier** (§4.1), next_due_at, last_fetch_at, last_healthy_fetch_at, last_job_count, consecutive_failures, not_found_count, first_not_found_at, last_in_scope_seen_at, suspect_since, suspect_streak, lease_owner, lease_until, discovered_via |
 | `fetches` | id, board_id, run_id, started_at, outcome (healthy · suspect · failed · not_found), http_status, job_count, error. **Kept 30 days** |
-| `postings` | id, board_id, external_id (unique per board), url, apply_url, title_raw, location_raw, workplace_raw, employment_type_raw, salary_raw, department_raw, desc_excerpt (first 2,000 characters, internal only, deleted when the posting closes), desc_hash, ats_posted_at (nullable), first_seen_at, last_seen_at, **lifecycle** (§4.2), miss_count, closed_at, input_hash, cluster_key |
+| `postings` | id, board_id, external_id (unique per board), url, apply_url, title_raw, location_raw, workplace_raw, employment_type_raw, salary_raw, department_raw, desc_excerpt (first 8,000 characters, raised from 2,000 so the J37 facts are reachable; internal only, never shown, deleted when the posting closes), desc_hash, ats_posted_at (nullable), first_seen_at, last_seen_at, **lifecycle** (§4.2), miss_count, closed_at, input_hash, cluster_key |
 | `role_taxonomy` | family, role, enabled. Only the design family is enabled in v1 (J17) |
-| `classifications` | posting_id, version, input_hash, status (classified · pending), role_family and role (foreign key to `role_taxonomy`), seniority, employment_type, work_mode, remote_regions[], countries[], city_ids[], salary {min, max, currency, period}, per-field source (rule or model) and confidence, cost_usd, is_current |
+| `classifications` | posting_id, version, input_hash, status (classified · pending), role_family and role (foreign key to `role_taxonomy`), **track** (ic · management · not stated, J35), **experience_years** {min, max}, **languages[]**, **visa** (sponsors · no · not stated), **relocation** (supports · no · not stated), **tools[]**, **remote_hours** (text, remote roles), **key_skills[]** (≤ 5, fixed vocabulary), **reports_to**, **portfolio** (required · case study · not stated), **interview_process** (text, stages and take-home), **equity** (offered · not stated), **apply_by** (date, nullable; J49), all extracted facts for the peek (J37), each with source and confidence, **summary** (one sentence in our own words, model-written, shown only above the confidence threshold) and **focus_tags[]** (J39), seniority (IC: junior · mid · senior · staff · principal; management: manager · head · director_plus), employment_type, work_mode, remote_regions[], **remote_countries[]** (ISO codes, for "Remote · from Netherlands", R8), countries[], city_ids[], salary {min, max, currency, period}, per-field source (rule or model) and confidence, cost_usd, is_current |
 | `recheck_requests`, `suggestions` | Drained from Redis. ip_hash is set to NULL after 7 days |
 | `counters` | day, kind, key, n (drained from Redis; keys validated, §6) |
 | `model_spend` | month, usd, calls |
@@ -152,6 +156,12 @@ open ──healthy miss──▶ missing ──healthy miss──▶ closed
 - **Rules first.** The model is called only for fields the rules return as `uncertain`. It receives the title, location, workplace fields and `desc_excerpt`, and returns strict JSON.
 - **Confidence:** each field returns a value and a confidence. Below the threshold (0.8 to start, tuned on the dev split) it reads "Not stated".
 - **Spend guard:** before every call, check `model_spend` against **$5 a month** (one number everywhere). A hard limit is also set in the Anthropic console.
+  - **Reserve (R9):** $3 of the $5 is reserved for core role classification. Optional calls (J37/J49 extracted facts, J39 summary and focus tags, J36 company industry) stop once the month's spend reaches $2, and core classification never waits on them.
+  - **Two calls, not one:** core classification reads only the title, location and workplace fields (~300 tokens). The optional extraction call reads the 8,000-character excerpt.
+- **Summaries and derived text (J39, R6):**
+  - They run only for sources whose `ats_terms.allow_summary` is true. It is false until each source's terms check passes, so the default is no summary.
+  - **PII:** emails, phone numbers and personal names (recruiter sign-offs) are stripped from the excerpt before any model call.
+  - Anthropic is listed as a processor in AC-B2.
 
 ### 4.7 Adapters and source terms
 
@@ -168,6 +178,17 @@ open ──healthy miss──▶ missing ──healthy miss──▶ closed
 - At most 4 concurrent requests per host.
 - 20 s timeout, and 2 retries with backoff.
 - A generic User-Agent naming the site and its /about URL.
+
+### 4.7b Company enrichment (J41, J42)
+
+It runs once at discovery and then monthly. Each company needs two polite requests: the company's home page (for icon links) and a Wikidata query.
+- **Logo:** fetched from the company's own site, robots.txt respected, stored in Blob and served from there. The visitor never contacts a third party.
+  - **Hardening (R7):** raster only, and SVG is never stored. Each logo is re-encoded to PNG/WebP at ≤ 256 px and ≤ 100 KB.
+  - **Fetching (R7):** HTTPS only; no private or loopback IPs (SSRF guard); no redirects off the company's domain; 5 s timeout.
+  - **Display:** logos show only while the legal check passes and `logo_blocked` is false.
+- **Wikidata facts:** used only on an exact website match. Otherwise the fields stay null and the page shows "Not stated".
+- **Cost:** no paid services ($0).
+- **Unverified:** Wikidata coverage of small companies (expected low), and the legal check on showing logos to identify companies.
 
 ### 4.8 Discovery
 
@@ -202,6 +223,10 @@ open ──healthy miss──▶ missing ──healthy miss──▶ closed
   - Pass lines on the **test split**: role precision ≥ 0.97, role recall ≥ 0.90, seniority ≥ 0.85, work mode ≥ 0.95, remote region ≥ 0.90. A metric within one item of its line counts as a warning, not a failure.
 - **AC-Q4** A field below its confidence threshold displays "Not stated". A posting whose role is uncertain is never shown.
 - **AC-Q5** Each week, 50 visible postings are reviewed by a human for scope. The target is at least 97% in scope.
+- **AC-Q3b (R6, R8)** The gold set also labels:
+  - **Fields:** track, industry, the J37/J49 extracted facts, focus tags and remote countries.
+  - **Pass lines on the test split** (proposed, tuned in Phase 4): track ≥ 0.95 and industry ≥ 0.85 accuracy; each extracted fact ≥ 0.90 precision, with recall reported.
+  - **Summaries:** 50 checked by a human for faithfulness, with zero tolerance for an invented fact. Any invented fact switches summaries off.
 - **AC-Q6** Stop lines, one per model-assisted field (role, seniority, work mode, remote region): if the model doesn't raise that field's score by at least 2 points over rules alone on the test split, the model is switched off for that field.
 
 **Pipeline**
@@ -238,9 +263,12 @@ Writes are rate-limited per salted IP hash (60 a minute), and known bots are ski
 | Upstash Redis | Free tier (limits **unverified**): about 3 commands per view or click | $0 up to the free limit |
 | Neon free | Pipeline only: 4 shards × 12 runs a day × about 5 min, plus scans, at 0.25 CU ≈ 20–30 of 100 CU-hours | $0 |
 | GitHub Actions | Ingest 4 × 12 × 15 min, plus scan, discover, report, purge and CI, ≈ 25,000 min a month. Free for public repositories (**unverified**; checked in the spike) | $0 |
-| Classifier | About 150 uncertain postings a day × (1,200 input + 150 output tokens) ≈ $1 a month, plus the CI eval and a one-off backlog of about $1 | ≈ $1–2 (guard $5) |
-| Domain | J18 pending | ≈ €1–3 (**unverified**) |
-| **Total** | | **≈ €2–5 a month expected. Hard cap €10 (J5)** |
+| Classifier, core (role) | ~150 new postings a day × ~300 input + 50 output tokens ≈ $0.2 a month; version-bump backfills ≈ $0.2 each | ≈ $0.5 (inside the $3 reserve) |
+| Extraction + summary + tags (J37, J39, J49) | ~150 new in-scope postings a day × ~2,000 input (8,000 characters) + ~400 output ≈ $1.8 a month; first backfill of ~5,000 postings ≈ $2 once (**unverified**: volumes and Haiku pricing, rechecked in the Phase 4 spike) | ≈ $2 (stops at $2 of spend, R9) |
+| Company industry (J36) | ~20 new companies a month × ~500 tokens | < $0.05 |
+| CI model eval | Capped at $0.50 a run, on trusted branches only | ≤ $0.50 |
+| Blob storage and egress (snapshots, detail blobs, logos) | Results blob ≈ 200 KB gzipped; detail blobs ≈ 2 KB each; logos ≤ 100 KB each, cached immutable. Inside the Hobby quota (**unverified**) | $0 |
+| **Total** | Models are hard-capped at $5 by the guard, plus the domain at about €1–3 | **≈ €3–6 a month expected, at most about €8. Hard cap €10 (J5)** |
 
 ## 8. Security and privacy
 

@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Families · Job Board</title>
+<meta name="claude:search" content="Exploration: the job board expanded beyond design to marketing, with a field chooser on arrival and a field switcher in the header. Prototype of a design job aggregator: a calm list of roles in a white panel beside a collapsible filter rail, with a side peek for a posting's facts, a freshness bar on every row, and a coverage page. Fictional sample data.">
+<script type="application/ld+json" id="crumbs">{}</script>
+<link rel="stylesheet" href="components.css">
+<style>
+.pal-tile[aria-checked="true"],.pal-tile[aria-checked="mixed"]{border-color:var(--value);background:color-mix(in srgb,var(--value) 4%,var(--surface-raised))}
+.pal-tile[aria-checked="true"] .pal-glyph,.pal-tile[aria-checked="mixed"] .pal-glyph{background:var(--value);color:#fff}
+.pal-tile[aria-checked="true"] .pal-tick,.pal-tile[aria-checked="mixed"] .pal-tick{background:var(--value);border-color:var(--value);color:#fff;animation:pop 260ms cubic-bezier(.2,.9,.3,1.6)}
+.pal-tile[aria-checked="true"] .pal-bg,.pal-tile[aria-checked="mixed"] .pal-bg{color:color-mix(in srgb,var(--value) 18%,transparent)}
+.pal-body.dense .pal-tile:not([aria-checked="true"]):not([aria-checked="mixed"]) .pal-tick{opacity:0}
+.pal-row[aria-checked="true"] .pal-check{background:var(--value);border-color:var(--value)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="data.js"></script>
+<script src="data-marketing.js"></script>
+<script src="shared.js"></script>
+<script src="local-brand.js" onerror="void 0"></script>
+<script>
+{
+const { state: S, esc } = P;
+const app = document.getElementById("app");
+let coId = null, suggestOpen = false, railAuto = false, railOpen = true, sheetOpen = false, peekId = null, pendingPeek = false, reported = {}, suggested = false, covQ = "", sgErr = "", sgVal = "", lastRouteKey = null, histN = 0;
+const bumpHist = () => { histN++; const el = document.getElementById("proto-hist"); if (el) el.textContent = "history entries: " + histN; };
+
+// One icon family: thin stroke, round caps (Lucide-like paths)
+const IC = {
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  minus: '<path d="M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+  out: '<path d="M7 17 17 7M8 7h9v9"/>', sortdown: '<path d="M12 5v14M18 13l-6 6-6-6"/>',
+  rail: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  sliders: '<path d="M4 7h16M7 12h10M10 17h4"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  retry: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>', bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'
+};
+const ic = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s <= 14 ? 2 : 1.75}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+// Company logo: the company's own site icon in production (J42). Prototype: fictional marks; grey initials when missing.
+function logo(c, size = 28) {
+  const m = c.mark, r = Math.round(size * 0.22);
+  if (!m) return `<span class="logo mono" style="--sz:${size}px;--r:${r}px" aria-hidden="true">${esc(c.name.split(" ").map(w => w[0]).slice(0, size < 28 ? 1 : 2).join(""))}</span>`;
+  const shapes = { circle: '<circle cx="12" cy="12" r="6" fill="#fff"/>', square: '<rect x="7" y="7" width="10" height="10" rx="2" fill="#fff"/>', tri: '<path d="M12 6l6.5 11h-13z" fill="#fff"/>', bars: '<rect x="6" y="7" width="3" height="10" rx="1.5" fill="#fff"/><rect x="10.5" y="5" width="3" height="14" rx="1.5" fill="#fff"/><rect x="15" y="9" width="3" height="8" rx="1.5" fill="#fff"/>', ring: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="#fff" stroke-width="2.5"/>' };
+  return `<span class="logo" style="--sz:${size}px;--r:${r}px" aria-hidden="true"><svg width="${size}" height="${size}" viewBox="0 0 24 24"><rect width="24" height="24" fill="${m.color}"/>${shapes[m.shape]}</svg></span>`;
+}
+const short = d => new Date(Date.now() - d * 864e5).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const FAM = Object.fromEntries(P.D.families);
+// Scale test: simulate 8 live fields (display-only counts) to see how the palette holds up
+let simN = 0; // 0 = real data (2 fields)
+const SIM = [["design", "Design"], ["marketing", "Marketing"], ["product", "Product"], ["engineering", "Engineering"], ["data", "Data"], ["operations", "Operations"], ["sales", "Sales"], ["success", "Customer success"]];
+const SIM_N = { product: 64, engineering: 212, data: 58, operations: 41, sales: 97, success: 36 };
+SIM.forEach(([k, l]) => FAM[k] = FAM[k] || l);
+const famList = () => simN ? SIM.slice(0, simN) : P.D.families.filter(([k]) => k !== "all");
+const simFams = () => simN > 0;
+const laterList = () => simFams() ? ["Finance", "People", "Legal"] : P.D.familiesLater;
+const famCount = f => f === "all" && simFams() ? famList().reduce((t, [k]) => t + famCount(k), 0) : SIM_N[f] && simFams() ? SIM_N[f] : P.live().filter(p => f === "all" || p.family === f).length;
+let famMenu = false, homeV = "O3", showStrip = false;
+// Field scope (docs/field-scope.md §1): fams = live fields, S.roles = narrowed roles only.
+const fams = new Set(); S.fams = fams;
+let pal = { open: false, q: "", active: 0 };
+const scopeFields = () => {
+  const all = famList().map(([k]) => k);
+  return [...all.filter(k => fams.has(k)), ...[...fams].filter(k => !all.includes(k))];
+};
+const rolesOfField = k => Object.keys(P.D.roles).filter(r => P.D.roleFamily[r] === k);
+const fieldState = k => {
+  if (!fams.has(k)) return "off";
+  const rs = rolesOfField(k), picked = rs.filter(r => S.roles.has(r)).length;
+  return picked > 0 && picked < rs.length ? "narrowed" : "whole";
+};
+const scopeWord = () => {
+  const fs = scopeFields();
+  return fs.length ? fs.map(k => (FAM[k] || k).toLowerCase()).join(" and ") : "tech";
+};
+const syncFamily = () => { S.family = fams.size === 1 ? [...fams][0] : "all"; };
+// One normalising function: every scope control writes through this (§1).
+function normalise() {
+  const live = new Set(famList().map(([k]) => k));
+  const roleKeys = Object.keys(P.D.roles);
+  for (const k of [...fams]) if (!live.has(k)) fams.delete(k);
+  for (const r of [...S.roles]) {
+    const rf = P.D.roleFamily[r];
+    if (!roleKeys.includes(r) || !rf || !live.has(rf)) { S.roles.delete(r); continue; }
+    fams.add(rf);
+  }
+  for (const k of [...fams]) {
+    const rs = rolesOfField(k);
+    if (rs.length && rs.every(r => S.roles.has(r))) rs.forEach(r => S.roles.delete(r));
+  }
+  syncFamily();
+}
+const setFieldWhole = k => { fams.add(k); rolesOfField(k).forEach(r => S.roles.delete(r)); normalise(); };
+const setFieldOff = k => { fams.delete(k); rolesOfField(k).forEach(r => S.roles.delete(r)); normalise(); };
+const toggleField = k => fieldState(k) === "whole" ? setFieldOff(k) : setFieldWhole(k);
+const setRole = (r, on) => {
+  const f = P.D.roleFamily[r];
+  if (on) { S.roles.add(r); if (f) fams.add(f); }
+  else {
+    const state = f && fams.has(f) ? fieldState(f) : "off";
+    S.roles.delete(r);
+    if (f && fams.has(f)) {
+      const rs = rolesOfField(f);
+      if ((state === "narrowed" && !rs.some(x => S.roles.has(x))) || (state === "whole" && rs.length <= 1)) fams.delete(f);
+    }
+  }
+  normalise();
+};
+const toggleRole = r => setRole(r, !S.roles.has(r));
+const clearFieldRoles = k => { rolesOfField(k).forEach(r => S.roles.delete(r)); normalise(); };
+const famLabel = () => {
+  const fs = scopeFields();
+  if (!fs.length) return "All tech roles";
+  if (fs.length === 1) return FAM[fs[0]] || fs[0];
+  if (fs.length === 2) return fs.map(k => FAM[k] || k).join(" + ");
+  return `${fs.length} fields`;
+};
+const scopeTitle = () => {
+  const fs = scopeFields();
+  if (!fs.length) return "All tech roles";
+  if (fs.length === 1) return (FAM[fs[0]] || fs[0]) + " roles";
+  if (fs.length === 2) return fs.map(k => FAM[k] || k).join(" + ") + " roles";
+  return `${fs.length} fields`;
+};
+// URL contract (J82, §11): field page is /{key}-jobs, several as ?fields= in config order, roles= only for narrowed fields.
+const protoUrl = () => {
+  const fields = scopeFields();
+  const roles = Object.keys(P.D.roles).filter(k => S.roles.has(k));
+  const q = [];
+  let u = "/";
+  if (fields.length > 1) q.push("fields=" + fields.join(","));
+  else if (fields.length === 1) u = "/" + fields[0] + "-jobs";
+  if (roles.length) q.push("roles=" + roles.join(","));
+  if (q.length) u += "?" + q.join("&");
+  return u;
+};
+const inScope = p => {
+  const fs = scopeFields(), fam = p.family || "design";
+  if (fs.length && !fams.has(fam)) return false;
+  if (S.roles.size && !S.roles.has(p.role)) return false;
+  return true;
+};
+// Counts for the Role group ignore Role scope, so every field/role shows its own count (§4, AC-R3).
+const withoutRoleScope = fn => {
+  const sf = new Set(fams), sFam = S.family, sr = new Set(S.roles);
+  fams.clear(); S.family = "all"; S.roles.clear();
+  let out;
+  try { out = fn(); } finally {
+    fams.clear(); sf.forEach(k => fams.add(k)); S.family = sFam;
+    S.roles.clear(); sr.forEach(k => S.roles.add(k));
+    syncFamily();
+  }
+  return out;
+};
+const railFieldCount = k => {
+  const unk = S.view === "loading" || S.view === "error";
+  if (unk) return null;
+  if (simFams() && SIM_N[k] != null) return famCount(k);
+  const base = withoutRoleScope(() => P.results());
+  return base.filter(p => (p.family || "design") === k).length;
+};
+const regionName = () => S.region === "all" ? "worldwide" : "in " + S.region;
+
+// Header: fixed order. Rail toggle (same place open or closed), where you are, navigation.
+const header = (active, toggle) => `<header class="site" id="hdr">
+  ${toggle ? `<button class="iconbtn rail-toggle" data-act="rail" aria-pressed="${railOpen}" aria-controls="filters" aria-label="${railOpen ? "Hide filters" : "Show filters"}" title="${railOpen ? "Hide filters" : "Show filters"}">${ic("rail")}</button>` : `<span class="rail-toggle spacer"></span>`}
+  <span class="name">Job Board</span>${(active === "results" || active === "companies") && !showStrip ? `<span class="scope"><button class="scopebtn" data-act="fam" aria-haspopup="dialog" aria-label="Field: ${esc(famLabel())}. Change field"><span>${esc(famLabel())}</span>${ic("down", 14)}<kbd class="kbd">⌘K</kbd></button></span>` : ""}
+  <nav aria-label="Main"><a href="#results" ${active === "results" ? 'aria-current="page"' : ""}>Roles</a><a href="#companies" ${active === "companies" ? 'aria-current="page"' : ""}>Companies</a><a href="#about" ${active === "about" ? 'aria-current="page"' : ""}>About</a></nav>
+</header>`;
+
+const fuse = p => {
+  const h = P.checked(p), w = Math.min(100, h / 8 * 100), cls = h < 1 ? "best" : h > 6 ? "late" : "";
+  return `<div class="fuse ${cls}"><span class="num">checked ${P.age(h)} ago</span><i aria-hidden="true" style="--w:${Math.max(w, 4)}%"></i></div>`;
+};
+const lvl = p => p.level === "Not stated" ? '<span class="ns">Level not stated</span>' : esc(p.level);
+const pay = p => { const s = P.salary(p.salary); return s ? esc(s) : '<span class="ns">Salary not stated</span>'; };
+const remoteLine = p => { const r = P.remote(p); return r ? (r.known ? esc(r.text) : '<span class="ns">Remote · eligibility not stated</span>') : p.mode ? esc(P.mode(p)) : '<span class="ns">Work mode not stated</span>'; };
+const postedTxt = p => short(p.postedDaysAgo);
+const seenTag = p => p.postedSource === "posted" ? "" : '<span class="seen" title="The employer didn\'t give a date; this is when we first saw it">First seen</span>';
+
+function row(p) {
+  const c = P.company(p);
+  return `<tr class="row" data-id="${p.id}" ${peekId === p.id ? 'aria-current="true"' : ""}>
+    <td class="t"><div class="tcell">${logo(c)}<div><a class="title" href="#job-${p.id}" data-peek="${p.id}">${esc(p.title)}</a>
+      <div class="meta">${esc(c.name)}<span class="m m-lvl">${lvl(p)}</span><span class="m m-pay">${pay(p)}</span><span class="m m-when">${p.postedSource === "posted" ? "" : "First seen "}${postedTxt(p)}${p.postedDaysAgo < 1 ? ' · <span style="color:var(--value)">New</span>' : ""}</span></div>
+      ${p.postedDaysAgo >= 60 ? '<span class="old"><span class="dot"></span>Posted 60+ days ago</span>' : ""}</div></div></td>
+    <td class="loc"><div class="pri">${esc(P.places(p))}</div><div class="sub">${remoteLine(p)}</div></td>
+    <td class="c-lvl">${lvl(p)}</td>
+    <td class="c-pay r num">${pay(p)}</td>
+    <td class="c-when r num"><span class="pdate">${postedTxt(p)}</span>${seenTag(p)}${p.postedDaysAgo < 1 ? '<span class="newmark">New</span>' : ""}</td>
+    <td class="chk">${fuse(p)}</td></tr>`;
+}
+
+// Counts for single-choice groups, computed by trying each value (disjunctive, like the facets)
+function tryCount(apply) { const save = [S.posted, S.salaryOnly]; apply(); const n = P.results().length; [S.posted, S.salaryOnly] = save; return n; }
+const MULTI = { roles: "Role", levels: "Level", modes: "Work mode", remoteFrom: "Remote from", countries: "Country", cities: "City", industries: "Industry", types: "Type", sources: "Source" };
+let openMenu = null, menuQ = "";
+// A dropdown row in the rail: label, current value, chevron. Opens a floating menu with counts.
+function dd(key, title, value, items, kind, isDefault) {
+  const open = openMenu === key, long = items.length > 8;
+  const shown = long && menuQ ? items.filter(o => o.label.toLowerCase().includes(menuQ.toLowerCase())) : items;
+  return `<div class="dd ${open ? "open" : ""}"><button class="ddbtn ${value && !isDefault ? "set" : ""}" data-menu="${key}" aria-expanded="${open}" aria-controls="menu-${key}"><span>${title}</span><span class="v">${value ? esc(value) : "Any"}</span>${ic("down", 12)}</button>
+    ${open ? `<div class="menu" id="menu-${key}" role="group" aria-label="${title}">${long ? `<label class="msearch">${ic("search", 14)}<input id="mq" type="search" placeholder="Search ${title.toLowerCase()}…" value="${esc(menuQ)}" aria-label="Search ${title.toLowerCase()}"></label>` : ""}${shown.map(o => o.head ? `<div class="mh">${esc(o.label)}</div>` : o.html).join("") || '<p class="mempty">No match</p>'}</div>` : ""}</div>`;
+}
+function optRow(name, o, unk, type = "checkbox", checked) {
+  const on = checked !== undefined ? checked : S[name].has(o.value), zero = !unk && o.n === 0 && !on;
+  return { label: o.label, html: `<label class="opt ${zero ? "zero" : ""}"><span>${esc(o.label)}</span><span class="n num">${unk ? "" : o.n}</span><input type="${type}" ${type === "radio" ? `name="${name}"` : ""} data-f="${name}" value="${esc(o.value)}" ${on ? "checked" : ""} ${zero ? "disabled" : ""}></label>` };
+}
+const pickedTxt = name => { const v = [...S[name]]; return v.length ? (v.length === 1 ? (name === "modes" ? (P.MODE_LABEL[v[0]] || "Not stated") : name === "roles" ? P.D.roles[v[0]] : name === "countries" ? (P.D.countryNames[v[0]] || v[0]) : v[0]) : v.length + " selected") : ""; };
+
+// Default view = everything in the visitor's region from location. Reset returns there.
+const changed = () => Object.keys(MULTI).some(k => S[k].size) || S.posted || S.salaryOnly || S.q || !S.regionFromLocation;
+function rail(f, n) {
+  // Loading or failed: no counts, since none can be true yet (principle 1)
+  const unk = S.view === "loading" || S.view === "error";
+  const cnt = v => unk ? "" : v;
+  const base = unk ? null : withoutRoleScope(() => P.results());
+  const total = fams.size ? scopeFields().reduce((t, k) => t + famCount(k), 0) : famCount("all");
+  const anyActive = Object.keys(MULTI).some(k => S[k].size) || S.region !== "all" || S.posted || S.salaryOnly;
+  const plain = (title, rows) => `<div class="group"><h3>${title}</h3>${rows}</div>`;
+  const rowsOf = (name, list) => list.map(o => optRow(name, o, unk).html).join("");
+  const lvlBody = P.D.levelGroups.map(([g, vals]) => {
+    const on = vals.filter(v => S.levels.has(v)).length;
+    return `<div class="sectblk"><label class="opt sect"><span>${g}</span><span class="n num">${unk ? "" : f.levels.filter(o => vals.includes(o.value)).reduce((a, o) => a + o.n, 0)}</span><input type="checkbox" data-sect="${g}" ${on === vals.length ? "checked" : ""} ${on && on < vals.length ? 'data-mixed="1"' : ""}></label>${rowsOf("levels", f.levels.filter(o => vals.includes(o.value)))}</div>`;
+  }).join("") + rowsOf("levels", f.levels.filter(o => o.value === "Not stated"));
+  const liveFams = famList();
+  const famBody = liveFams.map(([k, l]) => {
+    const state = fieldState(k);
+    const rs = rolesOfField(k);
+    const picked = rs.filter(r => S.roles.has(r));
+    const vals = rs.map(r => ({ value: r, label: P.D.roles[r], n: unk ? "" : base.filter(p => p.role === r).length }));
+    const fc = unk ? "" : simFams() && SIM_N[k] != null ? famCount(k) : base.filter(p => (p.family || "design") === k).length;
+    const zero = !unk && fc === 0 && state === "off";
+    const value = state === "whole" ? "All roles" : state === "narrowed" ? (picked.length === 1 ? (P.D.roles[picked[0]] || picked[0]) : picked.length + " selected") : "";
+    const sect = `<label class="opt sect ${zero ? "zero" : ""}"><span>All ${esc(l)} roles</span><span class="n num">${fc}</span><input type="checkbox" data-famsect="${esc(k)}" aria-label="All ${esc(l)} roles" aria-checked="${state === "narrowed" ? "mixed" : state === "whole" ? "true" : "false"}" ${state === "whole" ? "checked" : ""} ${state === "narrowed" ? 'data-mixed="1"' : ""} ${zero ? "disabled" : ""}></label>`;
+    const roleItems = vals.map(o => optRow("roles", o, unk, "checkbox", state === "whole" ? true : state === "narrowed" ? S.roles.has(o.value) : false));
+    return dd("field-" + k, l, value, [{ label: `All ${l} roles`, html: sect }, ...roleItems], null, state === "off");
+  }).join("");
+  // Country menu: regions (single choice) then countries of the chosen region
+  const countries = f.countries.filter(o => S.region === "all" || o.region === S.region || (openMenu === "country" && menuQ)).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  const countryItems = [{ head: 1, label: "Region" }, ...f.regions.map(o => optRow("region", { ...o, label: o.value === "all" ? "Anywhere" : "All of " + o.label }, unk, "radio", S.region === o.value)), { head: 1, label: S.region === "all" ? "Countries" : "Countries in " + S.region }, ...countries.map(o => optRow("countries", o, unk))];
+  const countryVal = S.countries.size ? pickedTxt("countries") : S.region === "all" ? "Anywhere" : "All of " + S.region;
+  const countryIsDefault = !S.countries.size && S.regionFromLocation;
+  return `${sheetOpen ? '<div class="scrim" data-act="close"></div>' : ""}<aside class="rail ${sheetOpen ? "open" : ""}" id="filters" aria-label="Filters" ${sheetOpen ? 'role="dialog" aria-modal="true"' : ""}>
+    <div class="sheet-head"><b>Filters</b><span class="sheet-acts">${changed() ? `<button class="btn ghost" data-act="reset">Reset</button>` : ""}<button class="iconbtn" data-act="close" aria-label="Close filters">${ic("x")}</button></span></div>
+    <div class="railhead"><h2>Filters</h2>${changed() ? `<button class="btn ghost" data-act="reset">Reset</button>` : ""}</div>
+    <button class="allrow" data-act="all" ${anyActive ? "" : 'aria-pressed="true"'}><span>All roles</span><span class="num">${cnt(total)}</span></button>
+    <div class="group salgrp"><label class="opt"><span>Salary published</span><span class="n num">${cnt(tryCount(() => S.salaryOnly = true))}</span><input type="checkbox" data-f="salary" ${S.salaryOnly ? "checked" : ""}></label></div>
+    ${plain("Work mode", rowsOf("modes", f.modes))}
+    ${plain("Role", famBody)}
+    ${plain("Level", lvlBody)}
+    <div class="group dds"><h3>More filters</h3>
+      ${dd("remoteFrom", "Remote open to", pickedTxt("remoteFrom"), f.remoteFrom.map(o => optRow("remoteFrom", o, unk)))}
+      ${dd("country", "Country", countryVal, countryItems, null, countryIsDefault)}
+      ${dd("city", "City", pickedTxt("cities"), f.cities.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).map(o => optRow("cities", o, unk)))}
+      ${dd("industry", "Industry", pickedTxt("industries"), f.industries.map(o => optRow("industries", o, unk)))}
+      ${dd("type", "Type", pickedTxt("types"), f.types.map(o => optRow("types", o, unk)))}
+      ${dd("posted", "Date posted", S.posted ? "Last " + P.POSTED.find(z => z[0] === S.posted)[1] : "", P.POSTED.map(([v, l]) => optRow("posted", { value: v, label: v ? "Last " + l : "Any time", n: tryCount(() => S.posted = v) }, unk, "radio", S.posted === v)))}
+      ${dd("source", "Source", pickedTxt("sources"), f.sources.map(o => optRow("sources", o, unk)))}
+    </div>
+    <div class="sheet-foot"><button class="btn primary" data-act="close">${unk ? "Close" : `Show ${n} roles`}</button></div>
+  </aside>`;
+}
+
+function chips() {
+  const chip = (k, v, drop, extra = "") => `<span class="chip"><span class="k">${k}</span><span>${v}</span>${extra}<button data-${drop} aria-label="Remove ${k} ${v}">${ic("x", 12)}</button></span>`;
+  const label = (name, v) => name === "roles" ? P.D.roles[v] : name === "modes" ? (P.MODE_LABEL[v] || "Not stated") : name === "countries" ? (P.D.countryNames[v] || v) : v;
+  const out = [];
+  if (S.region !== "all") out.push(chip("Region", esc(S.region), 'drop="region"', S.regionFromLocation ? '<span class="from">· from your location</span>' : ""));
+  // A whole level section reads as one chip ("Level Management")
+  const whole = P.D.levelGroups.filter(([, vals]) => vals.every(v => S.levels.has(v)));
+  for (const [g] of whole) out.push(chip("Level", esc(g), `drop-sect="${esc(g)}"`));
+  // One chip per narrowed field; whole fields are scope and get no chip (J81)
+  for (const k of scopeFields()) {
+    if (fieldState(k) !== "narrowed") continue;
+    const rs = rolesOfField(k).filter(r => S.roles.has(r));
+    const val = rs.length === 1 ? (P.D.roles[rs[0]] || rs[0]) : `${rs.length} roles`;
+    const fname = FAM[k] || k;
+    out.push(`<span class="chip"><span class="k">${esc(fname)} ·</span> <span>${esc(val)}</span><button data-drop-field="${esc(k)}" aria-label="Remove ${fname} ${val}">${ic("x", 12)}</button></span>`);
+  }
+  const covered = new Set(whole.flatMap(([, vals]) => vals));
+  for (const name of Object.keys(MULTI)) if (name !== "roles") for (const v of S[name]) if (!(name === "levels" && covered.has(v))) out.push(chip(MULTI[name], esc(label(name, v)), `drop-one="${name}" value="${esc(v)}"`));
+  if (S.posted) out.push(chip("Posted", "Last " + esc(P.POSTED.find(z => z[0] === S.posted)[1]), 'drop="posted"'));
+  if (S.salaryOnly) out.push(chip("Salary", "Published", 'drop="salary"'));
+  return out.join("") + (railOpen ? "" : `<button class="btn ghost desk-only" data-act="rail">${ic("sliders", 14)}Filters</button>`);
+}
+
+// Phrase → filters (J46). Rules only: a dictionary of terms, longest match first. Never guesses:
+// anything it doesn't recognise stays as free text over title and company.
+const DICT = (() => {
+  const d = [];
+  const add = (terms, apply, label) => terms.forEach(t => d.push({ t, apply, label }));
+  add(["junior", "entry level", "graduate"], () => S.levels.add("Junior"), "Level Junior");
+  add(["mid level", "mid-level", "mid"], () => S.levels.add("Mid"), "Level Mid");
+  add(["senior", "sr"], () => S.levels.add("Senior"), "Level Senior");
+  add(["staff"], () => S.levels.add("Staff"), "Level Staff");
+  add(["principal"], () => S.levels.add("Principal"), "Level Principal");
+  add(["manager", "design manager"], () => S.levels.add("Manager"), "Level Manager");
+  add(["head of design", "head"], () => S.levels.add("Head"), "Level Head");
+  add(["director", "vp"], () => S.levels.add("Director+"), "Level Director+");
+  add(["individual contributor", "ic"], () => P.D.levelGroups[0][1].forEach(v => S.levels.add(v)), "Level Individual contributor");
+  add(["management", "leadership"], () => P.D.levelGroups[1][1].forEach(v => S.levels.add(v)), "Level Management");
+  const R = { product: ["product design", "product designer"], uxui: ["ux/ui", "ui/ux", "ux ui", "ui designer", "ux designer", "ui design"], interaction: ["interaction design", "interaction designer"], research: ["ux research", "ux researcher", "user research", "researcher", "research"], content: ["content design", "content designer", "ux writing", "ux writer", "copywriter"], systems: ["design systems", "design system"], service: ["service design", "service designer"], ops: ["design ops", "designops"] };
+  for (const [k, terms] of Object.entries(R)) add(terms, () => setRole(k, true), "Role " + P.D.roles[k]);
+  const MR = { growth: ["growth marketing", "growth marketer", "growth"], pmm: ["product marketing", "pmm", "product marketer"], "content-mkt": ["content marketing", "community manager", "community"], performance: ["performance marketing", "paid media", "ppc"], lifecycle: ["lifecycle", "crm", "email marketing"], brand: ["brand marketing", "head of brand", "marketing director"], mops: ["marketing ops", "marketing operations", "mops"] };
+  for (const [k, terms] of Object.entries(MR)) add(terms, () => setRole(k, true), "Role " + P.D.roles[k]);
+  add(["marketing roles", "marketing role", "marketer", "marketers", "marketing"], () => setFieldWhole("marketing"), "Field Marketing");
+  add(["designer", "designers", "design roles", "design role", "design"], () => setFieldWhole("design"), "Field Design");
+  add(["remote from anywhere", "remote anywhere", "fully remote anywhere"], () => { S.modes.add("remote"); S.remoteFrom.add("Anywhere"); }, "Remote from Anywhere");
+  for (const r of ["Europe", "North America"]) add(["remote from " + r.toLowerCase(), "remote in " + r.toLowerCase()], () => { S.modes.add("remote"); S.remoteFrom.add(r); }, "Remote from " + r);
+  for (const [cc, name] of Object.entries(P.D.countryNames)) {
+    add(["remote from " + name.toLowerCase()], () => { S.modes.add("remote"); S.remoteFrom.add(name); }, "Remote from " + name);
+    add([name.toLowerCase()], () => { const l = P.D.postings.flatMap(p => p.locations).find(l => l.country === cc); const first = !S.countries.size; S.countries.add(cc); if (l) { S.region = first || S.region === l.region ? l.region : "all"; S.regionFromLocation = false; } }, "Country " + name);
+  }
+  add(["uk"], () => { S.countries.add("GB"); S.region = "Europe"; S.regionFromLocation = false; }, "Country United Kingdom");
+  add(["usa", "us"], () => { S.countries.add("US"); S.region = "North America"; S.regionFromLocation = false; }, "Country United States");
+  for (const c of [...new Set(P.D.postings.flatMap(p => p.locations.map(l => l.city)))]) add([c.toLowerCase()], () => S.cities.add(c), "City " + c);
+  for (const r of P.REGIONS) add([r.toLowerCase()], () => { S.region = r; S.regionFromLocation = false; }, "Region " + r);
+  add(["remote"], () => S.modes.add("remote"), "Work mode Remote");
+  add(["hybrid"], () => S.modes.add("hybrid"), "Work mode Hybrid");
+  add(["on-site", "onsite", "in office", "office"], () => S.modes.add("onsite"), "Work mode On-site");
+  add(["full-time", "full time"], () => S.types.add("Full-time"), "Type Full-time");
+  add(["part-time", "part time"], () => S.types.add("Part-time"), "Type Part-time");
+  add(["contract", "freelance", "contractor"], () => S.types.add("Contract"), "Type Contract");
+  add(["internship", "intern"], () => S.types.add("Internship"), "Type Internship");
+  add(["with salary", "salary published", "with a salary", "salary"], () => { S.salaryOnly = true; }, "Salary published");
+  add(["today", "last 24 hours", "24h"], () => { S.posted = "1"; }, "Posted last 24 h");
+  add(["this week", "last 7 days", "last week"], () => { S.posted = "7"; }, "Posted last 7 d");
+  add(["this month", "last 30 days"], () => { S.posted = "30"; }, "Posted last 30 d");
+  for (const i of [...new Set(P.D.companies.map(c => c.industry).filter(Boolean))]) add([i.toLowerCase(), ...i.toLowerCase().split(" & ")], () => S.industries.add(i), "Industry " + i);
+  return d.sort((a, b) => b.t.length - a.t.length);
+})();
+const STOP = new Set(["with", "in", "from", "and", "or", "for", "a", "an", "the", "roles", "role", "jobs", "job", "design", "designer", "designers", "manager", "position", "positions", "based", "at", "of", "posted", ","]);
+const norm = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const alertDone = new Set();
+const searchKey = () => JSON.stringify([Object.keys(MULTI).map(k => [...S[k]].sort()), S.region, S.posted, S.salaryOnly, S.q.trim().toLowerCase()]);
+let draft = "", idleT = null, lastAdded = [], isPending = false;
+// Live tokenizer (J48): a term becomes a filter as soon as it is complete. A term that could still
+// grow into a longer one ("remote" → "remote from Spain") waits for the next character, a 1 s pause or blur.
+function tokenize(text, final) {
+  let t = " " + norm(text).replace(/[,;]/g, " , ").replace(/\s+/g, " ");
+  // A known company name is text, never a filter ("Aurelia Travel" is not Industry Travel)
+  const cos = [];
+  P.D.companies.forEach((c, i) => { const k = norm(c.name); if (t.includes(" " + k + " ") || t.endsWith(" " + k)) { t = t.split(k).join("__co" + i + "__"); cos.push([i, c.name]); } });
+  const endsOpen = !final && !/[\s,]$/.test(text);
+  const added = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const e of DICT) {
+      const k = norm(e.t), at = t.indexOf(" " + k + " ");
+      const atEnd = t.endsWith(" " + k) ? t.length - k.length - 1 : -1;
+      let i = at >= 0 ? at : (final && atEnd >= 0 ? atEnd : -1);
+      if (i < 0) continue;
+      const after = t.slice(i + 1 + k.length).trimStart();
+      // still a possible prefix of a longer term? then wait
+      if (!final && DICT.some(L => L.t.length > e.t.length && norm(L.t).startsWith(k + " ") && (k + " " + after).length <= norm(L.t).length + 1 && norm(L.t).startsWith((k + " " + after).trimEnd()))) continue;
+      e.apply(); added.push(e.label);
+      t = t.slice(0, i) + " " + t.slice(i + 1 + k.length);
+      changed = true; break;
+    }
+  }
+  const words = t.split(/\s+/).filter(w => w && w !== ",").map(w => w.replace(/__co(\d+)__/g, (_, i) => P.D.companies[+i].name));
+  // drop leading stop words only when something was recognised
+  const rest = (added.length ? words.filter((w, j) => !STOP.has(w) || (endsOpen && j === words.length - 1)) : words).join(" ");
+  return { added, rest: final ? rest : rest + (rest && /[\s,]$/.test(text) ? " " : "") };
+}
+
+// The alert belongs to the search (J44): it appears only once the visitor has chosen something,
+// and it says in words what they would get. R1 only counts interest (AC-M3), and says so before the click.
+function searchPhrase() {
+  const lv = [...S.levels], ro = Object.keys(P.D.roles).filter(k => S.roles.has(k)).map(v => P.D.roles[v]), mo = [...S.modes].map(v => P.MODE_LABEL[v] || "").filter(Boolean);
+  const where = S.countries.size ? [...S.countries].map(c => P.D.countryNames[c] || c).join(" or ") : S.region !== "all" ? S.region : "";
+  const bits = [];
+  if (lv.length) bits.push(lv.length > 2 ? lv.length + " levels" : lv.join(" or "));
+  bits.push(ro.length ? (ro.length > 2 ? ro.length + " kinds of " + scopeWord() : ro.join(" or ").toLowerCase().replace(/\bux\b/g, "UX").replace(/\bui\b/g, "UI")) : scopeWord());
+  let s = bits.join(" ") + " roles";
+  if (mo.length && !S.remoteFrom.size) s += ", " + mo.join(" or ").toLowerCase();
+  if (S.remoteFrom.size) s += ", remote from " + [...S.remoteFrom].join(" or ");
+  else if (where) s += " in " + where;
+  if (S.cities.size) s += " (" + [...S.cities].join(", ") + ")";
+  if (S.industries.size) s += ", " + [...S.industries].join(" or ") + " companies";
+  if (S.types.size) s += ", " + [...S.types].join(" or ").toLowerCase();
+  if (S.salaryOnly) s += ", with a published salary";
+  if (S.posted) s += ", posted in the last " + P.POSTED.find(z => z[0] === S.posted)[1];
+  if (S.sources.size) s += ", from " + [...S.sources].join(" or ");
+  if (S.q) s += ", matching “" + S.q + "”";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const alertChosen = () => Object.keys(MULTI).some(k => S[k].size) || S.posted || S.salaryOnly || S.q || (S.region !== "all" && !S.regionFromLocation);
+function alertCard(n) {
+  if (!alertChosen()) return "";
+  if (alertDone.has(searchKey())) return `<div class="alert done" role="status">${ic("bell")}<div><b>Thanks, noted.</b> Email alerts aren't live yet. We counted your interest in “${esc(searchPhrase())}”, and alerts like this are what we build next.</div></div>`;
+  return `<div class="alert" id="alertcard">${ic("bell")}<div class="atext"><b>Get new roles like these by email</b><span>${esc(searchPhrase())}. Only new matches, each rechecked at the source before it's sent. <em>Coming soon.</em></span></div><button class="btn ${n && !peekId ? "primary" : ""}" data-act="alert">Email me these roles</button></div>`;
+}
+
+function commitSearch(text, final) {
+  const r = tokenize(text, final);
+  if (r.added.length) lastAdded = r.added;
+  draft = r.rest.trimStart();
+  // Text that may still become a filter ("rem", "remote from") doesn't filter titles yet
+  const pending = !final && draft.trim().length >= 3 && DICT.some(e => norm(e.t).startsWith(norm(draft.trim())));
+  S.q = pending ? "" : draft.trim();
+  isPending = !!pending;
+  const focused = document.activeElement?.id === "q";
+  render();
+  if (focused) keepFocus("q");
+}
+function askHint() {
+  if (lastAdded.length) { const t = `<p class="askhint" id="askhint" aria-live="polite">Added ${lastAdded.map(l => `<b>${esc(l)}</b>`).join(" · ")}${draft.trim() && !isPending ? ` · searching titles and companies for “${esc(draft.trim())}”` : ""}</p>`; return t; }
+  if (isPending) return `<p class="askhint" id="askhint"></p>`;
+  if (!draft.trim()) return `<p class="askhint" id="askhint"></p>`;
+  return `<p class="askhint" id="askhint" aria-live="polite">Searching titles and companies for “${esc(draft.trim())}”.</p>`;
+}
+
+function results() {
+  const list = P.results(), f = P.facets(), n = list.length;
+  const active = Object.keys(MULTI).reduce((a, k) => a + S[k].size, 0) + (S.region !== "all" && !S.regionFromLocation) + !!S.posted + S.salaryOnly;
+  let rows, head;
+  if (S.view === "loading") {
+    head = `<h2>Roles</h2><p role="status">Loading roles…</p>`;
+    rows = Array.from({ length: 6 }, (_, i) => `<tr class="sk" aria-hidden="true"><td colspan="6"><i style="--w:${40 + (i * 13) % 30}%"></i><i style="--w:${20 + (i * 7) % 15}%"></i></td></tr>`).join("");
+  } else if (S.view === "error") {
+    head = `<h2>Roles</h2>`;
+    rows = `<tr><td colspan="6"><div class="state" role="alert">${ic("retry", 32)}<h3>Roles could not load</h3><p>You see nothing rather than something out of date. Try again in a moment.</p><div class="acts"><button class="btn primary" data-act="retry">Try again</button></div></div></td></tr>`;
+  } else if (!n && S.view === "delayed") {
+    head = `<h2>Roles<span class="n num">0</span></h2>`;
+    rows = `<tr><td colspan="6"><div class="state">${ic("retry", 32)}<h3>Nothing we can vouch for right now</h3><p>Our last update is late, and no role in this view was rechecked in the last 8 hours, so none are shown. This page updates by itself when the next check lands.</p></div></td></tr>`;
+  } else if (!n) {
+    const w0 = P.widestDrop(), w = w0 && w0.n > 0 ? w0 : null;
+    head = `<h2>Roles<span class="n num">0</span></h2>`;
+    rows = `<tr><td colspan="6"><div class="state">${ic("search", 32)}<h3>No roles match</h3><p>${w ? `Removing the ${esc(w.label.toLowerCase())} filter would show ${w.n} role${w.n === 1 ? "" : "s"}.` : "No single filter is the cause. Try a wider search."}</p><div class="acts"><button class="btn ${w ? "" : "primary"}" data-act="all">Clear all filters</button>${w ? `<button class="btn primary" data-drop="${w.dim}">Clear ${esc(w.label.toLowerCase())}</button>` : ""}</div></div></td></tr>`;
+  } else {
+    head = `<h2>Roles<span class="n num">${n}</span></h2><p>Every role here was checked at its source in the last 8 hours. When a posting doesn't say something, it reads “Not stated”.</p>`;
+    rows = list.map(row).join("");
+  }
+  const peek = peekId && P.findJob(peekId);
+  const cls = ["shell", railOpen ? "" : "norail", peek ? "haspeek" : ""].join(" ");
+  return header("results", true) + `<div class="${cls}">${railOpen || sheetOpen ? rail(f, n) : ""}<main class="panel" aria-labelledby="h1">
+    <h1 class="sr" id="h1">${esc(scopeTitle())} ${esc(regionName())}</h1>
+    <div class="topbar" id="topbar">${showStrip ? `<div class="fstrip" role="tablist" aria-label="Field">${P.D.families.map(([k, l]) => `<button role="tab" class="ftab" aria-selected="${S.family === k}" data-fam-tab="${k}">${l}<span class="num">${famCount(k)}</span></button>`).join("")}<span class="flater">Coming later: ${P.D.familiesLater.join(", ")}</span></div>` : ""}<div class="searchwrap"><div>    <div class="toolbar"><label class="ask">${ic("search")}<span class="sr">Describe the role you want, or search title and company</span><input id="q" type="search" value="${esc(draft || S.q)}" placeholder="${app.clientWidth < 760 ? "Search or describe a role…" : "Search or describe a role, like " + ({ design: "“senior UX, remote from Spain”", marketing: "“senior growth, remote from Spain”", all: "“product marketing in Berlin”" })[S.family] + "…"}" autocomplete="off" aria-describedby="askhint"></label>
+      <button class="btn filters-btn" data-act="open" aria-controls="filters">${ic("sliders", 14)}Filters${active ? ` (${active})` : ""}</button>
+</div>
+    ${askHint()}</div></div>
+    <div class="chiprow"><div class="chips">${chips()}</div>${(S.view === "normal" || S.view === "delayed") && alertChosen() ? `<button class="btn ${n && !peekId ? "primary" : ""} mini-alert" data-act="alert" ${alertDone.has(searchKey()) ? "disabled" : ""}>${ic("bell", 14)}${alertDone.has(searchKey()) ? "Interest noted" : "Email me these roles"}</button>` : ""}</div></div>
+    ${S.view === "normal" || S.view === "delayed" ? alertCard(n) : ""}
+    ${S.view === "delayed" ? `<div class="notice" role="status"><span class="dot"></span><b>Data delayed.</b> Last update ${P.age(P.snapshotAge())} ago. Roles we couldn't recheck in the last 8 hours are hidden.</div>` : ""}
+    <section class="lcard" aria-label="Roles"><div class="lhead">${head}</div>
+      <table class="list">${n && S.view !== "loading" && S.view !== "error" ? `<thead><tr><th>Role</th><th>Location</th><th class="c-lvl">Level</th><th class="c-pay r">Salary</th><th class="c-when r" aria-sort="descending">Posted${ic("sortdown", 12)}</th><th class="r">Checked</th></tr></thead>` : ""}<tbody>${rows}</tbody></table></section>
+    <p class="foot">The bar under “checked” fills as the last check ages toward 8 hours, when the role is hidden. Violet means checked within the hour. Fictional sample data.</p>
+  </main>${peek ? peekPanel(peek, list) : ""}</div>`;
+}
+
+// The location that matches the active filters comes first (AC-R6)
+function locsFor(p) { const hit = l => (S.cities.size && S.cities.has(l.city)) || (S.countries.size && S.countries.has(l.country)) || (S.region !== "all" && l.region === S.region); return [...p.locations].sort((a, b) => hit(b) - hit(a)); }
+function factsBody(p, Hn, peek) {
+  p = { ...p, locations: locsFor(p) };
+  const c = P.company(p), closed = !!p.closedDaysAgo;
+  const fact = (l, v) => `<dt>${l}</dt><dd>${v == null || v === "Not stated" ? '<span class="ns">Not stated</span>' : esc(v)}</dd>`;
+  const others = p.locations.slice(1);
+  return `<div class="fhead">${logo(c, 40)}<${Hn} class="fh1" id="ftitle" tabindex="-1">${esc(p.title)}</${Hn}></div>
+    <div class="fsub">${esc(c.name)} · ${esc(P.places(p, 3))}</div>
+    <div class="receipt ${closed ? "closed" : ""}"><span class="dot"></span>${closed ? `Closed on ${short(p.closedDaysAgo)} · no longer at ${esc(c.name)}` : `Open · checked ${P.age(P.checked(p))} ago at ${esc(p.ats)}`}</div>
+    ${closed ? `<div class="closedbox"><p>It's no longer on ${esc(c.name)}'s hiring page, so there is nothing to apply to. Similar open roles are on this page, or <a href="#results">see all roles</a>.</p></div>`
+      : `<div class="acts-row">${reported[p.id] ? "" : `<button class="btn" data-act="report" data-id="${p.id}">Report as closed</button>`}<a class="btn primary" href="#job-${p.id}" title="Prototype: /out/${p.id}?loc=0">Open posting${p.locations.length > 1 ? " · " + esc(p.locations[0].city) : ""}${ic("out", 14)}</a></div>
+      ${reported[p.id] ? `<p class="acts-note" role="status">Thanks, we'll check it at the source within a few hours.</p>` : `<p class="acts-note">The full description is on ${esc(c.name)}'s site.</p>`}
+      ${others.length ? `<p class="also">Also in ${others.map((l, i) => `<a href="#job-${p.id}" title="Prototype: /out/${p.id}?loc=${i + 1}">${esc(l.city)} ${ic("out", 12)}</a>`).join(", ")}</p>` : ""}`}
+    ${p.summary ? `<p class="summary">${esc(p.summary)}</p><p class="acts-note">Summary by Job Board, from the posting.</p>` : ""}
+    ${p.focus ? `<div class="tags">${p.focus.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}
+    ${`<h3 class="fsec">The basics</h3><dl class="f">${fact("Level", p.level)}${fact("Work mode", p.mode ? P.mode(p) : null)}${p.mode === "remote" ? fact("Remote from", p.remoteFrom) : ""}${fact("Salary", P.salary(p.salary))}${fact(p.postedSource === "posted" ? "Posted" : "First seen", short(p.postedDaysAgo))}</dl>`}
+    <h3 class="fsec">From the posting</h3>
+    ${p.skills ? `<div class="skills"><span class="sk-l">Key skills</span>${p.skills.map(k => `<span class="tag">${esc(k)}</span>`).join("")}</div>` : ""}
+    <dl class="f">${fact("Experience", expTxt(p.experience))}${fact("Reports to", p.reportsTo)}${p.family === "marketing" ? fact("Channels", p.channels && p.channels.join(", ")) : fact("Portfolio", p.portfolio)}${fact("Interviews", p.interview)}${fact("Equity", p.equity)}${p.applyByDays ? fact("Apply by", short(-p.applyByDays) + " · in " + p.applyByDays + " days") : ""}${fact("Languages", p.languages && p.languages.join(", "))}${fact("Visa", p.visa)}${fact("Relocation", p.relocation)}${p.mode === "remote" ? fact("Working hours", p.hours) : ""}${fact("Tools named", p.tools && p.tools.join(", "))}${fact("Employment", p.employment)}${fact("Team", p.department)}</dl>
+    <p class="acts-note">Extracted from the posting. Anything it doesn't say reads “Not stated”.</p>
+    <h3 class="fsec">About ${esc(c.name)}</h3>
+    <dl class="f">${fact("Industry", c.industry)}${fact("Founded", c.founded && String(c.founded))}${fact("Headquarters", c.hq)}${fact("Size", c.size && c.size + " people")}${fact("Hiring system", p.ats)}</dl>
+    <p class="also"><a href="#job-${p.id}" rel="noopener noreferrer" title="Prototype: https://${esc(c.website)}">${esc(c.website)} ${ic("out", 12)}</a> · <a href="#job-${p.id}" rel="noopener noreferrer" title="Prototype: Glassdoor search for ${esc(c.name)}">Reviews on Glassdoor ${ic("out", 12)}</a></p>
+    ${c.founded || c.hq || c.size ? `<p class="acts-note">Founded, headquarters and size from Wikidata (CC0)${c.sizeYear ? ", size as of " + c.sizeYear : ""}.</p>` : ""}
+    ${(() => { const more = P.live().filter(x => x.companyId === p.companyId && x.id !== p.id && inScope(x)); return more.length ? `<p class="also">Also open here: ${more.map(m => `<a href="#job-${m.id}" data-peek="${m.id}">${esc(m.title)}</a>`).join(", ")}</p>` : `<p class="also ns">No other open ${esc(scopeWord())} roles here right now.</p>`; })()}`;
+}
+const expTxt = e => !e ? null : e.max != null ? `${e.min}–${e.max} years` : `${e.min}+ years`;
+
+function peekPanel(p, list) {
+  const i = list.findIndex(x => x.id === p.id);
+  return `<aside class="peek" id="peek" aria-label="Role details">
+    <div class="peek-bar"><button class="iconbtn" data-act="prev" aria-label="Previous role" title="Previous (K)" ${i <= 0 ? "disabled" : ""}>${ic("up")}</button><button class="iconbtn" data-act="next" aria-label="Next role" title="Next (J)" ${i < 0 || i >= list.length - 1 ? "disabled" : ""}>${ic("down")}</button>
+      <span class="pos num">${i >= 0 ? `${i + 1} of ${list.length}` : ""}</span><span class="sp"></span><button class="iconbtn" data-act="closepeek" aria-label="Close details" title="Close (Esc)">${ic("x")}</button></div>
+    ${factsBody(p, "h2", true)}</aside>`;
+}
+
+function setCrumbs(items) {
+  document.getElementById("crumbs").textContent = JSON.stringify({ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: items.map((it, i) => ({ "@type": "ListItem", position: i + 1, name: it[0], item: it[1] })) });
+}
+
+function jobPage(id) {
+  const p = P.findJob(id);
+  if (!p) { document.title = "Role not found · Job Board"; return header("results") + `<div class="shell norail"><main class="panel"><div class="state"><h1 class="st-title">This role isn't here</h1><p>The link may be wrong or the role was removed.</p><div class="acts"><a class="btn primary" href="#results">See all roles</a></div></div></main></div>`; }
+  const c = P.company(p), sim = P.similar(p);
+  document.title = `${p.title} at ${c.name} · Job Board`;
+  setCrumbs([["Roles", "https://example.org/"], [p.title, `https://example.org/jobs/${p.id}`]]);
+  return header("results") + `<div class="shell norail"><main class="panel">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="#results">Roles</a><span class="sep" aria-hidden="true">/</span><span class="cur" aria-current="page">${esc(p.title)}</span></nav>
+    <div class="fpage"><div>${factsBody(p, "h1")}</div>
+    <div class="side"><h2>Similar open roles<span class="n num">${sim.length}</span></h2>${sim.length ? sim.map(s => `<a class="mini" href="#job-${s.id}"><b>${esc(s.title)}</b>${esc(P.company(s).name)} · ${esc(P.places(s))}</a>`).join("") : '<p class="ns">None open right now.</p>'}</div></div>
+  </main></div>`;
+}
+
+function companies() {
+  document.title = "Companies we check · Job Board";
+  const all = P.D.companies, q = covQ.toLowerCase(), cs = all.filter(c => c.name.toLowerCase().includes(q));
+  const st = c => c.status === "active" ? `<span class="st"><span class="dot"></span>Active</span>` : c.status === "unreachable" ? `<span class="st unreachable"><span class="dot"></span>Unreachable</span>` : `<span class="st checking"><span class="dot"></span>Checking</span>`;
+  const grp = (status, name) => { const g = cs.filter(c => c.status === status); return g.length ? `<tr class="grp"><td colspan="6">${name}<span class="n num">${g.length}</span></td></tr>` + g.map(c => `<tr class="row" data-co="${c.id}" ${coId === c.id ? 'aria-current="true"' : ""}><td class="t"><div class="tcell">${logo(c, 20)}<div><a class="pri covname title" href="#companies" data-co="${c.id}">${esc(c.name)}</a><div class="meta covmeta">${esc(c.ats)} · ${esc(c.country)}<span class="covm"> · ${status === "checking" ? "first check pending" : c.open + " open · " + (c.checkedHoursAgo == null ? "not checked yet" : "checked " + P.age(c.checkedHoursAgo) + " ago")}</span></div></div></div></td><td class="c-ats">${esc(c.ats)}</td><td class="c-cty">${esc(c.country)}</td><td class="r num c-open">${status === "active" ? (() => { const d = P.live().filter(p => p.companyId === c.id && p.family === "design").length, m = P.live().filter(p => p.companyId === c.id && p.family === "marketing").length; return S.family === "all" ? `${d} design · ${m} marketing` : S.family === "marketing" ? m : d; })() : '<span class="ns" title="Hidden until we can check">–</span>'}</td><td class="r num c-chk">${c.checkedHoursAgo == null ? '<span class="ns">Not yet</span>' : P.age(c.checkedHoursAgo) + " ago"}</td><td class="r">${st(c)}</td></tr>`).join("") : ""; };
+  const body = grp("unreachable", "Unreachable · roles hidden until we can check again") + grp("checking", "Checking for the first time") + grp("active", "Checked in the last 8 hours");
+  const wide = app.clientWidth >= 900;
+  const co = coId && P.D.companies.find(c => c.id === coId);
+  const panel = suggestOpen ? suggestPanel() : co ? companyPanel(co) : "";
+  const side = suggestOpen || co;
+  return header("companies") + `<div class="shell norail ${side && wide ? "haspeek" : ""}"><main class="panel" aria-labelledby="h1">
+    <h1 class="sr" id="h1">Companies we check</h1>
+    ${side && !wide ? panel : `
+    <div class="topbar co-bar" id="topbar"><div class="searchwrap"><div><div class="toolbar"><label class="ask">${ic("search")}<span class="sr">Search companies</span><input id="cq" type="search" value="${esc(covQ)}" placeholder="Search companies…" autocomplete="off"></label><button class="btn ${suggestOpen ? "" : "primary"} mini-alert" data-act="suggest">${ic("plus", 14)}Suggest a company</button></div></div></div></div>
+    <div class="alert" id="alertcard"><span>${ic("plus")}</span><div class="atext"><b>Missing a company?</b><span>Tell us where it posts its jobs. We check it, and if it hires designers, its roles appear here.</span></div><button class="btn ${suggestOpen ? "" : "primary"}" data-act="suggest" aria-expanded="${suggestOpen}" aria-controls="suggest">${ic("plus", 14)}Suggest a company</button></div>
+
+    <section class="lcard" aria-label="Companies"><div class="lhead"><h2>Companies<span class="n num">${cs.length}</span></h2><p>Every company we follow, where its roles come from and when we last read them.</p></div>
+      <table class="list"><thead><tr><th>Company</th><th class="c-ats">Hiring system</th><th class="c-cty">Country</th><th class="r c-open">Open roles</th><th class="r c-chk">Last checked</th><th class="r">Status</th></tr></thead>
+      <tbody>${body || `<tr><td colspan="6" class="ns nomatch">No company called “${esc(covQ)}” yet. <button class="linklike" data-act="suggest">Suggest it</button>.</td></tr>`}</tbody></table></section>`}
+  </main>${side && wide ? panel : ""}</div>`;
+}
+// Company panel (J51): what we know about the company, its open roles and its website
+function companyPanel(c) {
+  const roles = P.live().filter(p => p.companyId === c.id);
+  const fact = (l, v) => `<dt>${l}</dt><dd>${v == null ? '<span class="ns">Not stated</span>' : esc(v)}</dd>`;
+  const status = c.status === "active" ? `<span class="dot" style="color:var(--status-fresh)"></span>Checked ${P.age(c.checkedHoursAgo)} ago at ${esc(c.ats)}` : c.status === "unreachable" ? `<span class="dot" style="color:var(--status-closed)"></span>Unreachable for ${P.age(c.checkedHoursAgo)} · its roles are hidden until we can check again` : `<span class="dot" style="color:var(--text-muted)"></span>First check pending at ${esc(c.ats)}`;
+  return `<aside class="peek" id="copanel" aria-label="${esc(c.name)}">
+    <div class="peek-bar"><span class="pos">Company</span><span class="sp"></span><button class="iconbtn" data-act="closeco" aria-label="Close" title="Close (Esc)">${ic("x")}</button></div>
+    <div class="fhead">${logo(c, 40)}<h2 class="fh1" id="cotitle" tabindex="-1">${esc(c.name)}</h2></div>
+    <div class="receipt">${status}</div>
+    <p class="also"><a href="#companies" rel="noopener noreferrer" title="Prototype: https://${esc(c.website)}">${esc(c.website)} ${ic("out", 12)}</a> · <a href="#companies" rel="noopener noreferrer" title="Prototype: Glassdoor search for ${esc(c.name)}">Reviews on Glassdoor ${ic("out", 12)}</a></p>
+    <h3 class="fsec">Open ${esc(scopeWord())} roles <span class="ns">${c.status === "checking" ? "" : roles.length}</span></h3>
+    ${c.status === "checking" ? `<p class="ns">We haven't read its roles yet.</p>` : c.status === "unreachable" ? `<p class="ns">Hidden while we can't reach its hiring page, so nothing shown can be out of date.</p>` : roles.length ? roles.map(r => `<a class="mini" href="#job-${r.id}"><b>${esc(r.title)}</b>${esc(P.places(r))} · ${r.level === "Not stated" ? "Level not stated" : esc(r.level)}</a>`).join("") : `<p class="ns">No open ${esc(scopeWord())} roles right now.</p>`}
+    <h3 class="fsec">About</h3>
+    <dl class="f">${fact("Industry", c.industry)}${fact("Founded", c.founded && String(c.founded))}${fact("Headquarters", c.hq)}${fact("Size", c.size && c.size + " people")}${fact("Country", P.D.countryNames[c.country] || c.country)}${fact("Hiring system", c.ats)}</dl>
+    ${c.founded || c.hq || c.size ? `<p class="acts-note">Founded, headquarters and size from Wikidata (CC0)${c.sizeYear ? ", size as of " + c.sizeYear : ""}.</p>` : ""}
+  </aside>`;
+}
+// Suggest a company: a side panel on wide screens, a full view on phones (J50)
+function suggestPanel() {
+  return `<aside class="peek" id="suggest" aria-label="Suggest a company">
+    <div class="peek-bar"><span class="pos">Suggest a company</span><span class="sp"></span><button class="iconbtn" data-act="closesuggest" aria-label="Close" title="Close (Esc)">${ic("x")}</button></div>
+    ${suggested ? `<h2 class="fh1" id="sgtitle" tabindex="-1">Thanks</h2><p class="fsub" role="status">We'll check it at the next run. If it posts roles we cover, they will appear on Roles. Nothing else about you is stored.</p><div class="acts-row"><button class="btn" data-act="another">Suggest another</button><button class="btn primary" data-act="closesuggest">Done</button></div>`
+    : `<h2 class="fh1" id="sgtitle" tabindex="-1">Which company is missing?</h2>
+    <p class="fsub">Paste the page where it lists its jobs. We read it from the company's own hiring system, and never from LinkedIn or job boards.</p>
+    <form class="sg" id="sg" novalidate>
+      <label for="su">Careers page</label><input class="field" id="su" type="url" value="${esc(sgVal)}" placeholder="https://jobs.example.com…" aria-describedby="sue" ${sgErr ? 'aria-invalid="true"' : ""}>
+      <div class="err" id="sue">${sgErr}</div>
+      <label for="sn">Note (optional)</label><input class="field" id="sn" type="text" placeholder="e.g. they hire product designers in Lisbon…">
+      <input class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" name="website">
+      <div class="acts-row"><button class="btn" type="button" data-act="closesuggest">Cancel</button><button class="btn primary">Suggest company</button></div>
+      <p class="acts-note">We keep the address and your note until we've handled it. No email, no account.</p>
+    </form>`}</aside>`;
+}
+
+function about() { document.title = "About · Job Board"; return header("about") + `<div class="shell norail"><main class="panel"><h1 class="fh1">About</h1><p class="fsub">Not part of this review (spec §4.4).</p></main></div>`; }
+
+function palette() {
+  if (!pal.open) return "";
+  const q = pal.q.trim().toLowerCase();
+  const fieldRows = famList().filter(([, l]) => !q || l.toLowerCase().includes(q)).map(([k, l]) => ({ kind: "field", k, l, n: famCount(k), state: fieldState(k), picked: rolesOfField(k).filter(r => S.roles.has(r)).length }));
+  const roleRows = q ? Object.entries(P.D.roles).filter(([, l]) => l.toLowerCase().includes(q)).map(([k, l]) => ({ kind: "role", k, l, fam: FAM[P.D.roleFamily[k]], n: P.live().filter(p => p.role === k).length, on: S.roles.has(k) })) : [];
+  const later = laterList().filter(l => !q || l.toLowerCase().includes(q));
+  const rows = [...fieldRows, ...roleRows];
+  pal.active = Math.min(pal.active, Math.max(rows.length - 1, 0));
+  const total = fams.size ? [...fams].reduce((t, k) => t + famCount(k), 0) : famCount("all");
+  const GLYPH = { design: '<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>', marketing: '<path d="M4 15V9l12-5v16L4 15Z"/><path d="M8 15.5V20"/>',
+    product: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/>', engineering: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/>',
+    data: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', operations: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+    sales: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>', success: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>' };
+  // Grid rule (J61): columns follow the number of live fields, never the search result.
+  // 2–3 fields: large tiles, one column each. 4–12: compact tiles, 4 columns. Phones: 1 column large, 2 compact.
+  const nLive = famList().length, dense = nLive > 3, cols = dense ? 4 : nLive;
+  const tile = (r, i) => {
+    const narrowed = r.state === "narrowed";
+    const sub = narrowed ? `${r.picked} role${r.picked === 1 ? "" : "s"}` : `${r.n}${dense ? "" : " open roles"}`;
+    const checked = r.state === "whole" ? "true" : narrowed ? "mixed" : "false";
+    const zero = r.n === 0 && r.state === "off";
+    return `<button type="button" class="pal-row pal-tile ${i === pal.active ? "active" : ""}" style="--i:${i}" role="checkbox" aria-checked="${checked}" data-state="${r.state}" data-pi="${i}" ${zero ? "disabled" : ""}>
+      <span class="pal-bg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">${GLYPH[r.k] || ""}</svg></span><span class="pal-glyph" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${GLYPH[r.k] || ""}</svg></span>
+      <span class="pal-tl">${esc(r.l)}</span><span class="pal-tn num">${sub}</span>
+      <span class="pal-tick" aria-hidden="true"${narrowed ? ' style="background:var(--value);border-color:var(--value);color:#fff"' : ""}>${ic(narrowed ? "minus" : "check", 12)}</span></button>`;
+  };
+  const row = (r, i) => {
+    const zero = r.n === 0 && !r.on;
+    return `<button type="button" class="pal-row ${i === pal.active ? "active" : ""}" role="checkbox" aria-checked="${r.on}" data-pi="${i}" ${zero ? "disabled" : ""}><span class="pal-check" aria-hidden="true">${r.on ? ic("check", 12) : ""}</span><span class="pal-l">${esc(r.l)}<span class="pal-meta">${esc(r.fam)} role</span></span><span class="pal-n num">${r.n}</span></button>`;
+  };
+  const mark = window.BRAND_MARK || '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="4"/><rect x="3" y="13" width="8" height="8" rx="4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>';
+  let i = 0;
+  const enter = pal.fresh ? " enter" : ""; pal.fresh = false;
+  return `<div class="pal-scrim${enter}" data-act="palclose"></div>
+  <div class="pal brand${enter}" role="dialog" aria-modal="true" aria-labelledby="pal-t">
+    <div class="pal-hero">
+      <span class="pal-mark">${mark}</span>
+      <div class="pal-ht"><h2 id="pal-t">What do you work in?</h2><p>Pick one or several. Every role across them, checked at the source.${simFams() ? ` <em class="pal-sim">Simulated: ${simN} fields, made-up counts</em>` : ""}</p></div>
+      <div class="pal-total" aria-live="polite"><b class="num">${total}</b><span>roles</span></div>
+    </div>
+    <div class="pal-body${dense ? " dense" : ""}" id="pal-list">
+      ${fieldRows.length ? `<div class="pal-tiles" role="group" aria-label="Fields" style="--cols:${cols}">${fieldRows.map(r => tile(r, i++)).join("")}</div>` : ""}
+      ${later.length ? `<div class="pal-soon"><span>Coming soon</span>${later.map((l, j) => `<span class="pal-soonchip" style="--i:${i + j}">${esc(l)}</span>`).join("")}</div>` : ""}
+      <label class="pal-search">${ic("search")}<input id="palq" placeholder="Or search a role: “growth”, “UX research”…" value="${esc(pal.q)}" autocomplete="off" aria-controls="pal-list"></label>
+      ${roleRows.length ? `<div class="pal-roles" role="group" aria-label="Roles">${roleRows.map(r => row(r, i++)).join("")}</div>` : ""}
+      ${q && !rows.length && !later.length ? `<p class="pal-empty">No field or role called “${esc(pal.q)}”.</p>` : ""}
+    </div>
+    <div class="pal-foot"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> Move</span><span><kbd class="kbd">Space</kbd> Pick</span><span><kbd class="kbd">Esc</kbd> Close</span><span class="sp"></span>
+      <button class="btn primary pal-go" data-act="palclose">Show ${total} ${fams.size === 0 ? "tech " : fams.size === 1 ? esc(FAM[[...fams][0]]) + " " : ""}roles <kbd class="kbd">↵</kbd></button></div>
+  </div>`;
+}
+function palRows() { return [...document.querySelectorAll(".pal-row[data-pi]")]; }
+function palFocusRow(i) {
+  const rows = palRows(); if (!rows.length) return;
+  pal.active = Math.max(0, Math.min(rows.length - 1, i));
+  rows.forEach((el, j) => el.classList.toggle("active", j === pal.active));
+  rows[pal.active]?.focus();
+}
+function palNav(delta) {
+  const rows = palRows(); if (!rows.length) return;
+  const opts = rows.filter(r => !r.disabled);
+  if (!opts.length) return;
+  const cur = rows.indexOf(document.activeElement);
+  if (cur < 0) { palFocusRow(rows.indexOf(delta > 0 ? opts[0] : opts[opts.length - 1])); return; }
+  let j = cur;
+  do { j = (j + delta + rows.length) % rows.length; } while (rows[j].disabled && j !== cur);
+  palFocusRow(j);
+}
+function closePal() {
+  if (!pal.open) return;
+  pal.open = false;
+  bumpHist();
+  render();
+  document.querySelector(".scopebtn")?.focus();
+}
+function palToggle(i) {
+  const q = pal.q.trim().toLowerCase();
+  const fieldRows = famList().filter(([, l]) => !q || l.toLowerCase().includes(q)).map(([k]) => ({ kind: "field", k }));
+  const roleRows = q ? Object.entries(P.D.roles).filter(([, l]) => l.toLowerCase().includes(q)).map(([k]) => ({ kind: "role", k })) : [];
+  const r = [...fieldRows, ...roleRows][i]; if (!r) return;
+  if (r.kind === "field") {
+    const n = famCount(r.k), st = fieldState(r.k);
+    if (n === 0 && st === "off") return;
+    if (n === 0 && st !== "off") setFieldOff(r.k); else toggleField(r.k);
+  } else {
+    const n = P.live().filter(p => p.role === r.k).length, on = S.roles.has(r.k);
+    if (n === 0 && !on) return;
+    toggleRole(r.k);
+  }
+  pal.active = i; render(); document.querySelector(`.pal-row[data-pi="${i}"]`)?.focus();
+}
+function start() {
+  document.title = "Job Board";
+  return `<header class="site" id="hdr"><span class="rail-toggle spacer"></span><span class="name">Job Board</span><nav aria-label="Main"><a href="#results">Roles</a><a href="#companies">Companies</a><a href="#about">About</a></nav></header>
+  <div class="shell norail"><main class="panel start">
+    <h1 class="start-h">What do you work in?</h1>
+    <p class="start-p">Every role in your field from the companies we follow, checked at the source in the last 8 hours. Pick one; you can switch any time.</p>
+    <div class="fams">${P.D.families.map(([k, l]) => `<button class="fam" data-go="${k}"><b>${l}</b><span class="num">${famCount(k)} open roles</span></button>`).join("")}</div>
+    <p class="start-later">Coming later: ${P.D.familiesLater.join(" · ")}.</p>
+  </main></div>`;
+}
+function render() {
+  const urlEl = document.getElementById("proto-url"); if (urlEl) urlEl.textContent = protoUrl();
+  const histEl = document.getElementById("proto-hist"); if (histEl) histEl.textContent = "history entries: " + histN;
+  const r = P.route(), wide = app.clientWidth >= 900;
+  const routeKey = location.hash + "|" + (r.page === "job" ? r.id : "");
+  if (routeKey !== lastRouteKey) lastRouteKey = routeKey;
+  if (r.page !== "companies") { coId = null; suggestOpen = false; }
+  const hadPeek = !!peekId;
+  if (r.page === "job" && pendingPeek && wide) peekId = r.id;
+  else if (r.page !== "job" || !pendingPeek) peekId = null;
+  // The rail gives way to the peek and comes back when it closes (only if it was open before)
+  if (peekId && !hadPeek && railOpen) { railOpen = false; railAuto = true; }
+  if (!peekId && hadPeek && railAuto) { railOpen = true; railAuto = false; }
+  pendingPeek = false;
+  if (r.page !== "job") setCrumbs([["Roles", "https://example.org/"]]);
+  if (r.page === "results" || peekId) document.title = `${scopeTitle()} ${regionName()} · Job Board`;
+  if (r.page === "start") {
+    if (homeV === "O2") { showStrip = false; app.innerHTML = start(); onScroll(); return; }
+    // O1: the home is the list, all fields, with the field strip on top. O3: the home is Design.
+    showStrip = homeV === "O1"; if (!S._homeSet) { S.family = homeV === "O1" || homeV === "O3" ? "all" : "design"; fams.clear(); if (S.family !== "all") fams.add(S.family); } S._homeSet = true;
+  } else if (homeV !== "O1") showStrip = false;
+  if (r.page === "start") { app.innerHTML = results() + palette(); onScroll(); document.querySelectorAll("[data-mixed]").forEach(x => x.indeterminate = true); return; }
+  app.innerHTML = (location.hash === "#about" ? about() : r.page === "job" && !peekId ? jobPage(r.id) : r.page === "companies" ? companies() : results()) + palette();
+  if (false) app.innerHTML = location.hash === "#about" ? about() : peekId ? results() : r.page === "job" ? jobPage(r.id) : r.page === "companies" ? companies() : results();
+  onScroll();
+  document.querySelectorAll("[data-mixed]").forEach(x => x.indeterminate = true);
+}
+// Quick return (J49): the chip bar stays; the search slides away while scrolling down
+// and comes back on any scroll up. The alert shrinks into the bar once its card has scrolled past.
+let lastY = 0;
+function onScroll() {
+  const y = scrollY, tb = document.getElementById("topbar");
+  document.getElementById("hdr")?.classList.toggle("scrolled", y > 4 && !tb);
+  if (tb) {
+    const stuck = tb.getBoundingClientRect().top <= parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) + 1 && y > 20;
+    tb.classList.toggle("stuck", stuck);
+    if (document.activeElement?.id !== "q") {
+      // Hide on the first downward move once the bar is stuck; any upward move brings it back
+      // Hiding the search shrinks the bar and the browser re-anchors the scroll; ignore that echo for 300 ms
+      const now = performance.now();
+      if (now - (tb._t || 0) > 300) {
+        const want = stuck && y > lastY + 2 ? true : (y < lastY - 2 || !stuck) ? false : null;
+        if (want !== null && want !== tb.classList.contains("hide-search")) { tb.classList.toggle("hide-search", want); tb._t = now; }
+      }
+    }
+    const card = document.getElementById("alertcard");
+    tb.classList.toggle("show-mini", !!card ? card.getBoundingClientRect().bottom < tb.getBoundingClientRect().bottom : !!document.querySelector(".alert.done") && false);
+  }
+  const cta = document.getElementById("cta");
+  if (cta) cta.classList.toggle("compact", y > 40);
+  lastY = y;
+}
+addEventListener("scroll", onScroll, { passive: true });
+app.addEventListener("focusin", e => {
+  const row = e.target.closest?.(".pal-row[data-pi]");
+  if (!row) return;
+  pal.active = +row.dataset.pi;
+  document.querySelectorAll(".pal-row[data-pi]").forEach(el => el.classList.toggle("active", el === row));
+});
+
+const keepFocus = id => { const q = document.getElementById(id); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+const openPeek = id => { pendingPeek = true; location.hash = "job-" + id; };
+const focusPeek = () => document.getElementById("ftitle")?.focus();
+
+app.addEventListener("change", e => {
+  const t = e.target, f = t.dataset.f;
+  if (t.dataset.fam) { fams.clear(); S.roles.clear(); if (t.dataset.fam !== "all") fams.add(t.dataset.fam); normalise(); famMenu = false; render(); return; }
+  if (t.dataset.sect) { const vals = P.D.levelGroups.find(g => g[0] === t.dataset.sect)[1]; vals.forEach(v => t.checked ? S.levels.add(v) : S.levels.delete(v)); render(); document.querySelector(`#filters [data-sect="${CSS.escape(t.dataset.sect)}"]`)?.focus(); return; }
+  if (t.dataset.famsect) {
+    const k = t.dataset.famsect, st = fieldState(k), n = railFieldCount(k);
+    if (st === "off") { if (n !== 0) setFieldWhole(k); }
+    else if (st === "whole" || n === 0) setFieldOff(k);
+    else setFieldWhole(k);
+    bumpHist();
+    render();
+    const el = document.querySelector(`#filters [data-famsect="${CSS.escape(k)}"]`);
+    if (el && !el.disabled) el.focus(); else document.querySelector(`#filters [data-menu="field-${CSS.escape(k)}"]`)?.focus();
+    return;
+  }
+  if (!f) return;
+  if (f === "region") { S.region = t.value; S.regionFromLocation = false; const reg = Object.fromEntries(P.D.postings.flatMap(p => p.locations).map(l => [l.country, l.region])); for (const c of [...S.countries]) if (S.region !== "all" && reg[c] !== S.region) S.countries.delete(c); }
+  else if (f === "posted") S.posted = t.value;
+  else if (f === "salary") S.salaryOnly = t.checked;
+  else if (f === "roles") {
+    const r = t.value, k = P.D.roleFamily[r];
+    if (fieldState(k) === "whole") {
+      if (!t.checked) {
+        const rs = rolesOfField(k);
+        if (rs.length <= 1) setFieldOff(k);
+        else { rs.forEach(x => { if (x !== r) S.roles.add(x); }); normalise(); }
+      }
+    } else setRole(r, t.checked);
+  }
+  else P.toggle(f, t.value);
+  const inMenu = !!t.closest(".menu"), val = t.value, fname = f;
+  render();
+  document.querySelector(`${inMenu ? ".menu " : "#filters "}[data-f="${fname}"][value="${CSS.escape(val)}"]`)?.focus();
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "q") {
+    commitSearch(e.target.value, false);
+    clearTimeout(idleT); idleT = setTimeout(() => { if (draft) commitSearch(draft, true); }, 1000);
+  }
+  if (e.target.id === "palq") { pal.q = e.target.value; pal.active = 0; render(); keepFocus("palq"); return; }
+  if (e.target.id === "mq") { menuQ = e.target.value; render(); keepFocus("mq"); return; }
+  if (e.target.id === "cq") { covQ = e.target.value; render(); keepFocus("cq"); }
+});
+app.addEventListener("focusout", e => {
+  // A re-render swaps the input and refocuses it; only a real blur commits
+  if (e.target.id === "q" && draft) setTimeout(() => { if (document.activeElement?.id !== "q") { clearTimeout(idleT); commitSearch(draft, true); } }, 0);
+  if (e.target.id === "su") { sgVal = e.target.value; const ok = !sgVal || /^https?:\/\/[^\s.]+\.[^\s]+$/.test(sgVal); const was = sgErr; sgErr = ok ? "" : "That doesn't look like a web address. Check it starts with https:// and try again."; if (was !== sgErr) { render(); } }
+});
+app.addEventListener("click", e => {
+  const link = e.target.closest("a[data-peek]");
+  if (link && !e.metaKey && !e.ctrlKey && app.clientWidth >= 900) { e.preventDefault(); openPeek(link.dataset.peek); return; }
+  const coEl = e.target.closest("[data-co]");
+  if (coEl && !e.target.closest("button")) { e.preventDefault(); coId = coEl.dataset.co; suggestOpen = false; render(); document.getElementById("cotitle")?.focus(); return; }
+  const rowEl = e.target.closest("tr.row[data-id]");
+  if (rowEl && !e.target.closest("a,button")) { app.clientWidth >= 900 ? openPeek(rowEl.dataset.id) : (location.hash = "job-" + rowEl.dataset.id); return; }
+  const t = e.target.closest("button,.scrim,.pal-scrim");
+  if (openMenu && !e.target.closest(".dd")) { openMenu = null; menuQ = ""; if (!t) { render(); return; } }
+  if (t && t.dataset.menu) { const k = t.dataset.menu; openMenu = openMenu === k ? null : k; menuQ = ""; render(); if (openMenu) (document.getElementById("mq") || document.querySelector(".menu input"))?.focus(); else document.querySelector(`[data-menu="${k}"]`)?.focus(); return; }
+  if (!t) return;
+  if (t.dataset.drop) { P.drop(t.dataset.drop); normalise(); render(); return; }
+  if (t.dataset.dropField) { const k = t.dataset.dropField; clearFieldRoles(k); render(); document.querySelector(`#filters [data-famsect="${CSS.escape(k)}"]`)?.focus(); return; }
+  if (t.dataset.famTab) { const k = t.dataset.famTab; fams.clear(); S.roles.clear(); if (k !== "all") fams.add(k); normalise(); render(); return; }
+  if (t.dataset.act === "fam") { pal = { open: true, q: "", active: 0, fresh: true }; render(); document.getElementById("palq")?.focus(); return; }
+  if (t.dataset.act === "palclose") { closePal(); return; }
+  if (t.dataset.pi) { palToggle(+t.dataset.pi); return; }
+  if (t.dataset.go) { fams.clear(); S.roles.clear(); if (t.dataset.go !== "all") fams.add(t.dataset.go); normalise(); location.hash = "results"; return; }
+  if (t.dataset.dropSect) { P.D.levelGroups.find(g => g[0] === t.dataset.dropSect)[1].forEach(v => S.levels.delete(v)); render(); return; }
+  if (t.dataset.dropOne) { S[t.dataset.dropOne].delete(t.value); render(); return; }
+  const a = t.dataset.act;
+  if (!a) return;
+  if (a === "rail") { railOpen = !railOpen; railAuto = false; if (railOpen && peekId && app.clientWidth < 1160) { history.replaceState(null, "", "#results"); peekId = null; } render(); document.querySelector(".rail-toggle")?.focus(); return; }
+  if (a === "add") { if (app.clientWidth < 760) { sheetOpen = true; render(); document.querySelector("#filters input")?.focus(); } else { railOpen = true; render(); document.querySelector("#filters input")?.focus(); } return; }
+  if (a === "open") { sheetOpen = true; render(); document.querySelector(".sheet-head .iconbtn")?.focus(); return; }
+  if (a === "close") { sheetOpen = false; render(); document.querySelector(".filters-btn")?.focus(); return; }
+  if (a === "reset" || a === "all") { ["roles", "levels", "modes", "remoteFrom", "countries", "cities", "industries", "types", "sources"].forEach(k => S[k].clear()); S.posted = ""; S.salaryOnly = false; S.q = ""; draft = ""; lastAdded = []; S.region = a === "all" ? "all" : "Europe"; S.regionFromLocation = a !== "all"; normalise(); }
+  if (a === "retry") { S.view = "normal"; const sel = document.querySelector('[data-k="view"]'); if (sel) sel.value = "normal"; }
+  if (a === "alert") alertDone.add(searchKey());
+  if (a === "closeco") { const id = coId; coId = null; render(); document.querySelector(`a[data-co="${id}"]`)?.focus(); return; }
+  if (a === "suggest") { coId = null; suggestOpen = true; render(); document.getElementById("sgtitle")?.focus(); return; }
+  if (a === "closesuggest") { suggestOpen = false; suggested = false; sgErr = ""; render(); document.querySelector('[data-act="suggest"]')?.focus(); return; }
+  if (a === "another") { suggested = false; sgVal = ""; render(); document.getElementById("su")?.focus(); return; }
+  if (a === "report") reported[t.dataset.id] = true;
+  if (a === "closepeek") { const id = peekId; history.replaceState(null, "", "#results"); peekId = null; render(); setTimeout(() => document.querySelector(`a[data-peek="${id}"]`)?.focus(), 30); return; }
+  if (a === "prev" || a === "next") { step(a === "next" ? 1 : -1); return; }
+  render();
+  if (a === "report") document.querySelector(".acts-note")?.focus();
+});
+function step(d) {
+  const list = P.results(), i = list.findIndex(x => x.id === peekId), nx = list[i + d];
+  if (!nx) return;
+  pendingPeek = true; history.replaceState(null, "", "#job-" + nx.id); render(); focusPeek();
+}
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && document.querySelector(".scopebtn")) { e.preventDefault(); pal = { open: true, q: "", active: 0, fresh: true }; render(); document.getElementById("palq")?.focus(); return; }
+  if (pal.open) {
+    const ae = document.activeElement, row = ae?.closest?.(".pal-row[data-pi]");
+    if (e.key === "Escape") { e.preventDefault(); closePal(); return; }
+    if (e.key === "Enter") {
+      if (row) { e.preventDefault(); return; }
+      if (ae?.id === "palq") { e.preventDefault(); closePal(); return; }
+      return;
+    }
+    if (e.key === " ") {
+      if (row) { e.preventDefault(); if (!row.disabled) palToggle(+row.dataset.pi); return; }
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || ((e.key === "ArrowLeft" || e.key === "ArrowRight") && row)) {
+      e.preventDefault();
+      const delta = (e.key === "ArrowDown" || e.key === "ArrowRight") ? 1 : -1;
+      palNav(delta);
+      return;
+    }
+    return;
+  }
+  if (e.key === "Enter" && document.activeElement?.id === "q" && draft) { commitSearch(draft, true); return; }
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || e.metaKey || e.ctrlKey || e.altKey;
+  if (e.key === "Escape" && coId) { const id = coId; coId = null; render(); document.querySelector(`a[data-co="${id}"]`)?.focus(); return; }
+  if (e.key === "Escape" && suggestOpen) { suggestOpen = false; render(); document.querySelector('[data-act="suggest"]')?.focus(); return; }
+  if (e.key === "Escape") {
+    if (openMenu) { const k = openMenu; openMenu = null; menuQ = ""; render(); document.querySelector(`[data-menu="${k}"]`)?.focus(); return; }
+    if (sheetOpen) { sheetOpen = false; render(); document.querySelector(".filters-btn")?.focus(); }
+    else if (peekId) { const id = peekId; history.replaceState(null, "", "#results"); peekId = null; render(); setTimeout(() => document.querySelector(`a[data-peek="${id}"]`)?.focus(), 30); }
+    return;
+  }
+  if (sheetOpen && e.key === "Tab") {
+    const f = [...document.querySelectorAll("#filters button, #filters input")].filter(x => !x.disabled && x.offsetParent);
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  if (peekId && !typing && (e.key === "j" || e.key === "k")) step(e.key === "j" ? 1 : -1);
+});
+app.addEventListener("submit", e => {
+  e.preventDefault();
+  const v = document.getElementById("su")?.value || "";
+  sgVal = v;
+  if (!/^https?:\/\/[^\s.]+\.[^\s]+$/.test(v)) { sgErr = v ? "That doesn't look like a web address. Check it starts with https:// and try again." : "Paste the careers page address first."; render(); document.getElementById("su")?.focus(); return; }
+  suggested = true; render(); document.getElementById("sgtitle")?.focus();
+});
+S.family = "all";
+if (!location.hash) location.hash = "start";
+P.toolbar(render);
+{ const bar = document.querySelector(".proto-bar"), lab = document.createElement("label");
+  lab.innerHTML = 'Home <select data-k="home"><option value="O3">O3 · All tech roles by default (J60)</option><option value="O1">O1 · list + field tabs</option><option value="O2">O2 · chooser page</option></select>';
+  bar.insertBefore(lab, bar.children[1]);
+  lab.querySelector("select").onchange = e => { homeV = e.target.value; S._homeSet = false; S.roles.clear(); location.hash = "start"; render(); };
+  const lab2 = document.createElement("label");
+  lab2.innerHTML = 'Fields <select data-k="sim"><option value="0">2 live (today)</option><option value="3">3 (simulated)</option><option value="4">4 (simulated)</option><option value="5">5 (simulated)</option><option value="6">6 (simulated)</option><option value="8">8 (simulated)</option></select>';
+  bar.insertBefore(lab2, bar.children[2]);
+  lab2.querySelector("select").onchange = e => { simN = +e.target.value; fams.clear(); S.roles.clear(); normalise(); pal = { open: true, q: "", active: 0, fresh: true }; render(); document.getElementById("palq")?.focus(); };
+  const urlEl = document.createElement("span");
+  urlEl.id = "proto-url"; urlEl.title = "URL on the real site";
+  urlEl.style.cssText = "font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#fff;color:#23262b;border:1px solid #c9cdd2;border-radius:6px;padding:2px 6px;white-space:nowrap";
+  bar.insertBefore(urlEl, bar.children[3]);
+  const histEl = document.createElement("span");
+  histEl.id = "proto-hist"; histEl.title = "Prototype history counter: one per rail field toggle or palette close";
+  histEl.textContent = "history entries: 0";
+  histEl.style.cssText = "font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#3a3f46;white-space:nowrap";
+  bar.insertBefore(histEl, urlEl.nextSibling); }
+addEventListener("hashchange", () => { if (peekId || pendingPeek) setTimeout(focusPeek, 0); });
+render();
+}
+</script>
+</body>
+</html>

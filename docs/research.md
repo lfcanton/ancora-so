@@ -130,8 +130,28 @@ Mobbin links:
 - Peerlist: [jobs](https://mobbin.com/screens/fe2b9f4f-78c9-4e1f-9139-6319d3ae5eec)
 - Going: [filters](https://mobbin.com/screens/c72581da-8f0a-4a92-b865-7a6b14aca405)
 
+### 5.1 Phase 3 additions (coverage page and mobile filters)
+
+Mobbin pass on 2026-12-19 for what §5 did not cover. Images stay out of git (J8).
+
+| Reference | Best at | Take |
+|---|---|---|
+| **Better Stack** status page ([screen](https://mobbin.com/screens/0d34fbf2-e4c4-451c-ad5d-de3cdf409164)) | One verdict sentence, "last updated" under it, then one row per service with a 30-day strip | Coverage page opens with a verdict ("138 of 142 companies checked in the last 8 h") and a per-company strip of recent fetches (proposed; needs fetch history in the snapshot) |
+| **OpenAI Platform** service health ([screen](https://mobbin.com/screens/d605f83d-3869-4ecc-8874-b913e09e2930)) | Collapsed per-service rows with a status icon, incident history beside them | Unreachable boards listed apart, with since-when |
+| **AWS Health** ([screen](https://mobbin.com/screens/7dfc6224-b707-4b99-8fe3-f25dd2d8c777)) | Day-by-day matrix per service | Too heavy for visitors. Avoid |
+| **Zocdoc** filter sheet ([screen](https://mobbin.com/screens/d777d5e8-8466-4879-bbbd-4353a18a42ec)) | Count after every option ("Afternoon (418)") and "Show 491 results" as the sheet's main button | Exactly AC-R3 + AC-R7: counts inline, live total on the button |
+| **Zalando** filter sheet ([screen](https://mobbin.com/screens/41272828-f1ed-4a85-b09c-86f1bb673543)) | Full-screen sheet, Reset top right, sticky "Show 1,390 results" | Sticky footer button, reset in the header |
+| **Skyscanner** hotel filters ([screen](https://mobbin.com/screens/cbecfe7a-daae-4451-8d38-0ed0a5ef5af5)) | Chip groups for short single-choice sets | Chips for Posted and Work mode; checkboxes for long lists |
+
 **Patterns to avoid** (seen across the references): account walls before search (Welcome to the Jungle), upsells inside results (Glassdoor, Uxcel), and cards that hide location or work mode (Behance).
 
 ## Sources not read, or blocked
 
 hiringcafe.com (HTTP 403). Personio's XML help article (HTTP 403) and its Marketplace Terms of Service. The Workable widget endpoint (no documentation found). Teamtailor's public feed format. The middle part of the UX Jobs homepage (it was about 183k characters, and that part reached me only as a summary).
+
+### 5.2 Phase 3 skin references (founder's request, J30)
+
+| Reference | Take |
+|---|---|
+| **OpenAI Platform** ([projects](https://mobbin.com/screens/33fe4ddf-be14-468f-8937-d19529a4a5ce), [evaluation](https://mobbin.com/screens/1e333598-e1f1-4222-9096-006e800550e2)) | White content panel on a very light grey ground, near-invisible hairlines, quiet column headers, small pill filters |
+| **Contra** ([job postings](https://mobbin.com/screens/f2d6fc94-f077-48ac-a690-681c30239080), [job feed](https://mobbin.com/screens/f3e7333b-3b2d-416a-a1c4-780ca6702862), contacts table sent by the founder) | Table in a bordered rounded card with a count row ("10 contacts"); two-line cells (name over a grey descriptor); slate-charcoal primary instead of black; soft pastel pills; generous row height and side padding |

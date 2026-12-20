@@ -64,18 +64,21 @@ R1 is the **minimal public page** (J6):
 
 ### 4.1 Results (`/`)
 
-**Filters.** Each filter is multi-select unless noted. Option counts use disjunctive faceting: an option's count applies every *other* active filter, and counts are of distinct cards (clusters).
+**Filters.** *Amended by J34–J36 (2026-12-19).* These appear in a collapsible rail, in this order. Each is multi-select unless noted. Option counts use disjunctive faceting: an option's count applies every *other* active filter, and counts are of distinct cards (clusters).
 
 | Filter | Values |
 |---|---|
-| Role | The roles of enabled families (J17). v1 has the design family only: Product design · UX/UI · Interaction · UX research · Content design / UX writing · Design systems · Service design · Design ops · Design leadership (J2) |
-| Level | Junior · Mid · Senior · Lead/Staff · Principal · Head/Director+ · Not stated |
-| Work mode | On-site · Hybrid · Remote · Not stated |
-| Employment | Full-time · Part-time · Contract · Internship · Not stated |
-| Region → country → city | A tree, with region as the default control: Europe · North America · Latin America · Asia-Pacific · Middle East & Africa · Worldwide |
-| Remote from | Anywhere · Europe · North America · {country}. Applies to remote roles only. "Not stated" is shown, never guessed |
-| Posted | 24 h · 3 d · 7 d · 30 d · Any (single choice) |
+| All roles | A row that clears every filter and shows the total |
+| Remote | Work mode: On-site · Hybrid · Remote · Not stated. "Remote open to": Anywhere · {region} · {country} · Not stated, which applies to remote roles only and is never guessed |
 | Salary published | A toggle |
+| Country | Region (single choice, the default view): Europe · North America · Latin America · Asia-Pacific · Middle East & Africa · Anywhere. Then the countries in that region |
+| City | The cities of the chosen countries |
+| Role | The roles of enabled families (J17). v1 has the design family: Product design · UX/UI · Interaction · UX research · Content design / UX writing · Design systems · Service design · Design ops (design leadership becomes a level, J35) |
+| Industry | About 15 company-level industries, plus Not stated (J36) |
+| Level | Individual contributor: Junior · Mid · Senior · Staff · Principal. Management: Manager · Head · Director+. Plus Not stated. Each section can be picked whole (J35) |
+| Type | Full-time · Part-time · Contract · Internship · Not stated |
+| Date posted | 24 h · 3 d · 7 d · 30 d · Any (single choice) |
+| Source | The hiring system the posting came from |
 | Search | Free text over title and company |
 
 **How Region and Remote from combine:**
@@ -87,9 +90,7 @@ R1 is the **minimal public page** (J6):
 
 **Sort.** Newest first, by the same date. Salary sort is out of R1, because salaries arrive in mixed currencies and periods.
 
-**Summary line.** It reads "{n} roles · {k} new in 7 days · checked {age} ago or less".
-- **{age}** is the true maximum check age among the roles shown, rounded up to the hour.
-- **Computed in the browser** from ISO timestamps, so a cached page never shows a stale age.
+**Summary line.** *Amended by J33 O1 (2026-12-19):* there is no sentence of counts under a title. The list header reads "Roles {n}", then one line without numbers: "Every role here was checked at its source in the last 8 hours. When a posting doesn't say something, it reads “Not stated”." The line is true by construction, through the 8 h cutoff (AC-F2). Counts live where they act, on the filter options (including Posted and Salary). Freshness shows per row. See `docs/design-system.md` AC-K2 and AC-K3.
 
 **Card:**
 - Title as published by the employer.
@@ -113,14 +114,16 @@ R1 is the **minimal public page** (J6):
 
 ### 4.2 Job facts (`/jobs/{id}-{slug}`)
 
-- **Facts:** every card field, plus:
+- **Facts:** every card field, plus the extracted facts of J37 (experience, languages, visa, relocation, working hours for remote roles, tools named) and a company block (industry, other open roles), plus:
   - department or team, if published;
   - employment type;
   - hiring system;
   - "first seen {date}".
 - **Locations:** one row per location, each with its own "Apply" link through `/out/{id}?loc={n}`. There is also a "This job is closed?" action.
+- **Company block (J41):** industry, founded, headquarters, size (Wikidata, CC0, credited), the company website and a "Reviews on Glassdoor ↗" link. Glassdoor has no API (closed in 2025), and its data is never shown or scraped.
+- **Logos (J42):** each company's own site icon, self-hosted, in rows, facts and coverage; grey initials when missing.
 - **Similar roles:** up to 4, matched on role, level and region.
-- **No copied description** (J3). A single line reads "Full description on {company}'s site."
+- **No copied description** (J3). A single line reads "Full description on {company}'s site." *Amended by J39:* one model-written summary sentence in our own words, labelled "Summary by Job Board, from the posting" and shown only when confident, plus 2–3 focus tags. **Before launch,** each source's terms are checked for derived summaries (unverified).
 - **No JobPosting structured data** in R1.
 
 ### 4.3 Coverage (`/companies`)
@@ -136,7 +139,7 @@ R1 is the **minimal public page** (J6):
 
 - **How it works:** sources, check cadence, what "checked" means, how closed jobs are removed.
 - **Exclusions:** no LinkedIn, and no copied descriptions.
-- **Data credits:** GeoNames (CC BY 4.0).
+- **Data credits:** GeoNames (CC BY 4.0) and Wikidata (CC0, company facts, J41).
 - **Privacy notice:** the GDPR Art. 13 disclosures (AC-B2).
 - **Footer:** no "by svolta" byline in R1 (J21 removes it until svolta launches or the site moves to Vercel Pro).
 
@@ -219,7 +222,7 @@ R1 is the **minimal public page** (J6):
   - **Controller and contact:** who runs the site and how to reach them.
   - **Data processed and why:** salted IP hashes (rate limits, legitimate interest), the request's country (default region, not stored), the local first-visit marker (J14), and suggestion text.
   - **Retention:** IP hashes 7 days; suggestions until handled.
-  - **Processors:** Vercel, Upstash, Neon, GitHub.
+  - **Processors:** Vercel, Upstash, Neon, GitHub, and Anthropic (model calls on posting text, after personal data is stripped; J39, R6).
   - **Rights:** the visitor's rights and the right to complain to a supervisory authority.
 
   The legal check (J14) reviews this text too.

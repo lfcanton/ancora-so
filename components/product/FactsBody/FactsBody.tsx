@@ -1,0 +1,288 @@
+'use client';
+
+import { useId, type ReactNode } from 'react';
+import { Chip } from '../../primitives/Chip';
+import { Mark } from '../../primitives/Mark';
+import { Fuse } from '../Fuse';
+import { AboutCompany } from './AboutCompany';
+import { ActionsRow, orderLocationsWithIndex } from './ActionsRow';
+import { Closed } from './Closed';
+import { FactList, type FactItem } from './FactList';
+import { FromPosting } from './FromPosting';
+import { NOTE_CLASSES, SECTION_HEADING_CLASSES } from './format';
+import type {
+  FactsHeadingLevel,
+  FactsWorkMode,
+  JobFacts,
+  ReportState,
+} from './types';
+
+export interface FactsBodyProps {
+  job: JobFacts;
+  /** Title heading level: h1 on the full job page, h2 in the peek. */
+  headingLevel?: FactsHeadingLevel;
+  onReportClosed?: () => void;
+  reportState?: ReportState;
+  /**
+   * In the peek: closed copy never points to a results list the peek doesn't
+   * show, and the head can be wrapped for the sticky compression (row 14).
+   */
+  inPeek?: boolean;
+  /** Optional leading content inside the peek head, for example the nav row (row 14). */
+  headSlot?: ReactNode;
+  /** Target of "see all roles" in the closed state on the full page. */
+  allRolesHref?: string;
+  className?: string;
+}
+
+const WORK_MODE_LABELS: Record<FactsWorkMode, string> = {
+  onsite: 'On-site',
+  hybrid: 'Hybrid',
+  remote: 'Remote',
+};
+
+function placesSummary(locations: readonly JobFacts['locations'][number][]): string {
+  const ordered = orderLocationsWithIndex(locations);
+  const cities = ordered
+    .map((location) => location.city.trim())
+    .filter(Boolean);
+  if (cities.length === 0) return '';
+  const shown = cities.slice(0, 3);
+  const extra = cities.length - shown.length;
+  return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
+}
+
+function receiptClasses(): string {
+  return [
+    'jb:mt-(--jb-stack-related) jb:flex jb:flex-wrap jb:items-center',
+    'jb:gap-(--jb-inline-icon) jb:text-button-label jb:text-text-secondary',
+  ].join(' ');
+}
+
+function JobReceipt({ job }: { job: JobFacts }) {
+  const company = job.company;
+  if (job.closed) {
+    return (
+      <div data-receipt="closed" className={receiptClasses()}>
+        <Mark of="status" status="closed" size={16} />
+        <span>
+          Closed on {job.closed.closedOn} · no longer at {company.name}
+        </span>
+      </div>
+    );
+  }
+  const ageHours =
+    job.receipt.checkedAgeMinutes === null
+      ? null
+      : job.receipt.checkedAgeMinutes / 60;
+  return (
+    <div data-receipt="open" className={receiptClasses()}>
+      <Mark of="status" status="fresh" size={16} />
+      <span>Open ·</span>
+      <Fuse
+        variant="receipt"
+        age={ageHours}
+        fallback={job.receipt.checkedFallback ?? 'time not stated'}
+      />
+      {company.hiringSystem ? (
+        <span>at {company.hiringSystem}</span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * FactsBody (AC-K11–K14, AC-K24): the facts body shared by the full job page
+ * and the peek (row 14 wraps it). Controlled and pure: no data fetching and
+ * no clock reads; every optional field reads "Not stated" when absent.
+ */
+export function FactsBody({
+  job,
+  headingLevel = 'h1',
+  onReportClosed,
+  reportState = 'idle',
+  inPeek = false,
+  headSlot,
+  allRolesHref = '/',
+  className,
+}: FactsBodyProps) {
+  const company = job.company;
+  const closed = Boolean(job.closed);
+  const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const titleId = `facts-title-${reactId}`;
+  const places = placesSummary(job.locations);
+
+  const basics = job.basics ?? {};
+  const modeLabel = basics.workMode
+    ? WORK_MODE_LABELS[basics.workMode]
+    : null;
+  const basicsItems: FactItem[] = [
+    { label: 'Level', value: basics.level },
+    { label: 'Work mode', value: modeLabel },
+  ];
+  if (basics.workMode === 'remote') {
+    basicsItems.push({ label: 'Remote from', value: basics.remoteFrom });
+  }
+  basicsItems.push(
+    { label: 'Salary', value: basics.salary },
+    { label: 'Posted', value: basics.posted },
+  );
+  const posted = basics.posted?.trim() ?? '';
+  const firstSeen = basics.firstSeen?.trim() ?? '';
+  if (firstSeen && firstSeen !== posted) {
+    basicsItems.push({ label: 'First seen', value: firstSeen });
+  }
+
+  const summaryText =
+    job.allowSummary && job.summary?.confident
+      ? job.summary.text.trim()
+      : '';
+  const tags = (job.focusTags ?? [])
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+
+  const head = (
+    <>
+      {headSlot}
+      <div
+        data-ph-body=""
+        data-has-acts={closed ? undefined : 'true'}
+      >
+        <div data-ph-main="">
+          <div
+            data-fhead=""
+            className="jb:mt-(--jb-stack-block) jb:flex jb:items-center jb:gap-(--jb-stack-related)"
+          >
+            <Mark
+              of="source"
+              size={44}
+              src={company.logo ?? undefined}
+              name={company.name}
+            />
+            {headingLevel === 'h1' ? (
+              <h1
+                id={titleId}
+                data-facts-title=""
+                tabIndex={-1}
+                className="jb:m-[0px] jb:min-w-[0px] jb:flex-1 jb:break-words jb:text-page-title jb:font-medium jb:text-text-primary"
+              >
+                {job.title}
+              </h1>
+            ) : (
+              <h2
+                id={titleId}
+                data-facts-title=""
+                tabIndex={-1}
+                title={inPeek ? job.title : undefined}
+                className="jb:m-[0px] jb:min-w-[0px] jb:flex-1 jb:break-words jb:text-page-title jb:font-medium jb:text-text-primary"
+              >
+                {job.title}
+              </h2>
+            )}
+          </div>
+          <p
+            data-fsub=""
+            className="jb:m-[0px] jb:mt-(--jb-stack-related) jb:text-ui jb:text-text-secondary"
+          >
+            {company.name}
+            {places ? ` · ${places}` : null}
+          </p>
+          <div data-hcol="">
+            <JobReceipt job={job} />
+          </div>
+        </div>
+
+        {!closed ? (
+          <ActionsRow
+            jobId={job.id}
+            companyName={company.name}
+            locations={job.locations}
+            reportState={reportState}
+            onReportClosed={onReportClosed}
+          />
+        ) : null}
+      </div>
+    </>
+  );
+
+  return (
+    <div
+      data-facts-body=""
+      data-closed={closed ? 'true' : undefined}
+      className={['jb:min-w-[0px]', className].filter(Boolean).join(' ')}
+    >
+      {inPeek ? <div data-peek-head="">{head}</div> : head}
+
+      {job.closed ? (
+        <Closed
+          companyName={company.name}
+          closed={job.closed}
+          inPeek={inPeek}
+          headingLevel={headingLevel}
+          allRolesHref={allRolesHref}
+        />
+      ) : null}
+
+      {summaryText ? (
+        <>
+          <p
+            data-summary=""
+            className="jb:m-[0px] jb:mt-(--jb-stack-block) jb:max-w-(--jb-measure-reading) jb:text-section jb:text-text-primary"
+          >
+            {summaryText}
+          </p>
+          <p
+            data-summary-note=""
+            className={['jb:m-[0px] jb:mt-(--jb-inline-pair)', NOTE_CLASSES].join(' ')}
+          >
+            Summary by Job Board, from the posting.
+          </p>
+        </>
+      ) : null}
+
+      {tags.length > 0 ? (
+        <div
+          data-focus-tags=""
+          className={[
+            'jb:flex jb:flex-wrap jb:gap-(--jb-inline-pair)',
+            summaryText ? 'jb:mt-(--jb-stack-related)' : 'jb:mt-(--jb-stack-block)',
+          ].join(' ')}
+        >
+          {tags.map((tag) => (
+            <Chip as="tag" key={tag}>
+              {tag}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+
+      <section data-basics="">
+        {headingLevel === 'h1' ? (
+          <h2 data-fsec="" className={SECTION_HEADING_CLASSES}>
+            The basics
+          </h2>
+        ) : (
+          <h3 data-fsec="" className={SECTION_HEADING_CLASSES}>
+            The basics
+          </h3>
+        )}
+        <FactList
+          items={basicsItems}
+          className="jb:mt-(--jb-stack-related)"
+        />
+      </section>
+
+      <FromPosting
+        fromPosting={job.fromPosting}
+        workMode={job.basics?.workMode}
+        headingLevel={headingLevel}
+      />
+
+      <AboutCompany
+        company={company}
+        jobId={job.id}
+        headingLevel={headingLevel}
+      />
+    </div>
+  );
+}

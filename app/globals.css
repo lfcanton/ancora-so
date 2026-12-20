@@ -1,0 +1,821 @@
+@import "tailwindcss" source(none) prefix(jb);
+@import "../styles/tokens.css";
+
+@source "../app";
+@source "../components";
+
+@layer base {
+  /* Quick return (J56): hiding the search with transform must never let the
+     browser re-anchor the scroll position. The prototype does the same. */
+  html,
+  body {
+    overflow-anchor: none;
+  }
+
+  body {
+    background-color: var(--jb-color-surface-shell);
+    color: var(--jb-color-text-primary);
+    font-family: var(--jb-font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Tooltip collision handling (backlog 49): the bubble is capped in width by
+   its utility classes, shifts horizontally to stay 8 px inside the viewport
+   and flips below the trigger when there is no room above. */
+[data-tooltip-bubble] {
+  transform: translateX(calc(-50% + var(--jb-tooltip-shift, 0px)));
+}
+
+[data-tooltip-bubble][data-placement='bottom'] {
+  top: 100%;
+  bottom: auto;
+  margin-top: var(--jb-spacing-6);
+  margin-bottom: 0;
+}
+
+/* Phone sheet float surface (design system §4): light lifts with shadow.float;
+   dark raises with the border-float hairline drawn as an inset shadow, which
+   adds no layout pixel and drops the shadow. The hairline lives on an overlay
+   above the opaque head and foot so all four edges show (row 8 re-review 8R-2). */
+[data-filter-sheet] {
+  box-shadow: var(--jb-shadow-float);
+}
+
+[data-filter-sheet]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--jb-z-index-sticky) + 1);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-filter-sheet] {
+    box-shadow: none;
+  }
+
+  :root:not([data-theme='light']) [data-filter-sheet]::after {
+    box-shadow: inset 0 0 0 calc(var(--jb-spacing-2) / 2) var(--jb-color-border-float);
+  }
+}
+
+:root[data-theme='dark'] [data-filter-sheet] {
+  box-shadow: none;
+}
+
+:root[data-theme='dark'] [data-filter-sheet]::after {
+  box-shadow: inset 0 0 0 calc(var(--jb-spacing-2) / 2) var(--jb-color-border-float);
+}
+
+/* Inside the sheet, the Close tooltip opens below its trigger and aligns to
+   its right edge so the dialog's overflow-hidden clip box does not cut it off
+   (row 8 re-review 8R-3). */
+[data-filter-sheet] [role='tooltip'] {
+  top: 100%;
+  right: 0;
+  bottom: auto;
+  left: auto;
+  margin-top: var(--jb-spacing-6);
+  margin-bottom: 0;
+  transform: none;
+}
+
+@keyframes jb-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--jb-spacing-16));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jb-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* StickyBar (row 10b, AC-K27, J54, J56, J73). The bar keeps the panel's
+   rounded top at all times; its two top corners are painted in the ground
+   colour so rows scrolled underneath never show through them. */
+[data-sticky-bar-surface]::before,
+[data-sticky-bar-surface]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  z-index: calc(var(--jb-z-index-sticky) + 1);
+  width: var(--jb-radius-card);
+  height: var(--jb-radius-card);
+  pointer-events: none;
+}
+
+[data-sticky-bar-surface]::before {
+  left: 0;
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--jb-radius-card) - calc(var(--jb-spacing-2) / 4)),
+    var(--jb-color-surface-shell) var(--jb-radius-card)
+  );
+}
+
+[data-sticky-bar-surface]::after {
+  right: 0;
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--jb-radius-card) - calc(var(--jb-spacing-2) / 4)),
+    var(--jb-color-surface-shell) var(--jb-radius-card)
+  );
+}
+
+/* The stuck hairline is a shadow, so it adds no pixel to the bar's inset. */
+[data-sticky-bar-surface][data-stuck='true'] {
+  box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
+}
+
+/* Quick return hides the search with transform and opacity only (J54, J56).
+   The frozen min-height keeps the bar's layout footprint stable, so hiding
+   never changes scroll height and the browser never re-anchors the scroll. */
+[data-sticky-bar][data-search-hidden='true'] {
+  min-height: var(--jb-sticky-bar-flow-height, 0px);
+}
+
+[data-sticky-bar-search] {
+  transition:
+    transform var(--jb-motion-arrive) ease-out,
+    opacity var(--jb-motion-arrive) ease-out,
+    visibility 0s linear 0s;
+}
+
+/* Settled compact state: search is out of flow above the surface box, takes
+   no space and its box cannot overlap the chip row. */
+[data-sticky-bar][data-search-layout='compact'] [data-sticky-bar-search] {
+  transform: translateY(calc(-1 * var(--jb-stack-related)));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
+/* Hiding keeps the full layout while search and chips slide up together by
+   the same offset (row 10b-2): the 8 px gap is preserved at every frame, the
+   chip row never snaps, and the surface overflow clips the search at top. */
+[data-sticky-bar][data-search-anim='hiding'] [data-sticky-bar-search] {
+  transform: translateY(calc(-1 * var(--jb-sticky-hide-offset, 0px)));
+  opacity: 0;
+  visibility: visible;
+  pointer-events: none;
+  transition:
+    transform var(--jb-motion-arrive) ease-out,
+    opacity var(--jb-motion-arrive) ease-out;
+}
+
+[data-sticky-chips-row] {
+  transition: transform var(--jb-motion-arrive) ease-out;
+}
+
+[data-sticky-bar][data-search-layout='compact'] [data-sticky-chips-row] {
+  transform: none;
+  transition: none;
+}
+
+[data-sticky-bar][data-search-anim='hiding'] [data-sticky-chips-row] {
+  transform: translateY(calc(-1 * var(--jb-sticky-hide-offset, 0px)));
+}
+
+/* Return starts at the compact visual position without a transition, then the
+   returning phase transitions both rows back to the full layout together. */
+[data-sticky-bar][data-search-anim='return-start'] [data-sticky-bar-search] {
+  transform: translateY(calc(-1 * var(--jb-sticky-hide-offset, 0px)));
+  opacity: 0;
+  visibility: visible;
+  transition: none;
+}
+
+[data-sticky-bar][data-search-anim='return-start'] [data-sticky-chips-row] {
+  transform: translateY(calc(-1 * var(--jb-sticky-hide-offset, 0px)));
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sticky-bar-search],
+  [data-sticky-bar][data-search-anim='hiding'] [data-sticky-bar-search],
+  [data-sticky-chips-row],
+  [data-sticky-bar][data-search-anim='hiding'] [data-sticky-chips-row] {
+    transition: none;
+  }
+}
+
+/* Report as closed (row 13, AC-K14, J69): the TextLink in-sentence look as a
+   quiet action. The underline is 1 px, offset 3 px, in a light tone at rest
+   and solid on hover. Geometry comes from tokens only. */
+[data-report-trigger] {
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: calc(var(--jb-spacing-2) / 2);
+  text-underline-offset: calc(var(--jb-spacing-2) + var(--jb-spacing-2) / 2);
+  text-decoration-color: var(--jb-color-border-field);
+}
+
+[data-report-trigger]:hover {
+  color: var(--jb-color-text-primary);
+  text-decoration-color: currentColor;
+}
+
+/* Roles list (row 11, AC-K9, J64): the list is its own container, so the
+   column drop follows the list width, never the viewport. Level drops first,
+   then Salary, then all meta moves under the title; Location and Checked stay.
+   Below the 360 px minimum list width the list area scrolls sideways. */
+[data-roles-container] {
+  container-type: inline-size;
+  container-name: roles-list;
+}
+
+[data-job-inline] {
+  display: none;
+}
+
+[data-job-inline]::before {
+  content: '· ';
+}
+
+[data-roles-container] [data-fuse='column'] {
+  width: var(--jb-fuse-width, max-content);
+}
+
+@container roles-list (max-width: 359px) {
+  [data-roles-scroll] {
+    overflow-x: auto;
+  }
+}
+
+@container roles-list (max-width: 1000px) {
+  [data-job-col='level'],
+  [data-roles-header] [data-header-col='level'] {
+    display: none;
+  }
+
+  [data-job-inline='level'] {
+    display: inline;
+  }
+}
+
+@container roles-list (max-width: 820px) {
+  [data-job-col='salary'],
+  [data-roles-header] [data-header-col='salary'] {
+    display: none;
+  }
+
+  [data-job-inline='salary'] {
+    display: inline;
+  }
+}
+
+@container roles-list (max-width: 640px) {
+  [data-roles-header],
+  [data-job-col='posted'],
+  [data-roles-header] [data-header-col='posted'] {
+    display: none;
+  }
+
+  [data-job-inline='posted'] {
+    display: inline;
+  }
+
+  [data-roles-container] [data-fuse='column'] {
+    width: max-content;
+  }
+
+  [data-fuse='column'] [data-fuse-prefix] {
+    display: inline;
+  }
+
+  [data-roles-container] [data-row]:not([data-loading='true']) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'lead content content'
+      '. location checked';
+    align-items: start;
+    gap: var(--jb-spacing-4) var(--jb-spacing-12);
+    padding: var(--jb-inset-row) var(--jb-inset-card);
+  }
+
+  [data-roles-container] [data-row] > [data-row-lead] {
+    grid-area: lead;
+  }
+
+  [data-roles-container] [data-row] > [data-row-content] {
+    grid-area: content;
+  }
+
+  [data-roles-container] [data-row] [data-row-cols] {
+    display: contents;
+  }
+
+  [data-roles-container] [data-row] [data-job-col='location'] {
+    grid-area: location;
+    width: auto;
+    min-width: 0;
+  }
+
+  [data-roles-container] [data-row] [data-job-col='checked'] {
+    grid-area: checked;
+    width: auto;
+    align-self: end;
+  }
+}
+
+/* Peek (row 14, AC-K24, J64, J65, J70, J72, J73). The panel is its own
+   scroll container on desktop and the full page below 900 px (R11). The head
+   sticks inside that scroll; JS writes the eased scroll progress 0..1 to
+   --jb-peek-compress, and these rules interpolate logo, title, company line
+   and the receipt/actions lines. Transform, opacity and height only. */
+[data-peek] {
+  /* One sticky offset for the peek slot: header + panel inset (52 px), the
+     same as the AppShell rail and plain peek. */
+  top: calc(var(--jb-header-height) + var(--jb-panel-inset));
+  --jb-peek-compress: 0;
+  --jb-peek-c: var(--jb-peek-compress);
+  --jb-peek-fade: clamp(0, calc(1 - var(--jb-peek-c) * 2), 1);
+  --jb-peek-col: clamp(0, calc(var(--jb-peek-c) * 2 - 1), 1);
+  /* J65: compact title is the section token over the page-title token
+     (15/24); keep in step with --jb-text-section and --jb-text-page-title. */
+  --jb-peek-title-scale: 0.625;
+  --jb-peek-s: calc(1 - (1 - var(--jb-peek-title-scale)) * var(--jb-peek-c));
+  --jb-peek-logo: calc(
+    var(--jb-row-height-list) +
+      (
+        var(--jb-control-height-small) - var(--jb-row-height-list)
+      ) * var(--jb-peek-c)
+  );
+  overflow-anchor: none;
+}
+
+[data-peek] [data-peek-head] {
+  position: sticky;
+  top: calc(-1 * var(--jb-panel-inset));
+  z-index: var(--jb-z-index-sticky);
+  box-sizing: border-box;
+  margin: calc(-1 * var(--jb-panel-inset)) calc(-1 * var(--jb-page-gutter)) 0;
+  padding-top: calc(
+    var(--jb-page-top) + (var(--jb-bar-inset) - var(--jb-page-top)) *
+      var(--jb-peek-c)
+  );
+  padding-bottom: calc(
+    var(--jb-page-top) + (var(--jb-bar-inset) - var(--jb-page-top)) *
+      var(--jb-peek-c)
+  );
+  padding-left: var(--jb-page-gutter);
+  padding-right: var(--jb-page-gutter);
+  background-color: var(--jb-color-surface-raised);
+}
+
+[data-peek][data-peek-stuck='true'] [data-peek-head] {
+  box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
+}
+
+[data-peek] [data-peek-head] [data-ph-body] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-peek] [data-peek-head] [data-ph-main] {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding-right: calc(
+    (var(--jb-peek-btn-w, 0px) + var(--jb-stack-block)) * var(--jb-peek-c)
+  );
+  padding-bottom: calc(
+    (var(--jb-stack-block) + var(--jb-control-height)) *
+      (1 - var(--jb-peek-c))
+  );
+}
+
+[data-peek] [data-peek-head] [data-ph-body]:not([data-has-acts]) [data-ph-main] {
+  padding-right: 0;
+  padding-bottom: 0;
+}
+
+[data-peek] [data-peek-head] [data-actions-row] {
+  display: contents;
+}
+
+[data-peek] [data-peek-head] [data-acts-row] {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: start;
+  margin-top: 0;
+  /* The primary stays 4 px below the company line until the collapsing head
+     has given the line its compact room (the last line of the sweep), so it
+     never slides over the text; then it rises to the compact row. */
+  --jb-peek-acts-late: clamp(
+    0,
+    calc((var(--jb-peek-c) - 0.985) / 0.015),
+    1
+  );
+  --jb-peek-acts-hold: max(
+    calc(var(--jb-spacing-8) * -1 * var(--jb-peek-c)),
+    calc(
+      var(--jb-control-height) -
+        (var(--jb-stack-related) + var(--jb-peek-receipt-h, 0px)) *
+          (1 - var(--jb-peek-col)) -
+        (var(--jb-stack-block) + var(--jb-control-height)) *
+          (1 - var(--jb-peek-c)) +
+        var(--jb-spacing-4)
+    )
+  );
+  transform: translate(
+    calc(var(--jb-peek-btn-x, 0px) * var(--jb-peek-c)),
+    calc(
+      var(--jb-peek-acts-hold) * (1 - var(--jb-peek-acts-late)) -
+        var(--jb-spacing-8) * var(--jb-peek-acts-late)
+    )
+  );
+}
+
+/* The primary in the peek head keeps its own width on phones so it can sit
+   at the right of the compressed bar and keep its size throughout (J72). */
+[data-peek] [data-peek-head] [data-acts-row] a {
+  width: auto;
+  max-width: 100%;
+}
+
+[data-peek] [data-peek-head] [data-fsub] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-top: calc(var(--jb-stack-related) * (1 - var(--jb-peek-c)));
+  padding-left: calc(
+    (var(--jb-control-height-small) + var(--jb-stack-related)) *
+      var(--jb-peek-c)
+  );
+}
+
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-fsub] {
+  height: calc(
+    var(--jb-peek-fsub-h, var(--jb-text-ui--line-height)) +
+      (
+        var(--jb-text-ui--line-height) -
+          var(--jb-peek-fsub-h, var(--jb-text-ui--line-height))
+      ) * var(--jb-peek-c)
+  );
+}
+
+[data-peek] [data-peek-head] [data-fhead] [data-facts-title] {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: calc(
+    (100% - var(--jb-peek-logo) - var(--jb-stack-related)) / var(--jb-peek-s)
+  );
+  font-size: var(--jb-text-page-title);
+  line-height: calc(
+    var(--jb-text-page-title--line-height) +
+      (
+        var(--jb-text-section--line-height) -
+          var(--jb-text-page-title--line-height)
+      ) * var(--jb-peek-c)
+  );
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform-origin: left center;
+  transform: scale(var(--jb-peek-s));
+  outline: none;
+}
+
+[data-peek] [data-peek-head] [data-fhead] [data-facts-title]:focus,
+[data-peek] [data-peek-head] [data-fhead] [data-facts-title]:focus-visible {
+  outline: none;
+}
+
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-fhead] [data-facts-title] {
+  height: calc(
+    var(--jb-peek-title-h, var(--jb-text-page-title--line-height)) +
+      (
+        var(--jb-text-section--line-height) -
+          var(--jb-peek-title-h, var(--jb-text-page-title--line-height))
+      ) * var(--jb-peek-c)
+  );
+  overflow: hidden;
+}
+
+[data-peek] [data-peek-head] [data-fhead] [data-mark] {
+  width: var(--jb-peek-logo);
+  height: var(--jb-peek-logo);
+}
+
+[data-peek] [data-peek-head] [data-fhead] [data-mark-of='initial'] {
+  font-size: calc(
+    var(--jb-text-ui) +
+      (var(--jb-text-xs) - var(--jb-text-ui)) * var(--jb-peek-c)
+  );
+}
+
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-ph-main] [data-hcol] {
+  display: block;
+  overflow: hidden;
+  margin-top: calc(var(--jb-stack-related) * (1 - var(--jb-peek-col)));
+  height: calc(
+    var(--jb-peek-receipt-h, 0px) * (1 - var(--jb-peek-col))
+  );
+}
+
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-ph-main] [data-hcol] > * {
+  opacity: var(--jb-peek-fade);
+  margin-top: 0;
+}
+
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-actions-row] > [data-also],
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-actions-row] > [data-report-line],
+[data-peek][data-peek-ready='true'] [data-peek-head] [data-actions-row] > [data-report-status] {
+  overflow: hidden;
+  opacity: var(--jb-peek-fade);
+  margin-top: calc(var(--jb-stack-related) * (1 - var(--jb-peek-col)));
+  height: calc(var(--jb-peek-line-h, 0px) * (1 - var(--jb-peek-col)));
+}
+
+[data-peek][data-peek-compact='true'] [data-peek-head] [data-ph-main] [data-hcol],
+[data-peek][data-peek-compact='true'] [data-peek-head] [data-actions-row] > [data-also],
+[data-peek][data-peek-compact='true'] [data-peek-head] [data-actions-row] > [data-report-line],
+[data-peek][data-peek-compact='true'] [data-peek-head] [data-actions-row] > [data-report-status] {
+  visibility: hidden;
+}
+
+
+
+/* Companies coverage list (row 15, AC-K15). Its columns drop by the list
+   container width: hiring system and country move under the company name,
+   then open roles and last checked follow, and the column header goes at the
+   narrowest width. The status column stays so Active/Checking/Unreachable is
+   always visible. */
+[data-coverage-list] {
+  container-type: inline-size;
+  container-name: coverage-list;
+}
+
+[data-coverage-inline] {
+  display: none;
+}
+
+[data-coverage-inline-group='b'] {
+  display: none;
+}
+
+@container coverage-list (max-width: 820px) {
+  [data-coverage-list] [data-coverage-col='ats'],
+  [data-coverage-list] [data-coverage-col='country'] {
+    display: none;
+  }
+
+  [data-coverage-inline] {
+    display: block;
+  }
+}
+
+@container coverage-list (max-width: 620px) {
+  [data-coverage-list] [data-coverage-col='open'],
+  [data-coverage-list] [data-coverage-col='checked'] {
+    display: none;
+  }
+
+  [data-coverage-inline-group='b'] {
+    display: inline;
+  }
+
+  [data-coverage-list] [data-coverage-header] {
+    display: none;
+  }
+}
+
+/* Companies bar (row 15, AC-K16): same rounded top, ground-painted corners
+   and stuck hairline as StickyBar (row 10b). The hairlines are shadows and
+   add no pixel. */
+[data-companies-bar-surface]::before,
+[data-companies-bar-surface]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  z-index: calc(var(--jb-z-index-sticky) + 1);
+  width: var(--jb-radius-card);
+  height: var(--jb-radius-card);
+  pointer-events: none;
+}
+
+[data-companies-bar-surface]::before {
+  left: 0;
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--jb-radius-card) - calc(var(--jb-spacing-2) / 4)),
+    var(--jb-color-surface-shell) var(--jb-radius-card)
+  );
+}
+
+[data-companies-bar-surface]::after {
+  right: 0;
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--jb-radius-card) - calc(var(--jb-spacing-2) / 4)),
+    var(--jb-color-surface-shell) var(--jb-radius-card)
+  );
+}
+
+[data-companies-bar-surface][data-stuck='true'] {
+  box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
+}
+
+/* Companies CTA (row 15, AC-K16, J58, J70, backlog 38): scroll-linked over the
+   first 96 px, written by JS as --jb-cta-c. The sentence fades over the first
+   half and collapses over the second; the vertical inset goes from inset-card
+   16 to bar-inset 12. The title stays 14 px and the button keeps its size. */
+[data-companies-cta] {
+  --jb-cta-c: 0;
+  --jb-cta-fade: clamp(0, calc(1 - var(--jb-cta-c) * 2), 1);
+  --jb-cta-col: clamp(0, calc(var(--jb-cta-c) * 2 - 1), 1);
+}
+
+[data-companies-cta] [data-alert-card='cta'] {
+  padding-top: calc(
+    var(--jb-inset-card) + (var(--jb-bar-inset) - var(--jb-inset-card)) *
+      var(--jb-cta-c)
+  );
+  padding-bottom: calc(
+    var(--jb-inset-card) + (var(--jb-bar-inset) - var(--jb-inset-card)) *
+      var(--jb-cta-c)
+  );
+}
+
+[data-companies-cta] [data-alert-text] {
+  gap: 0;
+}
+
+[data-companies-cta] [data-alert-sentence] {
+  margin-top: calc(var(--jb-spacing-2) * (1 - var(--jb-cta-col)));
+  opacity: var(--jb-cta-fade);
+  overflow: hidden;
+}
+
+[data-companies-cta][data-ready='true'] [data-alert-sentence] {
+  height: calc(var(--jb-cta-sentence-h, 0px) * (1 - var(--jb-cta-col)));
+}
+
+[data-companies-cta][data-compact='true'] [data-alert-sentence] {
+  height: 0;
+  margin-top: 0;
+  opacity: 0;
+}
+
+/* SiteHeader (AC-K21): 44 px sticky, with a shadow hairline once content
+   scrolls under it. The header is its own inline-size container so the
+   narrow rail-toggle rule follows the header width in stories and the app. */
+[data-site-header] {
+  container-type: inline-size;
+  container-name: site-header;
+}
+
+[data-site-header][data-scrolled='true'] {
+  box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
+}
+
+@container site-header (max-width: 899px) {
+  [data-site-header-rail-toggle] {
+    display: none;
+  }
+
+  [data-site-header-name] {
+    margin-right: var(--jb-spacing-4);
+  }
+}
+
+@container site-header (max-width: 760px) {
+  [data-site-header] nav a {
+    padding-inline: var(--jb-spacing-8);
+  }
+}
+
+/* AppShell (J52, J64, R19): header on top; rail, list and peek in a grid on
+   the ground. Rail and peek stick under the header with their own scroll;
+   only the content scrolls. Below 900 px (shell width) one column, no
+   padding, and the rail gives way to the phone sheet. With rail and peek
+   open at 900-1083 px the list keeps its 360 px minimum and scrolls
+   sideways inside its column. */
+[data-app-shell] {
+  container-type: inline-size;
+  container-name: app-shell;
+}
+
+[data-app-shell-grid] {
+  display: grid;
+  align-items: start;
+  gap: var(--jb-stack-related);
+  padding: 0 var(--jb-spacing-16) var(--jb-spacing-16) var(--jb-panel-inset);
+}
+
+[data-app-shell-grid][data-has-rail='false'] {
+  padding-left: var(--jb-spacing-16);
+}
+
+[data-app-shell-grid][data-has-rail='true'][data-has-peek='false'] {
+  grid-template-columns: var(--jb-rail-w) minmax(0, 1fr);
+}
+
+[data-app-shell-grid][data-has-rail='false'][data-has-peek='true'] {
+  grid-template-columns: minmax(0, 1fr) var(--jb-peek-w);
+}
+
+[data-app-shell-grid][data-has-rail='true'][data-has-peek='true'] {
+  grid-template-columns: var(--jb-rail-w) minmax(0, 1fr) var(--jb-peek-w);
+}
+
+[data-app-shell-grid][data-has-rail='false'][data-has-peek='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-app-shell-content] {
+  min-width: 0;
+}
+
+[data-app-shell-rail] {
+  min-width: 0;
+  padding: var(--jb-bar-inset) var(--jb-bar-inset) var(--jb-spacing-32)
+    var(--jb-panel-inset);
+  position: sticky;
+  top: calc(var(--jb-header-height) + var(--jb-panel-inset));
+  max-height: calc(
+    100dvh - var(--jb-header-height) - var(--jb-panel-inset) * 2
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-app-shell-peek] {
+  min-width: 0;
+}
+
+/* A peek that renders its own landmark takes the grid cell directly so the
+   real Peek's own position: sticky works against the row height. */
+[data-app-shell-peek][data-peek-sticky='false'] {
+  display: contents;
+}
+
+[data-app-shell-peek][data-peek-sticky='true'] {
+  position: sticky;
+  top: calc(var(--jb-header-height) + var(--jb-panel-inset));
+  max-height: calc(
+    100dvh - var(--jb-header-height) - var(--jb-panel-inset) * 2
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@container app-shell (min-width: 900px) {
+  [data-app-shell-content] > * {
+    min-width: var(--jb-empty-width);
+  }
+}
+
+@container app-shell (min-width: 900px) and (max-width: 1083px) {
+  [data-app-shell-grid][data-has-rail='true'][data-has-peek='true']
+    [data-app-shell-content] {
+    overflow-x: auto;
+    overflow-y: clip;
+  }
+}
+
+@container app-shell (max-width: 899px) {
+  [data-app-shell-grid][data-has-rail][data-has-peek] {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+
+  [data-app-shell-rail] {
+    display: none;
+  }
+
+  [data-app-shell-peek][data-peek-sticky='true'] {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* The real Peek uses the shell's breakpoint too: full page when the shell
+     is under 900 px, even if the viewport is wider (fixed-width containers). */
+  [data-app-shell] [data-peek] {
+    position: static;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  [data-app-shell-content] > * {
+    min-width: 0;
+  }
+}

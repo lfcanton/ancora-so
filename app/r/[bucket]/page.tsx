@@ -1,0 +1,48 @@
+import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
+import RolesPage from '../../(roles)/RolesPage';
+import { rolesMetadata } from '../../(roles)/metadata';
+import type { RolesSearchParams } from '../../(roles)/routeState';
+import { regionFromBucketSlug } from '@/lib/region';
+
+interface BucketPageProps {
+  params: Promise<{ bucket: string }>;
+  searchParams: Promise<RolesSearchParams>;
+}
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: BucketPageProps): Promise<Metadata> {
+  const { bucket } = await params;
+  if (!regionFromBucketSlug(bucket)) {
+    return { title: 'Not found · Job Board', robots: { index: false } };
+  }
+  // Internal proxy rewrites of `/` keep the public root indexable; any
+  // direct bucket response stays noindex (and the proxy also 404s it).
+  const internalRewrite = Boolean(
+    (await headers()).get('x-jb-region-bucket'),
+  );
+  return rolesMetadata({
+    searchParams: await searchParams,
+    pathname: '/',
+    regionBucket: bucket,
+    robots: internalRewrite ? undefined : { index: false },
+  });
+}
+
+export default async function Page({
+  params,
+  searchParams,
+}: BucketPageProps) {
+  const { bucket } = await params;
+  if (!regionFromBucketSlug(bucket)) notFound();
+  return (
+    <RolesPage
+      searchParams={await searchParams}
+      pathname="/"
+      regionBucket={bucket}
+    />
+  );
+}

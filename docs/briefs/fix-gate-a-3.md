@@ -1,0 +1,11 @@
+You are the Builder for Job Board. Repo: .. Work only inside this repo. Fix round 3 for gate A: two musts only (J66).
+
+Read first: CLAUDE.md; docs/design-system.md §0.3 (rows Row, Field), §1, AC-K22; docs/reviews/rows.md section "Gate A fix rounds re-review (Checker, 2026-12-20)" findings GAR-1 and GAR-2 (file:line, probes); components/primitives/Row/Row.tsx, Field/Field.tsx and their tests and e2e.
+
+Fix exactly these:
+1. **GAR-1 (Row.tsx ~252-257).** A checkbox Row's label is absolutely positioned, so a wrapping label overflows the 28 px row and covers the next row (rail and multi-select Menu); clicking the second line toggles the neighbour. Make the row grow with its content (min-height = the §1 compact row height, vertical padding unchanged, text wraps inside the row) while the whole row stays one label and one hit area. Keep the single native checkbox. Test with a long label in the rail and in the Menu: row height >= label height, rows never overlap, a click on the second line of the label toggles that row's checkbox only. Keep existing 28 px geometry for single-line labels.
+2. **GAR-2 (Field.tsx ~488-509).** With text present, Clear is always next in the Tab order and reports nothing when focus leaves it, so Tab out of the input never triggers the blur-commit (AC-K22). Report blur at the compound control level: the Field fires its blur callback when focus leaves the whole control (input + Clear), i.e. focus moves from input to Clear = no blur; from Clear to outside = blur with the current value; from input to outside = blur with the current value; and Clear activation still cancels (no commit of the old value, `onClear('')`). Tests: input → outside, input → Clear (no blur) → outside (one blur), Clear click, Tab then Enter on Clear.
+
+Do not add new props unless unavoidable; list any. Rules: tokens only (lint must pass); tests assert behaviour/geometry, not class strings; keep existing e2e passing; do not touch docs/ or prototypes/; do not commit; do not read outside the repo.
+
+Done means, with real output pasted: `npm run lint`, `npm run typecheck`, `npm test`, `npm run check:stories`, `npm run build-storybook`, `npm run e2e` all pass; measured values from e2e logs; files changed.

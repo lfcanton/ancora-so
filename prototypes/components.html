@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Board components</title>
+<meta name="claude:search" content="Catalogue of the Job Board design system: every component family with its variants and states side by side, drawn from the same stylesheet as the prototype. Buttons, fields, list items, menus, chips, surfaces, status and logos.">
+<link rel="stylesheet" href="components.css">
+<style>
+/* Catalogue layout only; every component below uses components.css as it is */
+.cat{max-width:1100px;margin:0 auto;padding:var(--s6) var(--s5) var(--s12)}
+.cat h1{font-size:var(--t-24);line-height:var(--l-24);margin:0}
+.cat>p{color:var(--text-secondary);margin:var(--s1) 0 var(--s6);max-width:var(--measure)}
+.fam{background:var(--surface-raised);border-radius:var(--r-lg);box-shadow:0 0 0 1px var(--border-subtle);padding:var(--s5);margin-bottom:var(--s4)}
+.fam h2{font-size:var(--t-15);line-height:var(--l-15);margin:0}
+.fam .rule{color:var(--text-secondary);font-size:var(--t-13);margin:var(--s1) 0 var(--s4)}
+.row{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;margin-bottom:var(--s3)}
+.lbl{font-size:var(--t-12);color:var(--text-muted);width:120px;flex:none}
+.ground{background:var(--surface-page);border-radius:var(--r-md);padding:var(--s3);width:264px}
+.w{width:280px}
+.cat .menu{position:static;width:264px;animation:none}
+.cat .state{margin:var(--s4) auto}
+</style>
+</head>
+<body>
+<div id="app">
+<main class="cat">
+  <h1>Components</h1>
+  <p>Every family with its variants, drawn from the same stylesheet as the prototype. Three rules: what you press or type into is a pill; list items are radius 8; surfaces are radius 12. Controls are 28 (sm) or 36 (md); touch hit areas are 44.</p>
+  <div id="fams"></div>
+</main>
+</div>
+<script>
+{
+const IC = { search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', down: '<path d="m6 9 6 6 6-6"/>', out: '<path d="M7 17 17 7M8 7h9v9"/>', plus: '<path d="M12 5v14M5 12h14"/>', bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>', rail: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>' };
+const ic = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${s <= 14 ? 2 : 1.75}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+const row = (label, html) => `<div class="row"><span class="lbl">${label}</span>${html}</div>`;
+const fam = (name, rule, body) => `<section class="fam"><h2>${name}</h2><p class="rule">${rule}</p>${body}</section>`;
+const opt = (l, n, type = "checkbox", on = false, cls = "") => `<label class="opt ${cls}"><span>${l}</span><span class="n num">${n}</span><input type="${type}" ${on ? "checked" : ""} ${cls === "zero" ? "disabled" : ""}></label>`;
+document.getElementById("fams").innerHTML = [
+  fam("Button", "primary · secondary · ghost × sm 28 · md 36. Icon-only is the same button, circular. One primary per screen.",
+    row("sm", `<button class="btn primary">Open posting ${ic("out", 14)}</button><button class="btn">Report as closed</button><button class="btn ghost">Reset</button><button class="iconbtn" aria-label="Close">${ic("x")}</button><button class="btn" disabled>Disabled</button>`) +
+    row("md", `<button class="btn primary md">${ic("plus", 14)}Suggest a company</button><button class="btn md">${ic("bell", 14)}Email me these roles</button><button class="btn ghost md">Cancel</button>`)),
+  fam("NavTab", "The ghost button with a current state: raised white + hairline on the ground.",
+    `<div class="row"><span class="lbl">on the ground</span><header class="site" style="position:static;background:var(--surface-page);border-radius:8px;padding:0 12px;flex:1"><button class="iconbtn" aria-label="Show filters">${ic("rail")}</button><span class="name">Job Board</span><nav><a href="#" aria-current="page">Roles</a><a href="#">Companies</a><a href="#">About</a></nav></header></div>`),
+  fam("Field", "search (soft fill at rest) · text (raised, control border) × sm · md. All pills; focus raises with a darker border.",
+    row("search md", `<label class="ask w">${ic("search")}<input placeholder="Search or describe a role…"></label>`) +
+    row("search sm", `<label class="msearch w">${ic("search", 14)}<input placeholder="Search country…"></label>`) +
+    row("text md", `<input class="field w" placeholder="https://jobs.example.com…">`) +
+    row("text invalid", `<div class="w"><input class="field" value="jobs.acme" aria-invalid="true"><div class="err">That doesn't look like a web address.</div></div>`)),
+  fam("ListItem", "option · section · trigger · action · link. One height (28), radius 8, soft fill on hover. Selected on the ground = raised + hairline.",
+    `<div class="row"><span class="lbl">on the ground</span><div class="ground">` +
+      `<button class="allrow" aria-pressed="true"><span>All roles</span><span class="num">30</span></button>` +
+      opt("Product design", 11, "checkbox", true) + opt("Interaction", 1) + opt("Principal", 0, "checkbox", false, "zero") +
+      `<div class="sectblk">${opt("Management", 2, "checkbox", false, "sect")}${opt("Manager", 1)}</div>` +
+      `<div class="dd"><button class="ddbtn"><span>Industry</span><span class="v">Any</span>${ic("down", 12)}</button></div>` +
+      `<div class="dd"><button class="ddbtn set"><span>Country</span><span class="v">Germany</span>${ic("down", 12)}</button></div>` +
+    `</div><div style="width:280px"><a class="mini" href="#"><b>Senior Product Designer</b>Lumen Health · Berlin</a></div></div>`),
+  fam("Menu", "A floating surface (radius 12) with an optional sm search field and option list items.",
+    `<div class="row"><span class="lbl">open</span><div class="menu" role="group" aria-label="Industry"><label class="msearch">${ic("search", 14)}<input placeholder="Search industry…"></label><div class="mh">Region</div>${opt("All of Europe", 27, "radio", true)}${opt("Anywhere", 30, "radio")}<div class="mh">Industries</div>${opt("Fintech", 2)}${opt("Health", 2)}</div></div>`),
+  fam("Chip", "filter (28, property + value + remove) · label (24, static).",
+    row("filter", `<span class="chip"><span class="k">Region</span><span>Europe</span><span class="from">· from your location</span><button aria-label="Remove">${ic("x", 12)}</button></span><span class="chip"><span class="k">Level</span><span>Management</span><button aria-label="Remove">${ic("x", 12)}</button></span>`) +
+    row("label", `<span class="tag">Design systems</span><span class="tag">Prototyping</span><span class="tag">Payments</span>`)),
+  fam("Surface", "panel (no border) · card (hairline) · sheet (float). Notice and AlertCard are cards with fixed contents.",
+    `<div class="alert"><span>${ic("bell")}</span><div class="atext"><b>Get new roles like these by email</b><span>Senior product design roles in Europe. Only new matches, each rechecked at the source before it's sent. <em>Coming soon.</em></span></div><button class="btn primary">Email me these roles</button></div>` +
+    `<div class="notice" role="status"><span class="dot"></span><b>Data delayed.</b> Last update 8 h ago. Roles we couldn't recheck in the last 8 hours are hidden.</div>` +
+    `<div class="lcard"><div class="state">${ic("search", 32)}<h3>No roles match</h3><p>Removing the level filter would show 4 roles.</p><div class="acts"><button class="btn">Clear all filters</button><button class="btn primary">Clear level</button></div></div></div>`),
+  fam("Status, freshness, logos", "Status is a dot beside text. The fuse fills toward the 8-hour cutoff. Logos are the only colour from identity.",
+    row("fuse", `<div class="fuse best" style="width:130px"><span>checked 24 min ago</span><i style="--w:8%"></i></div><div class="fuse" style="width:130px"><span>checked 3 h ago</span><i style="--w:38%"></i></div><div class="fuse late" style="width:130px"><span>checked 7 h ago</span><i style="--w:88%"></i></div>`) +
+    row("status", `<span class="st"><span class="dot"></span>Active</span><span class="st checking"><span class="dot"></span>Checking</span><span class="st unreachable"><span class="dot"></span>Unreachable</span>`) +
+    row("logo", `<span class="logo" style="--sz:40px;--r:9px"><svg width="40" height="40" viewBox="0 0 24 24"><rect width="24" height="24" fill="#3b5bdb"/><rect x="6" y="7" width="3" height="10" rx="1.5" fill="#fff"/><rect x="10.5" y="5" width="3" height="14" rx="1.5" fill="#fff"/><rect x="15" y="9" width="3" height="8" rx="1.5" fill="#fff"/></svg></span><span class="logo mono" style="--sz:28px;--r:6px">KS</span><span class="logo mono" style="--sz:20px;--r:4px">P</span>`))
+].join("");
+}
+</script>
+</body>
+</html>

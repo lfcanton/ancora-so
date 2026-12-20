@@ -1,0 +1,539 @@
+'use client';
+
+import NextLink from 'next/link';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { AlertCard } from '@/components/product/AlertCard';
+import {
+  AppShell,
+  RAIL_SHEET_MEDIA_QUERY,
+} from '@/components/product/AppShell';
+import { FilterRail } from '@/components/product/FilterRail';
+import { FilterSheet } from '@/components/product/FilterSheet';
+import { RolesList } from '@/components/product/RolesList';
+import { SiteHeader } from '@/components/product/SiteHeader';
+import { StickyBar } from '@/components/product/StickyBar';
+import {
+  useRolesController,
+  type RolesLoader,
+  type UseRolesControllerOptions,
+} from '@/components/product/RolesPage';
+import { Button } from '@/components/primitives/Button';
+import { Line } from '@/components/primitives/Line';
+import { Page } from '@/components/primitives/Page';
+import type { AskContext } from '@/lib/ask';
+import {
+  regionLabel,
+  resolveRegionFromLocation,
+  resolveRoute,
+  serialiseRoute,
+  type FilterFacets,
+  type FilterState,
+  type FilterStatus,
+  type NamedRegion,
+  type Region,
+  type ResolvedRoute,
+} from '@/lib/filters';
+import { alertInterestKey } from '@/lib/roles-page/alertKey';
+import {
+  differsFromEntry,
+  toRoute,
+  type RolesEntry,
+} from '@/lib/roles-page/controller';
+import {
+  ageMinutesAt,
+  checkedFallbackLabel,
+  effectiveRegionFor,
+  emptyFilterFacets,
+  pendingNumbers,
+  type RolesViewModel,
+} from '@/lib/roles-page/load';
+import { scopeCopy } from '@/lib/roles-page/scopeCopy';
+
+interface ClientClock {
+  view: RolesViewModel;
+  anchorMs: number;
+  nowMs: number;
+}
+
+function derivedNowMs(
+  view: RolesViewModel,
+  clock: ClientClock | null,
+): number {
+  const serverNowMs = Date.parse(view.serverNow);
+  if (!Number.isFinite(serverNowMs)) return Number.NaN;
+  const elapsedMs =
+    clock !== null && clock.view === view
+      ? Math.max(0, clock.nowMs - clock.anchorMs)
+      : 0;
+  return serverNowMs + elapsedMs;
+}
+
+function derivedNowIso(
+  view: RolesViewModel,
+  clock: ClientClock | null,
+): string {
+  const ms = derivedNowMs(view, clock);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : view.serverNow;
+}
+
+interface RolesVisitMemory {
+  entry: RolesEntry;
+  regionFromLocation: Region | null;
+}
+
+/**
+ * In-memory only (never device storage): root `/` and the internal bucket
+ * page are separate Next route trees, so a client navigation that changes the
+ * region can remount the island. Keeping the page-entry baseline and the
+ * location default across that remount makes Reset return to the entry state
+ * and keeps the location chip; a full reload starts fresh from the URL.
+ */
+let visitMemory: RolesVisitMemory | null = null;
+let activeRolesInstances = 0;
+
+function subscribePhone(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const query = window.matchMedia(RAIL_SHEET_MEDIA_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+function getPhoneSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(RAIL_SHEET_MEDIA_QUERY).matches;
+}
+
+function getServerPhoneSnapshot() {
+  return false;
+}
+
+function subscribeHydration() {
+  return () => {};
+}
+
+function getHydratedClientSnapshot() {
+  return true;
+}
+
+function getHydratedServerSnapshot() {
+  return false;
+}
+
+/** Default client loader: canonical query against the roles API route. */
+export const fetchRolesLoader: RolesLoader = async (state, options) => {
+  const canonical = serialiseRoute(toRoute(state), state.taxonomy).canonical;
+  const headers: Record<string, string> = {};
+  const bucket = options.regionBucket;
+  if (bucket !== null && bucket !== undefined && String(bucket).trim() !== '') {
+    headers['x-jb-region-bucket'] = String(bucket).trim();
+  }
+  const response = await fetch(`/api/roles${canonical.search}`, {
+    method: 'GET',
+    headers,
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error(`Roles request failed (${response.status})`);
+  }
+  return (await response.json()) as RolesViewModel;
+};
+
+export interface RolesPageClientProps {
+  initialRoute: ResolvedRoute;
+  initialView: RolesViewModel;
+  /** Region from the bucket (location default), or null when there is none. */
+  regionFromLocation: Region | null;
+  /** Bucket slug from the internal rewrite, or null. */
+  regionBucket: string | null;
+  /** Test seams: a fake loader and injected clock for unit/RTL tests. */
+  load?: RolesLoader;
+  now?: UseRolesControllerOptions['now'];
+}
+
+export function RolesPageClient({
+  initialRoute,
+  initialView,
+  regionFromLocation,
+  regionBucket,
+  load,
+  now,
+}: RolesPageClientProps) {
+  const remembered =
+    typeof window === 'undefined' ? null : visitMemory;
+  const effectiveRegionFromLocation =
+    remembered?.regionFromLocation ?? regionFromLocation;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const lastInterestKeyRef = useRef<string | null>(null);
+  const [railOpen, setRailOpen] = useState(true);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [doneKey, setDoneKey] = useState<string | null>(null);
+  const [clientClock, setClientClock] = useState<ClientClock>(() => {
+    const anchorMs = Date.now();
+    return { view: initialView, anchorMs, nowMs: anchorMs };
+  });
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    getHydratedClientSnapshot,
+    getHydratedServerSnapshot,
+  );
+  const latestViewRef = useRef<RolesViewModel>(initialView);
+  const clockAnchorRef = useRef<{
+    view: RolesViewModel;
+    anchorMs: number;
+  }>({ view: initialView, anchorMs: clientClock.anchorMs });
+  const isPhone = useSyncExternalStore(
+    subscribePhone,
+    getPhoneSnapshot,
+    getServerPhoneSnapshot,
+  );
+
+  const locationDefaultRegion = useMemo(
+    () => resolveRegionFromLocation(effectiveRegionFromLocation),
+    [effectiveRegionFromLocation],
+  );
+
+  // URL writes use the History API (Next syncs the pathname/query hooks):
+  // no RSC request on each keystroke; data still loads only behind /api/roles.
+  const navigate = useCallback((url: string, intent: 'push' | 'replace') => {
+    if (typeof window === 'undefined') return;
+    if (intent === 'replace') {
+      window.history.replaceState(null, '', url);
+    } else {
+      window.history.pushState(null, '', url);
+    }
+  }, []);
+
+  const subscribeRoute = useCallback(
+    (onRoute: (route: ResolvedRoute) => void) => {
+      const onPopState = () => {
+        const url = new URL(window.location.href);
+        onRoute(
+          resolveRoute({
+            pathname: url.pathname,
+            params: url.searchParams,
+            regionFromLocation: effectiveRegionFromLocation ?? undefined,
+          }),
+        );
+      };
+      window.addEventListener('popstate', onPopState);
+      return () => window.removeEventListener('popstate', onPopState);
+    },
+    [effectiveRegionFromLocation],
+  );
+
+  // The client never trusts Date.now() alone for freshness: it anchors its
+  // wall clock at each view and derives now = view.serverNow + elapsed.
+  const clientNow = useCallback((): string => {
+    const current = latestViewRef.current;
+    const anchor = clockAnchorRef.current;
+    const baseMs = Date.parse(current.serverNow);
+    if (!Number.isFinite(baseMs)) return current.serverNow;
+    const elapsedMs =
+      anchor.view === current
+        ? Math.max(0, Date.now() - anchor.anchorMs)
+        : 0;
+    return new Date(baseMs + elapsedMs).toISOString();
+  }, []);
+
+  const { state, view, pending, failed, dispatch, retry } =
+    useRolesController({
+      initialRoute,
+      initialView,
+      initialEntry: remembered?.entry,
+      regionFromLocation: effectiveRegionFromLocation ?? null,
+      regionBucket,
+      now: now ?? clientNow,
+      navigate,
+      subscribeRoute,
+      load: load ?? fetchRolesLoader,
+    });
+
+  const currentView = view ?? initialView;
+
+  useEffect(() => {
+    const anchorMs = Date.now();
+    latestViewRef.current = currentView;
+    clockAnchorRef.current = { view: currentView, anchorMs };
+    const interval = window.setInterval(() => {
+      setClientClock({
+        view: currentView,
+        anchorMs,
+        nowMs: Date.now(),
+      });
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [currentView]);
+
+  useEffect(() => {
+    activeRolesInstances += 1;
+    visitMemory = {
+      entry: state.entry,
+      regionFromLocation: effectiveRegionFromLocation,
+    };
+    return () => {
+      activeRolesInstances -= 1;
+      if (activeRolesInstances === 0) {
+        queueMicrotask(() => {
+          if (activeRolesInstances === 0) visitMemory = null;
+        });
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const copy = useMemo(() => scopeCopy(state.scope), [state.scope]);
+  const shown = pendingNumbers(view, pending || failed);
+  const filterStatus: FilterStatus = pending
+    ? 'loading'
+    : failed
+      ? 'failed'
+      : 'ready';
+
+  const applyFilters = useCallback(
+    (next: FilterState) => {
+      dispatch({ type: 'setFilters', filters: next });
+    },
+    [dispatch],
+  );
+
+  const onQueryChange = useCallback(
+    (next: string) => {
+      dispatch({ type: 'setText', text: next });
+    },
+    [dispatch],
+  );
+
+  const onQueryCommit = useCallback(
+    (next: string) => {
+      dispatch({ type: 'setText', text: next, commit: true });
+    },
+    [dispatch],
+  );
+
+  const resetFilters = useCallback(() => {
+    dispatch({ type: 'reset' });
+  }, [dispatch]);
+
+  const canReset = differsFromEntry(state);
+
+  const openFilters = useCallback(() => {
+    if (isPhone) {
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-filter-chips] button',
+        ),
+      );
+      triggerRef.current =
+        buttons.find(
+          (button) => (button.textContent ?? '').trim() === 'Filters',
+        ) ?? null;
+      setSheetOpen(true);
+    } else {
+      setRailOpen(true);
+    }
+  }, [isPhone]);
+
+  const notifyAlert = useCallback(
+    (key: string) => {
+      lastInterestKeyRef.current = alertInterestKey({
+        scope: state.scope,
+        filters: state.filters,
+        q: state.q,
+        region: effectiveRegionFor(state, regionBucket),
+      });
+      setDoneKey(key);
+    },
+    [state, regionBucket],
+  );
+
+  const facets = view?.facets ?? emptyFilterFacets();
+  const railFacets: FilterFacets = {
+    ...facets,
+    total: shown?.allRolesTotal ?? facets.total,
+  };
+
+  const askContext = useMemo<AskContext>(() => {
+    const currentFacets = view?.facets ?? emptyFilterFacets();
+    const companies = Array.from(
+      new Set((view?.rows ?? []).map((row) => row.company)),
+    ).sort();
+    return {
+      companies,
+      cities: currentFacets.cities.map((city) => city.label),
+      countries: currentFacets.countries
+        .filter((country) => country.region !== 'all')
+        .map((country) => ({
+          code: country.value,
+          name: country.label,
+          region: country.region as NamedRegion,
+        })),
+      industries: currentFacets.industries
+        .filter((industry) => industry.value !== 'Not stated')
+        .map((industry) => industry.label),
+      roles: Object.fromEntries(
+        currentFacets.roles.map((role) => [role.value, role.label]),
+      ),
+    };
+  }, [view]);
+
+  const nowMs = hydrated
+    ? derivedNowMs(currentView, clientClock)
+    : Number.NaN;
+
+  const uiRows = useMemo(() => {
+    return currentView.rows.map((row) => ({
+      ...row,
+      checkedAgeMinutes:
+        hydrated && Number.isFinite(nowMs)
+          ? ageMinutesAt(row.verifiedAt, nowMs)
+          : null,
+      checkedFallback: checkedFallbackLabel(row.verifiedAt),
+    }));
+  }, [currentView, hydrated, nowMs]);
+
+  const displayNow = hydrated
+    ? derivedNowIso(currentView, clientClock)
+    : currentView.serverNow;
+  const listStatus: 'ready' | 'empty' | 'error' | 'loading' = !view
+    ? 'loading'
+    : view.status === 'ready'
+      ? 'ready'
+      : view.status === 'empty'
+        ? 'empty'
+        : view.status === 'unavailable'
+          ? 'empty'
+          : 'error';
+
+  const regionBucketMarker =
+    regionBucket !== null && regionFromLocation !== null
+      ? regionLabel(regionFromLocation)
+      : undefined;
+
+  return (
+    <div
+      ref={rootRef}
+      data-region-bucket={regionBucketMarker}
+    >
+      <a
+        href="#roles-results"
+        className="jb:sr-only jb:focus:not-sr-only jb:focus:fixed jb:focus:left-16 jb:focus:top-12 jb:focus:z-(--jb-z-index-sheet) jb:focus:rounded-pill jb:focus:bg-surface-raised jb:focus:px-12 jb:focus:py-8 jb:focus:text-button-label jb:focus:text-text-primary jb:focus:ring-1 jb:focus:ring-border-hairline"
+      >
+        Skip to results
+      </a>
+      <AppShell
+        header={
+          <SiteHeader
+            current="roles"
+            LinkComponent={NextLink}
+            railToggle={{
+              open: railOpen,
+              onToggle: () => setRailOpen((open) => !open),
+              controls: 'filters',
+            }}
+          />
+        }
+        rail={
+          <FilterRail
+            landmark={false}
+            value={state.filters}
+            onChange={applyFilters}
+            onReset={resetFilters}
+            canReset={canReset}
+            facets={railFacets}
+            status={filterStatus}
+            regionFromLocation={locationDefaultRegion}
+          />
+        }
+        railOpen={railOpen}
+        railId="filters"
+      >
+        <Page aria-labelledby="roles-page-title">
+          <h1 id="roles-page-title" className="jb:sr-only">
+            {copy.h1}
+          </h1>
+          <StickyBar
+            askField={{
+              filters: state.filters,
+              onFiltersChange: applyFilters,
+              query: state.q,
+              onQueryChange,
+              onCommit: onQueryCommit,
+              context: askContext,
+              status: filterStatus,
+            }}
+            filterChips={{
+              filters: state.filters,
+              onFiltersChange: applyFilters,
+              facets,
+              regionFromLocation: locationDefaultRegion,
+              railFolded: !railOpen || isPhone,
+              onOpenRail: openFilters,
+            }}
+          />
+          <AlertCard
+            filters={state.filters}
+            query={state.q}
+            context={askContext}
+            baselineRegion={locationDefaultRegion}
+            onNotify={notifyAlert}
+            doneKey={doneKey}
+            className="jb:mb-(--jb-stack-block)"
+          />
+          {failed ? (
+            <Line
+              tone="notice"
+              wraps
+              className="jb:mb-(--jb-stack-block)"
+              action={
+                <Button variant="secondary" onClick={retry}>
+                  Try again
+                </Button>
+              }
+            >
+              Roles could not update. You are seeing the last roles that
+              loaded.
+            </Line>
+          ) : null}
+          <div id="roles-results" tabIndex={-1} className="jb:outline-none">
+            <RolesList
+              rows={uiRows}
+              count={shown?.total ?? null}
+              status={listStatus}
+              onRetry={retry}
+              emptyDescription={copy.emptyDescription}
+              now={displayNow}
+            />
+          </div>
+        </Page>
+      </AppShell>
+      <FilterSheet
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        value={state.filters}
+        onChange={applyFilters}
+        onReset={resetFilters}
+        canReset={canReset}
+        facets={railFacets}
+        status={filterStatus}
+        regionFromLocation={locationDefaultRegion}
+        resultCount={shown?.total ?? 0}
+        triggerRef={triggerRef}
+        inertRoot={rootRef}
+      />
+    </div>
+  );
+}
+
+export default RolesPageClient;

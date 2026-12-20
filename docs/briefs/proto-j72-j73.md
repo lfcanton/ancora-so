@@ -1,0 +1,11 @@
+You are the Builder for Job Board. Repo: .. Work only inside this repo. Prototype-only change in prototypes/a.html and prototypes/components.css. Do not touch docs/, components/ or prototypes/local-brand.js; do not commit.
+
+Read first: CLAUDE.md; docs/design-system.md AC-K14, AC-K16, AC-K17, AC-K24, §1 (role `bar-inset`, J73), §4 "Motion" row (J70); docs/decisions.md J58, J70, J72, J73.
+
+Do:
+1. **AC-K14 (J69).** "Report as closed" is a text link with a subtle underline at rest (thin, offset, light tone), solid on hover. Hides with the tertiary line when the head compresses.
+2. **J72 compressed peek head = one bar.** At rest the head stays stacked as today. Compressed (scroll-linked, J70, progress 1): the nav row stays on top; below it one row with logo (24), title (15 px, one line, ellipsis) and "{company} · {city}" on the left, and "Open posting" on the right of the same row. Receipt and the line under the actions are hidden. Intermediate progress values must interpolate without jumps (the primary button moves from its own row into the bar row smoothly or cross-fades; pick whichever is cleaner, and say which).
+3. **J73 `bar-inset` 12.** Every stuck bar is 12 above and 12 below its content: the compressed peek head, the Companies CTA once compressed, and the sticky ask bar once stuck. At rest (not stuck) insets stay as today. Define the value once as a CSS custom property `--bar-inset: 12px` in prototypes/components.css and use it in all three.
+4. **J70 on the real Companies card.** Your last report says the Companies page renders the J58 alert-style card, not a `.cta` element, so J70 was only tested on injected markup. Apply the J70 scroll-linked compress and J73 to the card that actually renders on the Companies page (AC-K16/K17, J58), and verify on the real page, not injected markup. If the real element is not meant to compress per AC-K16, say so and leave it.
+
+Verify with Playwright at 1440 and 390, light and dark: heights and insets (measure, don't eyeball) at scrollTop 0 / 24 / 48 / 96 / 400 for the peek head and Companies card; stuck ask bar insets 12/12. Screenshots in /tmp/j72-*.png. Reply with measured numbers, the screenshot paths, the files changed, and anything that deviates from the ACs.

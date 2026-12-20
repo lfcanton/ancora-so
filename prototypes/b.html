@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction B · Sentence</title>
+<meta name="claude:search" content="Prototype of a design job aggregator in one editorial reading column, where the summary sentence is itself the filter: each phrase opens a list of options with counts. Includes job facts and a coverage page. Fictional sample data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Tokens: Direction B · warm editorial (J25 O1). Names follow docs/design-system.md */
+:root{color-scheme:light dark;
+  --surface-page:light-dark(#fff,#0d0e18);--surface-raised:light-dark(#fff,#151728);--surface-sunken:light-dark(#f3f3f6,#181a2c);--surface-overlay:light-dark(#fff,#12142a);
+  --text-primary:light-dark(#14110f,#f1f0ee);--text-secondary:light-dark(#45413d,#c8c7d4);--text-muted:light-dark(#625d58,#a3a2b6);
+  --border-subtle:light-dark(#e6e4e1,#262840);--border-strong:light-dark(#14110f,#f1f0ee);--border-focus:light-dark(#1d2bd8,#9aa3ff);
+  --accent-solid:light-dark(#1d2bd8,#7d88ff);--accent-solid-text:light-dark(#fff,#0d0e18);--accent-soft:light-dark(#eceefe,#1d2150);--accent-soft-text:light-dark(#1d2bd8,#b9bfff);
+  --status-fresh:light-dark(#1d2bd8,#9aa3ff);--status-delayed:light-dark(#8a5a00,#f0b43c);--status-delayed-soft:light-dark(#fff4dc,#2e2208);
+  --status-closed:light-dark(#b3261e,#ff8a80);--status-closed-soft:light-dark(#fdecea,#3a1513);--status-unknown:light-dark(#625d58,#a3a2b6);
+  --font-serif:"Spectral",Georgia,serif;--font-sans:"Inter",system-ui,sans-serif;
+  --type-xs:13px;--type-sm:14px;--type-md:17px;--type-lg:21px;--type-xl:clamp(26px,3.6vw,34px);--type-2xl:clamp(32px,5vw,48px);
+  --space-2:4px;--space-3:8px;--space-4:12px;--space-5:16px;--space-6:24px;--space-7:32px;--space-8:48px;
+  --radius-sm:6px;--radius-md:12px;--radius-pill:999px;--shadow-sheet:0 12px 40px #0002;
+}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--surface-page);color:var(--text-primary);font:var(--type-md)/1.55 var(--font-sans);overflow-x:clip}
+#app{container:app/inline-size;margin-inline:auto}
+#app.framed{outline:1px dashed var(--border-subtle);min-height:100vh}
+.col{max-width:760px;margin-inline:auto;padding-inline:var(--space-5)}
+a{color:inherit}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--border-focus);outline-offset:2px;border-radius:4px}
+.num{font-variant-numeric:tabular-nums}
+
+header.site{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-5);flex-wrap:wrap;padding-block:var(--space-5)}
+header.site b{font:600 var(--type-lg)/1 var(--font-serif)}
+header.site nav{display:flex;gap:var(--space-5);font-size:var(--type-sm)}
+header.site nav a{text-decoration:none;padding-block:var(--space-3);color:var(--text-secondary)}
+header.site nav a[aria-current]{color:var(--text-primary);text-decoration:underline;text-underline-offset:6px}
+
+/* The sentence filter */
+.sentence{font:500 var(--type-2xl)/1.25 var(--font-serif);letter-spacing:-.01em;margin:var(--space-7) 0 var(--space-4);text-wrap:pretty}
+.sentence .n{font-weight:600}
+.pick{font:inherit;background:none;border:0;padding:0 .1em;color:var(--accent-solid);border-bottom:2px solid currentColor;cursor:pointer;line-height:1.1}
+.pick:hover,.pick[aria-expanded=true]{background:var(--accent-soft)}
+.sub{color:var(--text-secondary);font-size:var(--type-sm);display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5);align-items:center}
+.sub .fresh{display:inline-flex;align-items:center;gap:var(--space-3)}
+.sub .fresh i{width:8px;height:8px;border-radius:50%;background:var(--status-fresh)}
+.honest{margin:var(--space-5) 0 0;padding:var(--space-4) var(--space-5);background:var(--surface-sunken);border-radius:var(--radius-md);font-size:var(--type-sm);color:var(--text-secondary)}
+.honest b{color:var(--text-primary)}
+.tools{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-5)}
+.btn{min-height:44px;padding:0 var(--space-5);border:1px solid var(--border-subtle);background:var(--surface-page);border-radius:var(--radius-pill);cursor:pointer;font-size:var(--type-sm);font-weight:500}
+.btn.primary{background:var(--accent-solid);border-color:var(--accent-solid);color:var(--accent-solid-text)}
+.search{width:100%;min-height:44px;border:1px solid var(--border-subtle);border-radius:var(--radius-pill);padding:0 var(--space-5);font-size:16px;background:var(--surface-page)}
+
+/* Picker panel: popover on wide, full-screen sheet on narrow */
+.panel{margin-top:var(--space-4);border:1px solid var(--border-subtle);border-radius:var(--radius-md);background:var(--surface-overlay);box-shadow:var(--shadow-sheet);padding:var(--space-5)}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-3)}
+.panel-head b{font:600 var(--type-lg) var(--font-serif)}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 var(--space-5)}
+.opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-3);align-items:center;min-height:44px;border-bottom:1px solid var(--border-subtle);cursor:pointer;font-size:var(--type-sm)}
+.opt input{accent-color:var(--accent-solid);width:18px;height:18px;margin:0}
+.opt .c{color:var(--text-muted)}
+.opt.zero{color:var(--text-muted);cursor:not-allowed}
+.panel-foot{display:flex;justify-content:space-between;gap:var(--space-4);margin-top:var(--space-4);align-items:center}
+
+/* Results, grouped by recency */
+h2.day{font:600 var(--type-sm) var(--font-sans);color:var(--text-muted);margin:var(--space-8) 0 0;padding-bottom:var(--space-3);border-bottom:1px solid var(--border-strong)}
+.card{display:block;padding:var(--space-5) 0;border-bottom:1px solid var(--border-subtle);text-decoration:none}
+.card:hover h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.card h3{font:500 var(--type-xl)/1.15 var(--font-serif);margin:0 0 var(--space-2)}
+.card .who{color:var(--text-secondary)}
+.facts-line{display:flex;flex-wrap:wrap;gap:var(--space-2) var(--space-4);margin-top:var(--space-3);font-size:var(--type-sm)}
+.facts-line span+span::before{content:"·";margin-right:var(--space-4);color:var(--text-muted)}
+.ns{color:var(--status-unknown)}
+.tag{display:inline-block;border-radius:var(--radius-pill);padding:1px 10px;font-size:var(--type-xs);background:var(--accent-soft);color:var(--accent-soft-text);margin-top:var(--space-3)}
+.tag.unknown{background:var(--surface-sunken);color:var(--text-muted)}
+.tag.old{background:var(--status-delayed-soft);color:var(--status-delayed)}
+.receipt{font-size:var(--type-xs);color:var(--text-muted);margin-top:var(--space-3);display:flex;align-items:center;gap:var(--space-3)}
+.receipt i{width:6px;height:6px;border-radius:50%;background:var(--status-fresh)}
+.banner{margin-top:var(--space-5);padding:var(--space-4) var(--space-5);border-radius:var(--radius-md);background:var(--status-delayed-soft);color:var(--text-primary);font-size:var(--type-sm)}
+.banner.err{background:var(--status-closed-soft)}
+.empty{padding:var(--space-7) 0}
+.empty p{font:500 var(--type-lg)/1.4 var(--font-serif)}
+.sk{height:96px;border-bottom:1px solid var(--border-subtle);background:linear-gradient(90deg,var(--surface-sunken),var(--surface-page),var(--surface-sunken));background-size:200% 100%;animation:sk 1.2s infinite linear;margin-top:var(--space-3);border-radius:var(--radius-sm)}
+@keyframes sk{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.note{font-size:var(--type-xs);color:var(--text-muted)}
+footer.f{margin:var(--space-8) 0;padding-top:var(--space-5);border-top:1px solid var(--border-subtle)}
+
+/* Facts page */
+.back{font-size:var(--type-sm);display:inline-block;margin-top:var(--space-6)}
+h1{font:500 var(--type-2xl)/1.1 var(--font-serif);margin:var(--space-4) 0 var(--space-4);letter-spacing:-.01em}
+.stand{font:400 var(--type-lg)/1.5 var(--font-serif);color:var(--text-secondary);margin:0 0 var(--space-5)}
+.stand b{color:var(--text-primary);font-weight:500}
+dl.f{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--space-5);margin:var(--space-6) 0;padding:var(--space-5) 0;border-block:1px solid var(--border-subtle)}
+dl.f div{display:grid;gap:2px}
+dl.f dt{font-size:var(--type-xs);color:var(--text-muted)}
+dl.f dd{margin:0;font-size:var(--type-sm)}
+.locs{display:grid;gap:var(--space-3)}
+.loc{display:flex;justify-content:space-between;align-items:center;gap:var(--space-4);padding:var(--space-4) var(--space-5);border:1px solid var(--border-subtle);border-radius:var(--radius-md)}
+.loc a{text-decoration:none;display:inline-flex;align-items:center}
+.closed{padding:var(--space-5);border-radius:var(--radius-md);background:var(--status-closed-soft)}
+.closed b{font:600 var(--type-lg) var(--font-serif);display:block;color:var(--status-closed)}
+.linkbtn{background:none;border:0;padding:0;text-decoration:underline;cursor:pointer;font-size:var(--type-sm);min-height:44px;color:var(--text-secondary)}
+h2.s{font:600 var(--type-lg) var(--font-serif);margin:var(--space-8) 0 var(--space-3)}
+
+/* Coverage */
+.cov-group h2{font:600 var(--type-sm) var(--font-sans);margin:var(--space-7) 0 0;padding-bottom:var(--space-3);border-bottom:1px solid var(--border-strong);display:flex;gap:var(--space-3);align-items:center}
+.cov-group h2 i{width:8px;height:8px;border-radius:50%;background:var(--status-fresh)}
+.cov-group.unreachable h2{color:var(--status-closed)}.cov-group.unreachable h2 i{background:var(--status-closed)}
+.cov-group.checking h2 i{background:none;border:1px solid var(--text-muted)}
+.co{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2) var(--space-5);padding:var(--space-4) 0;border-bottom:1px solid var(--border-subtle);font-size:var(--type-sm)}
+.co b{font:500 var(--type-md) var(--font-serif)}
+.co .r{text-align:right;color:var(--text-secondary)}
+form.sg{display:grid;gap:var(--space-3);margin-top:var(--space-5);padding:var(--space-5);background:var(--surface-sunken);border-radius:var(--radius-md)}
+form.sg label{font-size:var(--type-sm);font-weight:500}
+.hp{position:absolute;left:-9999px}
+
+@container app (max-width:640px){
+  .panel{position:fixed;inset:0;z-index:20;margin:0;border-radius:0;border:0;overflow:auto;padding-bottom:96px}
+  .panel-foot{position:fixed;left:0;right:0;bottom:0;padding:var(--space-4) var(--space-5);background:var(--surface-overlay);border-top:1px solid var(--border-subtle);margin:0}
+  .panel-foot .btn.primary{flex:1}
+  .opts{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="data.js"></script>
+<script src="shared.js"></script>
+<script>
+{
+const { state: S, esc } = P;
+const app = document.getElementById("app");
+let open = null, alertClicked = false, reported = {}, suggested = false, covQ = "";
+
+const header = active => `<header class="site"><b>Job Board</b><nav>
+  <a href="#results" ${active === "results" ? 'aria-current="page"' : ""}>Jobs</a>
+  <a href="#companies" ${active === "companies" ? 'aria-current="page"' : ""}>Companies</a>
+  <a href="#about">About</a></nav></header>`;
+
+// Phrase for each picker; lists more than two choices as "3 roles"
+function phrase(set, all, labels, none, noun) {
+  const v = [...set];
+  if (!v.length) return none;
+  if (v.length <= 2) return v.map(x => labels(x)).join(" or ");
+  return v.length + " " + noun;
+}
+const roleP = () => phrase(S.roles, null, v => P.D.roles[v].toLowerCase(), "design", "kinds of design");
+const levelP = () => phrase(S.levels, null, v => v === "Not stated" ? "unstated" : v.toLowerCase(), "any level", "levels");
+const modeP = () => phrase(S.modes, null, v => (P.MODE_LABEL[v] || "unstated mode").toLowerCase(), "any work mode", "work modes");
+const regionP = () => S.region === "all" ? "anywhere" : S.region;
+const postedP = () => S.posted ? "in the last " + (P.POSTED.find(x => x[0] === S.posted)[1]) : "any time";
+
+function sentence(n) {
+  const btn = (k, text) => `<button class="pick" data-open="${k}" aria-expanded="${open === k}" aria-controls="panel">${esc(text)}</button>`;
+  return `<p class="sentence"><span class="n num">${n}</span> ${btn("roles", roleP())} role${n === 1 ? "" : "s"} at ${btn("levels", levelP())}, ${btn("modes", modeP())}, in ${btn("region", regionP())}, posted ${btn("posted", postedP())}.</p>`;
+}
+
+function panel(f, n) {
+  if (!open) return "";
+  const titles = { roles: "Kind of design", levels: "Level", modes: "Work mode", region: "Region", posted: "Posted" };
+  let body;
+  if (open === "region") body = f.regions.map(o => `<label class="opt ${o.n ? "" : "zero"}"><input type="radio" name="rg" data-f="region" value="${o.value}" ${S.region === o.value ? "checked" : ""}><span>${o.label}${o.value === "Europe" && S.regionFromLocation ? ' <span class="note">· from your location</span>' : ""}</span><span class="c num">${o.n}</span></label>`).join("");
+  else if (open === "posted") body = P.POSTED.map(([v, l]) => `<label class="opt"><input type="radio" name="ps" data-f="posted" value="${v}" ${S.posted === v ? "checked" : ""}><span>${v ? "Last " + l : "Any time"}</span><span></span></label>`).join("");
+  else body = f[open].map(o => { const on = S[open].has(o.value), zero = !o.n && !on; return `<label class="opt ${zero ? "zero" : ""}"><input type="checkbox" data-f="${open}" value="${esc(o.value)}" ${on ? "checked" : ""} ${zero ? "disabled" : ""}><span>${esc(o.label)}</span><span class="c num">${o.n}</span></label>`; }).join("");
+  return `<div class="panel" id="panel" role="dialog" aria-label="${titles[open]}">
+    <div class="panel-head"><b>${titles[open]}</b><button class="linkbtn" data-act="clear">Clear</button></div>
+    <div class="opts">${body}</div>
+    <div class="panel-foot"><span class="note">Counts update as you choose.</span><button class="btn primary" data-act="close">Show ${n} roles</button></div></div>`;
+}
+
+function card(p) {
+  const c = P.company(p), r = P.remote(p), sal = P.salary(p.salary);
+  return `<a class="card" href="#job-${p.id}">
+    <h3>${esc(p.title)}</h3>
+    <div class="who">${esc(c.name)} · ${esc(P.places(p))}</div>
+    <div class="facts-line">
+      <span>${p.mode ? esc(P.mode(p)) : '<span class="ns">Work mode not stated</span>'}</span>
+      <span>${p.level === "Not stated" ? '<span class="ns">Level not stated</span>' : esc(p.level)}</span>
+      <span class="num">${sal ? esc(sal) : '<span class="ns">Salary not stated</span>'}</span>
+    </div>
+    ${r ? `<span class="tag ${r.known ? "" : "unknown"}">${esc(r.text)}</span> ` : ""}${p.postedDaysAgo >= 60 ? '<span class="tag old">Posted 60+ days ago</span>' : ""}
+    <div class="receipt"><i></i>${esc(P.posted(p))} · open, checked ${P.age(P.checked(p))} ago at ${esc(p.ats)}</div></a>`;
+}
+
+// Unasked proposal: say what the classifier could not tell, instead of hiding it
+function honesty(list) {
+  if (!list.length) return "";
+  const noLevel = list.filter(p => p.level === "Not stated").length;
+  const noPay = list.filter(p => !p.salary).length;
+  const remoteUnknown = list.filter(p => p.mode === "remote" && !p.remoteFrom).length;
+  const bits = [];
+  if (noPay) bits.push(`<b>${noPay}</b> don't publish a salary`);
+  if (noLevel) bits.push(`<b>${noLevel}</b> don't state a level`);
+  if (remoteUnknown) bits.push(`<b>${remoteUnknown}</b> remote role${remoteUnknown > 1 ? "s don't" : " doesn't"} say who can apply`);
+  return bits.length ? `<p class="honest">What the postings don't tell us: of these ${list.length}, ${bits.join(", ")}. We show “not stated” rather than guess.</p>` : "";
+}
+
+function results() {
+  const list = P.results(), f = P.facets(), n = list.length;
+  let body;
+  if (S.view === "loading") body = Array.from({ length: 5 }, () => '<div class="sk" aria-hidden="true"></div>').join("") + '<p class="note">Loading roles…</p>';
+  else if (S.view === "error") body = `<div class="banner err" role="alert"><b>We can't load roles right now.</b> We'd rather show nothing than something out of date. Try again in a minute.</div>`;
+  else if (!n) { const w = P.widestDrop(); body = `<div class="empty"><p>No roles match all of that.${w ? ` Dropping <b>${esc(w.label.toLowerCase())}</b> would show ${w.n}.` : ""}</p>${w ? `<button class="btn" data-drop="${w.dim}">Drop ${esc(w.label.toLowerCase())}</button>` : ""}</div>`; }
+  else {
+    const groups = [["Today", p => p.postedDaysAgo < 1], ["This week", p => p.postedDaysAgo >= 1 && p.postedDaysAgo <= 7], ["Earlier this month", p => p.postedDaysAgo > 7 && p.postedDaysAgo <= 30], ["Older", p => p.postedDaysAgo > 30]];
+    body = groups.map(([h, fn]) => { const g = list.filter(fn); return g.length ? `<h2 class="day">${h} · ${g.length}</h2>${g.map(card).join("")}` : ""; }).join("");
+  }
+  const ready = S.view !== "loading" && S.view !== "error";
+  return `<div class="col">${header("results")}
+    ${ready ? sentence(n) : `<p class="sentence">Loading design roles…</p>`}
+    ${panel(f, n)}
+    <div class="sub">${ready && n ? `<span class="fresh"><i></i>All checked at the source ${P.age(P.maxAge(list))} ago or less</span><span><b>${P.newIn7(list)}</b> new in 7 days</span>` : ""}${S.region !== "all" && S.regionFromLocation ? `<span>Region set from your location · <button class="linkbtn" data-drop="region">show everywhere</button></span>` : ""}</div>
+    ${S.view === "delayed" ? `<div class="banner" role="status"><b>Data delayed.</b> Our last update was ${P.age(P.snapshotAge())} ago. Roles we couldn't recheck in the last 8 hours are hidden.</div>` : ""}
+    <div class="tools"><input class="search" id="q" type="search" placeholder="Search a title or company" value="${esc(S.q)}" aria-label="Search title or company" style="flex:1 1 220px"><button class="btn" data-act="salary" aria-pressed="${S.salaryOnly}">${S.salaryOnly ? "✓ " : ""}Salary published</button><button class="btn" data-act="alert">${alertClicked ? "Alerts are coming soon." : "Email me new roles like these"}</button></div>
+    ${ready ? honesty(list) : ""}
+    <main>${body}</main>
+    <footer class="f note">Proposal nobody asked for: the grey note above the list says what the postings leave out, so “not stated” reads as honesty rather than a gap. Sample data.</footer></div>`;
+}
+
+function job(id) {
+  const p = P.findJob(id);
+  if (!p) return `<div class="col">${header("results")}<p class="sentence">No such job.</p></div>`;
+  const c = P.company(p), closed = !!p.closedDaysAgo, sal = P.salary(p.salary), r = P.remote(p);
+  // Standfirst: one sentence from known facts only. Unknown facts are said to be unknown.
+  const lvl = p.level === "Not stated" ? "" : p.level.toLowerCase() + " ";
+  const modeTxt = p.mode ? P.mode(p).toLowerCase() + " " : "";
+  const stand = `A ${lvl}${modeTxt}role in <b>${esc(P.places(p, 3))}</b> at <b>${esc(c.name)}</b>${sal ? `, paying <b>${esc(sal)}</b>` : ""}.${!sal ? " Salary not stated." : ""}${!p.mode ? " Work mode not stated." : ""}${r ? " " + esc(r.text) + "." : ""}`;
+  const fact = (l, v) => `<div><dt>${l}</dt><dd>${v == null || v === "Not stated" ? '<span class="ns">Not stated</span>' : esc(v)}</dd></div>`;
+  const sim = P.similar(p);
+  return `<div class="col">${header("results")}<a class="back" href="#results">← All roles</a>
+    <h1>${esc(p.title)}</h1><p class="stand">${stand}</p>
+    <div class="receipt"><i style="${closed ? "background:var(--status-closed)" : ""}"></i>${closed ? "Closed · no longer listed at " + esc(p.ats) : `Open · checked ${P.age(P.checked(p))} ago at ${esc(p.ats)}`}</div>
+    <dl class="f">${fact("Level", p.level)}${fact("Work mode", p.mode ? P.mode(p) : null)}${p.mode === "remote" ? fact("Remote from", p.remoteFrom) : ""}${fact("Employment", p.employment)}${fact("Salary", sal)}${fact("Team", p.department)}${fact(p.postedSource === "posted" ? "Posted" : "First seen", P.days(p.postedDaysAgo))}${fact("Hiring system", p.ats)}</dl>
+    ${closed ? `<div class="closed" role="status"><b>Closed on ${new Date(Date.now() - p.closedDaysAgo * 864e5).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}</b>This role is no longer on ${esc(c.name)}'s hiring page. These are open and similar.</div>`
+      : `<div class="locs">${p.locations.map((l, i) => `<div class="loc"><span>${esc(l.city)}, ${esc(l.country)}</span><a class="btn primary" href="#job-${p.id}" title="Prototype: /out/${p.id}?loc=${i}">Apply at ${esc(c.name)} ↗</a></div>`).join("")}</div>
+      <p class="note">The full description is on ${esc(c.name)}'s site. We show the facts and send you there.</p>
+      ${reported[p.id] ? `<p class="note" role="status">Thanks, we'll check it at the source within a few hours.</p>` : `<button class="linkbtn" data-act="report" data-id="${p.id}">This job is closed?</button>`}`}
+    <h2 class="s">Similar open roles</h2>${sim.length ? sim.map(card).join("") : '<p class="note">None right now.</p>'}</div>`;
+}
+
+function companies() {
+  const all = P.D.companies, q = covQ.toLowerCase();
+  const fresh = all.filter(c => c.status === "active").length;
+  const grp = (st, title) => { const cs = all.filter(c => c.status === st && c.name.toLowerCase().includes(q)); return cs.length ? `<section class="cov-group ${st}"><h2><i></i>${title} · ${cs.length}</h2>${cs.map(c => `<div class="co"><div><b>${esc(c.name)}</b><div class="note">${esc(c.ats)} · ${esc(c.country)}</div></div><div class="r num">${st === "checking" ? "First check pending" : `${c.open} open role${c.open === 1 ? "" : "s"}<div class="note">${st === "unreachable" ? "No healthy check for " + P.age(c.checkedHoursAgo) : "checked " + P.age(c.checkedHoursAgo) + " ago"}</div>`}</div></div>`).join("")}</section>` : ""; };
+  const body = grp("unreachable", "Unreachable: roles hidden until we can check again") + grp("checking", "Being checked for the first time") + grp("active", "Checked in the last 8 hours");
+  return `<div class="col">${header("companies")}
+    <p class="sentence"><span class="n num">${fresh}</span> of ${all.length} companies were checked at the source in the last 8 hours.</p>
+    <p class="note">Every company we follow, grouped by how sure we are of their roles. Sample data.</p>
+    <input class="search" id="cq" type="search" placeholder="Search companies" value="${esc(covQ)}" aria-label="Search companies">
+    ${body || `<p>No company matches “${esc(covQ)}”. Suggest it below.</p>`}
+    <form class="sg" id="sg">${suggested ? `<p role="status"><b>Thanks.</b> We'll add it if it posts roles we cover.</p>` : `
+      <label for="su">Missing a company? Paste its careers page</label><input class="search" id="su" type="url" required placeholder="https://jobs.example.com">
+      <label for="sn">Note (optional)</label><input class="search" id="sn" type="text">
+      <input class="hp" tabindex="-1" autocomplete="off" aria-hidden="true" name="website">
+      <div><button class="btn primary">Suggest company</button></div>`}</form>
+    <footer class="f"></footer></div>`;
+}
+
+function render() {
+  const r = P.route();
+  app.innerHTML = location.hash === "#about" ? `<div class="col">${header("about")}<p class="sentence">About</p><p>Not part of this review (spec §4.4).</p></div>` : r.page === "job" ? job(r.id) : r.page === "companies" ? companies() : results();
+}
+const keepFocus = id => { const q = document.getElementById(id); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } };
+app.addEventListener("change", e => {
+  const t = e.target, f = t.dataset.f;
+  if (!f) return;
+  if (f === "region") { S.region = t.value; S.regionFromLocation = false; }
+  else if (f === "posted") S.posted = t.value;
+  else P.toggle(f, t.value);
+  render();
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "q") { S.q = e.target.value; render(); keepFocus("q"); }
+  if (e.target.id === "cq") { covQ = e.target.value; render(); keepFocus("cq"); }
+});
+app.addEventListener("click", e => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.open) { open = open === t.dataset.open ? null : t.dataset.open; render(); return; }
+  if (t.dataset.drop) { P.drop(t.dataset.drop); open = null; render(); return; }
+  const a = t.dataset.act;
+  if (a === "close") open = null;
+  if (a === "clear") { if (open === "region") { S.region = "all"; S.regionFromLocation = false; } else if (open === "posted") S.posted = ""; else S[open].clear(); }
+  if (a === "salary") S.salaryOnly = !S.salaryOnly;
+  if (a === "alert") alertClicked = true;
+  if (a === "report") reported[t.dataset.id] = true;
+  render();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && open) { const k = open; open = null; render(); document.querySelector(`[data-open="${k}"]`)?.focus(); } });
+app.addEventListener("submit", e => { e.preventDefault(); suggested = true; render(); });
+P.toolbar(render);
+render();
+}
+</script>
+</body>
+</html>

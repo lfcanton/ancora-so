@@ -1,0 +1,330 @@
+/*
+ * Token source for Job Board.
+ *
+ * Sister role names (J55), Job Board values (J59: the primary action is ink).
+ * This is the ONLY file allowed raw colour, px, ms or font values.
+ * Tailwind 4 is imported with prefix(jb), so every theme variable below is
+ * emitted as --jb-<name> (for example --jb-color-surface-panel).
+ */
+@theme static {
+  /* Clear Tailwind's default palettes and scales so only Job Board roles exist. */
+  --color-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  /* Non-role helpers restored after the --color-*: initial reset (row 2 review 2-3):
+     Tailwind's built-in `transparent` and `current` keywords, so `bg-transparent`,
+     `text-current` and `bg-current` work with the `jb:` prefix. */
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Colour roles (docs/design-system.md §0.1 and §4) */
+  --color-surface-shell: #f6f7f8;
+  --color-surface-panel: #fff;
+  --color-surface-raised: #fff;
+  --color-surface-well: #f1f2f4;
+  --color-surface-chosen: #fff;
+  /* TODO: --color-surface-inset, --color-surface-lifted and --color-surface-sheet are reserved in §0.1 (not used in R1). */
+
+  --color-border-panel: #ebedf0;
+  --color-border-hairline: #e3e6ea;
+  --color-border-float: #e3e6ea;
+  --color-divider: #ebedf0;
+  /* TODO: --color-quote-rule is reserved in §0.1. */
+  --color-border-field: #80868f;
+
+  --color-fill-hover: #f7f8f9;
+  --color-fill-hover-solid: #f7f8f9;
+  --color-fill-selected: #eff1f3;
+
+  --color-text-primary: #23262b;
+  --color-text-secondary: #565c66;
+  --color-text-tertiary: #646a74;
+  --color-text-placeholder: #646a74;
+  --color-text-destructive: #c43b3b;
+
+  --color-primary: #2b2f36;
+  --color-primary-hover: #3a3f47;
+  --color-primary-active: #1f2227;
+  --color-primary-foreground: #fff;
+  /* TODO: --color-brand is pending J18 (logo only). */
+
+  --color-accent-moment: #6246d6;
+  --color-accent-moment-subtle: #f2effd;
+  --color-accent-moment-foreground: #6246d6;
+  --color-link: #23262b;
+
+  --color-status-green: #1f7a4a;
+  --color-status-amber: #9a5b00;
+  --color-status-neutral: #9aa0a8;
+  /* TODO: --color-status-orange is reserved in §0.1. */
+  --color-status-working: #9aa0a8;
+  --color-status-done: #1f7a4a;
+  --color-status-waiting: #9a5b00;
+  --color-status-error: #c43b3b;
+  --color-status-working-foreground: #17181b;
+  --color-status-done-foreground: #fff;
+  --color-status-waiting-foreground: #fff;
+  --color-status-error-foreground: #fff;
+  --color-freshness-fill: #9aa0a8;
+
+  --color-focus-ring: #858b94;
+  --color-focus-halo-cta: #858b94;
+  --color-focus-field-border: #80868f;
+  --color-overlay: #23262b33;
+
+  /* TODO: --color-kind-* and --color-entity-1 through --color-entity-6 are reserved in §0.1. */
+
+  /* Typography (§0.2, §4) */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-ui: 14px;
+  --text-ui--line-height: 20px;
+  --text-section: 15px;
+  --text-section--line-height: 22px;
+  --text-button-label: 13px;
+  --text-button-label--line-height: 20px;
+  --text-header-title: 13px;
+  --text-header-title--line-height: 20px;
+  --text-page-title: 24px;
+  --text-page-title--line-height: 32px;
+  /* TODO: --text-display and --text-doc-* are reserved in §0.2. */
+
+  /* Radii (§0.2) */
+  --radius-base: 12px;
+  --radius-row: 8px;
+  --radius-card: 12px;
+  --radius-dialog: 12px;
+  --radius-pill: 9999px;
+  --radius-tooltip: 6px;
+
+  /* Spacing scale: the sister steps only (2, 4, 6, 8, 12, 16, 24, 32, 48).
+     Resetting --spacing removes Tailwind's default 4 px-derived steps (3, 5, 20, 40). */
+  --spacing: initial;
+  --spacing-2: 2px;
+  --spacing-4: 4px;
+  --spacing-6: 6px;
+  --spacing-8: 8px;
+  --spacing-12: 12px;
+  --spacing-16: 16px;
+  --spacing-24: 24px;
+  --spacing-32: 32px;
+  --spacing-48: 48px;
+
+  /* Layout roles (§0.2) */
+  --control-height: 28px;
+  --control-height-small: 24px;
+  --control-height-large: 36px;
+  --row-height-list: 44px;
+  --row-height-dialog: 36px;
+  --row-height-compact: 28px;
+  --row-height-settings: 64px;
+  --header-height: 44px;
+  --panel-inset: 8px;
+  --page-gutter: 20px;
+  --page-top: 16px;
+  --measure-reading: 640px;
+  --empty-width: 360px;
+  --col-sm: 32px;
+  --col-md: 72px;
+  --col-lg: 96px;
+  --col-xl: 176px;
+  --col-short: 56px;
+  --col-words: 72px;
+  --rail-w: 264px;
+  --peek-w: 420px;
+
+  /* Spacing roles (§1 rule 4, J56; bar-inset J73) */
+  --bar-inset: 12px;
+  --stack-related: 8px;
+  --stack-block: 16px;
+  --stack-section: 24px;
+  --inset-card: 16px;
+  --inset-row: 12px;
+  --inline-icon: 6px;
+  --inline-pair: 4px;
+
+  /* Shadows (§0.1): none for panel and raised; floating surfaces use shadow-float. */
+  --shadow-panel: none;
+  --shadow-raised: none;
+  --shadow-float: 0 12px 32px var(--jb-color-overlay);
+  /* TODO: --shadow-dialog is reserved in §0.1. */
+
+  /* Focus ring geometry (J71): 1.5 px wide, 1 px offset, keyboard focus only.
+     The ring is drawn from the padding box, so a bordered control adds its
+     border width to the inset to keep the 1 px gap outside the border. */
+  --focus-ring-width: 1.5px;
+  --focus-ring-offset: 1px;
+  --focus-ring-border-width: 1px;
+
+  /* Motion (§0.1) */
+  --motion-fast: 140ms;
+  --motion-arrive: 180ms;
+
+  /* Stacking order: sticky shell under anchored menus, sheets/dialogs and
+     tooltips on top. Use the z-index role tokens, never raw numbers. */
+  --z-index-sticky: 10;
+  --z-index-menu: 20;
+  --z-index-sheet: 30;
+  --z-index-tooltip: 40;
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+/* Dark values: OS preference, then explicit catalogue overrides on <html>. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --jb-color-surface-shell: #111214;
+    --jb-color-surface-panel: #17181b;
+    --jb-color-surface-raised: #1d1f23;
+    --jb-color-surface-well: #222429;
+    --jb-color-surface-chosen: #1d1f23;
+    --jb-color-border-panel: #26282d;
+    --jb-color-border-hairline: #2c2e34;
+    --jb-color-border-float: #2c2e34;
+    --jb-color-divider: #26282d;
+    --jb-color-border-field: #6c717a;
+    --jb-color-fill-hover: #1d1f23;
+    --jb-color-fill-hover-solid: #1d1f23;
+    --jb-color-fill-selected: #23252a;
+    --jb-color-text-primary: #e6e7e9;
+    --jb-color-text-secondary: #a8adb5;
+    --jb-color-text-tertiary: #8d929b;
+    --jb-color-text-placeholder: #8d929b;
+    --jb-color-text-destructive: #f07a7a;
+    --jb-color-primary: #e6e7e9;
+    --jb-color-primary-hover: #d2d4d8;
+    --jb-color-primary-active: #c4c7cc;
+    --jb-color-primary-foreground: #17181b;
+    --jb-color-accent-moment: #a99bff;
+    --jb-color-accent-moment-subtle: #25213d;
+    --jb-color-accent-moment-foreground: #a99bff;
+    --jb-color-link: #e6e7e9;
+    --jb-color-status-green: #5cc08a;
+    --jb-color-status-amber: #e0a24a;
+    --jb-color-status-neutral: #6c717a;
+    --jb-color-status-working: #6c717a;
+    --jb-color-status-done: #5cc08a;
+    --jb-color-status-waiting: #e0a24a;
+    --jb-color-status-error: #f07a7a;
+    --jb-color-status-working-foreground: #fff;
+    --jb-color-status-done-foreground: #17181b;
+    --jb-color-status-waiting-foreground: #17181b;
+    --jb-color-status-error-foreground: #17181b;
+    --jb-color-freshness-fill: #6c717a;
+    --jb-color-focus-ring: #6a6f78;
+    --jb-color-focus-halo-cta: #6a6f78;
+    --jb-color-focus-field-border: #6c717a;
+    --jb-color-overlay: #00000080;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --jb-color-surface-shell: #111214;
+  --jb-color-surface-panel: #17181b;
+  --jb-color-surface-raised: #1d1f23;
+  --jb-color-surface-well: #222429;
+  --jb-color-surface-chosen: #1d1f23;
+  --jb-color-border-panel: #26282d;
+  --jb-color-border-hairline: #2c2e34;
+  --jb-color-border-float: #2c2e34;
+  --jb-color-divider: #26282d;
+  --jb-color-border-field: #6c717a;
+  --jb-color-fill-hover: #1d1f23;
+  --jb-color-fill-hover-solid: #1d1f23;
+  --jb-color-fill-selected: #23252a;
+  --jb-color-text-primary: #e6e7e9;
+  --jb-color-text-secondary: #a8adb5;
+  --jb-color-text-tertiary: #8d929b;
+  --jb-color-text-placeholder: #8d929b;
+  --jb-color-text-destructive: #f07a7a;
+  --jb-color-primary: #e6e7e9;
+  --jb-color-primary-hover: #d2d4d8;
+  --jb-color-primary-active: #c4c7cc;
+  --jb-color-primary-foreground: #17181b;
+  --jb-color-accent-moment: #a99bff;
+  --jb-color-accent-moment-subtle: #25213d;
+  --jb-color-accent-moment-foreground: #a99bff;
+  --jb-color-link: #e6e7e9;
+  --jb-color-status-green: #5cc08a;
+  --jb-color-status-amber: #e0a24a;
+  --jb-color-status-neutral: #6c717a;
+  --jb-color-status-working: #6c717a;
+  --jb-color-status-done: #5cc08a;
+  --jb-color-status-waiting: #e0a24a;
+  --jb-color-status-error: #f07a7a;
+  --jb-color-status-working-foreground: #fff;
+  --jb-color-status-done-foreground: #17181b;
+  --jb-color-status-waiting-foreground: #17181b;
+  --jb-color-status-error-foreground: #17181b;
+  --jb-color-freshness-fill: #6c717a;
+  --jb-color-focus-ring: #6a6f78;
+  --jb-color-focus-halo-cta: #6a6f78;
+  --jb-color-focus-field-border: #6c717a;
+  --jb-color-overlay: #00000080;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --jb-color-surface-shell: #f6f7f8;
+  --jb-color-surface-panel: #fff;
+  --jb-color-surface-raised: #fff;
+  --jb-color-surface-well: #f1f2f4;
+  --jb-color-surface-chosen: #fff;
+  --jb-color-border-panel: #ebedf0;
+  --jb-color-border-hairline: #e3e6ea;
+  --jb-color-border-float: #e3e6ea;
+  --jb-color-divider: #ebedf0;
+  --jb-color-border-field: #80868f;
+  --jb-color-fill-hover: #f7f8f9;
+  --jb-color-fill-hover-solid: #f7f8f9;
+  --jb-color-fill-selected: #eff1f3;
+  --jb-color-text-primary: #23262b;
+  --jb-color-text-secondary: #565c66;
+  --jb-color-text-tertiary: #646a74;
+  --jb-color-text-placeholder: #646a74;
+  --jb-color-text-destructive: #c43b3b;
+  --jb-color-primary: #2b2f36;
+  --jb-color-primary-hover: #3a3f47;
+  --jb-color-primary-active: #1f2227;
+  --jb-color-primary-foreground: #fff;
+  --jb-color-accent-moment: #6246d6;
+  --jb-color-accent-moment-subtle: #f2effd;
+  --jb-color-accent-moment-foreground: #6246d6;
+  --jb-color-link: #23262b;
+  --jb-color-status-green: #1f7a4a;
+  --jb-color-status-amber: #9a5b00;
+  --jb-color-status-neutral: #9aa0a8;
+  --jb-color-status-working: #9aa0a8;
+  --jb-color-status-done: #1f7a4a;
+  --jb-color-status-waiting: #9a5b00;
+  --jb-color-status-error: #c43b3b;
+  --jb-color-status-working-foreground: #17181b;
+  --jb-color-status-done-foreground: #fff;
+  --jb-color-status-waiting-foreground: #fff;
+  --jb-color-status-error-foreground: #fff;
+  --jb-color-freshness-fill: #9aa0a8;
+  --jb-color-focus-ring: #858b94;
+  --jb-color-focus-halo-cta: #858b94;
+  --jb-color-focus-field-border: #80868f;
+  --jb-color-overlay: #23262b33;
+}
+
+@media (max-width: 760px) {
+  :root {
+    --jb-page-gutter: 16px;
+  }
+}
