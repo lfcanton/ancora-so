@@ -2,7 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
+import { NOTE_CLASSES } from './format';
 import type { ReportState } from './types';
+
+export const REPORT_CLOSED_UNAVAILABLE_NOTE =
+  "Reporting a closed job is coming soon. We haven't saved anything.";
 
 export const REPORT_CLOSED_COPY: Record<Exclude<ReportState, 'idle'>, string> = {
   sent: "Thanks, we'll check it at the source within a few hours.",
@@ -83,14 +87,32 @@ export function ReportClosed({
       <button
         type="button"
         data-report-trigger=""
-        className={QUIET_LINK_CLASSES}
+        className={[
+          QUIET_LINK_CLASSES,
+          onReport ? '' : 'jb:cursor-default jb:opacity-56',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        disabled={onReport === undefined}
         onClick={() => {
+          if (onReport === undefined) return;
           pressedRef.current = true;
-          onReport?.();
+          onReport();
         }}
       >
         Report as closed
       </button>
+      {onReport === undefined ? (
+        <>
+          {' '}
+          <span
+            data-report-note=""
+            className={['jb:inline', NOTE_CLASSES].join(' ')}
+          >
+            {REPORT_CLOSED_UNAVAILABLE_NOTE}
+          </span>
+        </>
+      ) : null}
     </p>
   );
 }

@@ -225,9 +225,11 @@ describe('ActionsRow and ReportClosed', () => {
     expect(links[0].textContent).toContain('London');
     expect(links[1].textContent).toContain('Amsterdam');
     for (const link of links) {
-      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link.getAttribute('rel')).toBe('nofollow noopener noreferrer');
       expect(link.getAttribute('target')).toBe('_blank');
     }
+    expect(primary.getAttribute('rel')).toBe('nofollow noopener');
+    expect(primary.getAttribute('target')).toBeNull();
     // Outward links come before the tertiary line.
     const reportLine = container.querySelector('[data-report-line]') as HTMLElement;
     expect(
@@ -301,6 +303,58 @@ describe('ActionsRow and ReportClosed', () => {
     expect(document.activeElement).toBe(keyboardTrigger);
     await user.keyboard('{Enter}');
     expect(keyboardOnReport).toHaveBeenCalledTimes(1);
+  });
+
+  test('without a report callback the action is disabled with the honest note and claims nothing', () => {
+    const { container } = render(<FactsBody job={FULL_JOB} />);
+    const trigger = screen.getByRole('button', { name: 'Report as closed' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    const note = container.querySelector('[data-report-note]') as HTMLElement;
+    expect(note.textContent).toBe(
+      "Reporting a closed job is coming soon. We haven't saved anything.",
+    );
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(container.textContent).not.toContain(
+      "Thanks, we'll check it at the source within a few hours.",
+    );
+    expect(container.textContent).not.toContain('queued');
+  });
+
+  test('null check age never shows the green fresh dot or "checked time not stated at X"', () => {
+    const withFallback = render(
+      <FactsBody
+        job={makeJobFacts({
+          receipt: {
+            checkedAgeMinutes: null,
+            checkedFallback: 'Dec 20, 10:42 UTC',
+          },
+        })}
+      />,
+    );
+    let receipt = withFallback.container.querySelector(
+      '[data-receipt="open"]',
+    ) as HTMLElement;
+    expect(receipt.textContent).toContain('Open ·');
+    expect(receipt.textContent).toContain('checked Dec 20, 10:42 UTC');
+    expect(receipt.textContent).not.toContain('time not stated');
+    expect(receipt.textContent).not.toContain('ago');
+    expect(receipt.querySelector('[data-mark-status="fresh"]')).toBeNull();
+    cleanup();
+
+    const withoutFallback = render(
+      <FactsBody
+        job={makeJobFacts({
+          receipt: { checkedAgeMinutes: null, checkedFallback: undefined },
+        })}
+      />,
+    );
+    receipt = withoutFallback.container.querySelector(
+      '[data-receipt="open"]',
+    ) as HTMLElement;
+    expect(receipt.textContent).toBe('Open · check time not stated');
+    expect(receipt.textContent).not.toContain('checked time not stated at');
+    expect(receipt.querySelector('[data-mark-status="fresh"]')).toBeNull();
   });
 
   test('limited and error copies come from reportState; mounting already reported takes no focus', () => {
@@ -482,7 +536,7 @@ describe('FactList and AboutCompany', () => {
     expect(links[0].getAttribute('href')).toBe('https://lumenhealth.example');
     expect(links[1].getAttribute('href')).toContain('glassdoor.com');
     for (const link of Array.from(links)) {
-      expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+      expect(link.getAttribute('rel')).toBe('nofollow noopener noreferrer');
       expect(link.getAttribute('target')).toBe('_blank');
     }
     const other = container.querySelector('[data-other-roles]') as HTMLElement;

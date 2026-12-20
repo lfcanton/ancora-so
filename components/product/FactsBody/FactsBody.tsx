@@ -75,15 +75,29 @@ function JobReceipt({ job }: { job: JobFacts }) {
     job.receipt.checkedAgeMinutes === null
       ? null
       : job.receipt.checkedAgeMinutes / 60;
+  const checkedFallback = job.receipt.checkedFallback?.trim() ?? '';
+  if (ageHours === null) {
+    return (
+      <div data-receipt="open" className={receiptClasses()}>
+        {checkedFallback ? (
+          <>
+            <span>Open ·</span>
+            <Fuse variant="receipt" age={null} fallback={checkedFallback} />
+            {company.hiringSystem ? (
+              <span>at {company.hiringSystem}</span>
+            ) : null}
+          </>
+        ) : (
+          <span>Open · check time not stated</span>
+        )}
+      </div>
+    );
+  }
   return (
     <div data-receipt="open" className={receiptClasses()}>
       <Mark of="status" status="fresh" size={16} />
       <span>Open ·</span>
-      <Fuse
-        variant="receipt"
-        age={ageHours}
-        fallback={job.receipt.checkedFallback ?? 'time not stated'}
-      />
+      <Fuse variant="receipt" age={ageHours} />
       {company.hiringSystem ? (
         <span>at {company.hiringSystem}</span>
       ) : null}

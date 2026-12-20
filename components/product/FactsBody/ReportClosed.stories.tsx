@@ -32,6 +32,16 @@ export const Idle = meta.story({
   render: () => <Demo />,
 });
 
+export const Unavailable = meta.story({
+  render: () => (
+    <div className={SHELL}>
+      <div className={PANEL}>
+        <ReportClosed companyName="Lumen Health" state="idle" />
+      </div>
+    </div>
+  ),
+});
+
 export const Sent = meta.story({
   render: () => <Demo initialState="sent" />,
 });

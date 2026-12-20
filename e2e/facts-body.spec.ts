@@ -264,8 +264,10 @@ test('multi-location: matched location primary first in DOM and visually; outwar
     await expect(alsoLinks.nth(0)).toHaveAttribute('href', '/out/p4?loc=0');
     await expect(alsoLinks.nth(1)).toContainText('Amsterdam');
     await expect(alsoLinks.nth(1)).toHaveAttribute('href', '/out/p4?loc=2');
+    await expect(primary).toHaveAttribute('rel', 'nofollow noopener');
+    await expect(primary).not.toHaveAttribute('target', '_blank');
     for (const link of await alsoLinks.all()) {
-      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(link).toHaveAttribute('rel', 'nofollow noopener noreferrer');
       await expect(link).toHaveAttribute('target', '_blank');
     }
 
@@ -281,13 +283,13 @@ test('multi-location: matched location primary first in DOM and visually; outwar
     const links = await page.locator('[data-company-links] a').all();
     expect(links).toHaveLength(2);
     for (const link of links) {
-      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(link).toHaveAttribute('rel', 'nofollow noopener noreferrer');
       await expect(link).toHaveAttribute('target', '_blank');
     }
     const overflow = await pageOverflow(page);
     expect(overflow).toBeLessThanOrEqual(0);
     console.log(
-      `[geometry] FactsBody multi @${viewport.width}: primary="${order[0]}" href=/out/p4?loc=1 primaryTop=${primaryBox!.y.toFixed(1)} alsoTop=${alsoBox!.y.toFixed(1)} reportTop=${reportBox!.y.toFixed(1)} alsoLinks=2 rel="noopener noreferrer" overflow=${overflow}`,
+      `[geometry] FactsBody multi @${viewport.width}: primary="${order[0]}" href=/out/p4?loc=1 primaryTop=${primaryBox!.y.toFixed(1)} alsoTop=${alsoBox!.y.toFixed(1)} reportTop=${reportBox!.y.toFixed(1)} alsoLinks=2 rel="nofollow noopener noreferrer" overflow=${overflow}`,
     );
   }
 });

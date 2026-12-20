@@ -2479,3 +2479,60 @@ First short review BLOCKED (W3b-1 false empty-state suggestion while pending, W3
 
 Times (J88, UTC from thread timestamps): Builder 15:01–15:58 (57 min); short Checker 15:57–16:05 (8 min, plus its own wait); fix 1 16:04–17:23 (79 min, mostly waiting for load and slots); re-review 17:23–17:47 (25 min). Brief to merge about 2 h 50 min; the largest wait was the browser-slot and load guard during the fix and re-review.
 
+
+## Row W4a (Checker, 2026-12-20)
+
+Fresh full review of the job facts page `/jobs/{id}-{slug}` for open jobs (brief `docs/briefs/row-w4a.md`): `app/jobs/[idslug]/*`, `lib/job-page/*`, the FactsBody edits, `e2e/job-page.spec.ts`, `e2e/facts-body.spec.ts`. I wrote no code and committed nothing. Browser runs went through `scripts/with-browser-slot.sh` (storybook build, the one `npm run e2e`, one Chromium probe); `next dev` for the probe ran on port 3200 as my own process (PID captured, stopped by PID afterwards). Screenshots are in a scratch dir outside the repo.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | clean |
+| `npm run typecheck` | clean |
+| `npx vitest run --maxWorkers=2` (same as `npm test`) | pass: 76 files, 1052 passed, 1 skipped |
+| `npm run check:stories` | pass: 49 component files have a story |
+| `npm run build-storybook` (wrapper, background) | completed successfully |
+| `npm run e2e` (wrapper, once, background) | pass: 249 passed (5.1 m). Job page lines: open p1 `h1=1 main=1 outLinks=1 companyLinks=2 canonical=/jobs/p1-senior-product-designer robots="index, follow" jsonld-types=BreadcrumbList`; SSR no-JS p1 and p22 `relativeAge=false freshDot=false applyUrlLeak=false`, p22 `outHrefs=/out/p22?loc=0,1,2`; redirect `308 -> /jobs/p1-senior-product-designer?levels=Senior&region=Europe`; notFound `unknown=404 malformed=404`; 320 px `overflow=0` on p1, p22, p17; axe p1 and p17 at 1280 and 390, light and dark: 0 violations; row journey back keeps `?roles=product&levels=Senior&modes=hybrid&countries=DE` |
+| `curl` on my `next dev` (p1, p22, p17) | 200, `Cache-Control: no-store`; 0 hits for `careers.`, `apply_url`, `loc_key` in the whole HTML (the RSC payload is inline, so this covers what reaches the client); 0 relative ages; 0 fresh dots; `/out/` hrefs: 1, 3, 1 (= locations), all `/out/{id}?loc={n}`; only external URLs in the HTML are the company website and glassdoor.com |
+| `curl` edge paths | `/jobs/p1-Senior-Product-Designer` 404; `/jobs/p1-senior-product-designer/` 308 to the clean path; `/jobs/p1-` and `/jobs/-x` and `%2F` and `%00` slugs 404; `/jobs/p1-senior-product-designer-extra` 308 to canonical; two repeated query keys kept (200); unknown id 404 with `noindex` |
+| Chromium probe through the wrapper: p1, p22, p17 at 1280, 900, 390, light and dark (18 runs) | no overflow (0) in any; one h1, one main; headings h1 then three h2; h1 box 548 wide at 1280/900, 306 at 390; primary 28 px tall (hit area extended on phones, as in AC-K28), full width 358 at 390; no empty-name links; no console warning or error (no hydration warning); backgrounds `rgb(255,255,255)` light and `rgb(29,31,35)` dark; "Not stated" count p1 = 1, p22 = 5, p17 = 14; receipt `checked 2 h ago` (p1), `36 min` (p22), `3 h` (p17) after hydration |
+| Greps | no `next/*` import in `lib/` or `components/`; tests contain no class-string assertions |
+
+### Findings
+
+No must.
+
+| ID | Severity | Where | What |
+|---|---|---|---|
+| W4a-1 | should (P1) | `lib/job-page/slug.ts:22-29,52-56` (same slug code in `lib/data/fixture.ts:161`, used by the list row hrefs) | A title with no Latin letters or digits (Cyrillic, Greek, CJK only) slugifies to "", so the canonical path is `/jobs/p1-`, which `parseJobIdSlug` rejects: a live open job 404s and the list row link leads to a 404. The fixture has only ASCII titles, so no test can show it; real ingestion with a worldwide scope will. Fix: a fallback slug (for example `job`) in both slug functions, with a test. Do it before ingestion rows. |
+| W4a-2 | should (P3) | `lib/job-page/slug.ts:19,48` | `SLUG_PATTERN` is lower-case only: `/jobs/p1-Senior-Product-Designer` returns 404 instead of the 308 to the canonical slug (shared or retyped mixed-case links break). Lower-case the slug before the pattern test. |
+| W4a-3 | should (P2) | `lib/job-page/seo.ts:60-76`, `app/jobs/[idslug]/metadata.ts:42-52` | Canonical, `og:url` and the BreadcrumbList `item` values are relative (`/`, `/jobs/p1-...`) because there is no site origin or `metadataBase` yet. The page is fine in R1 as built; whether search engines accept relative breadcrumb items is unverified. Make them absolute when the production domain is decided (a founder decision, J-code). |
+| W4a-4 | should (P3) | `components/product/FactsBody/ReportClosed.tsx:104-114` | Disabled state: at 1280 the note runs straight on after the link ("Report as closed Reporting a closed job is coming soon...") with no separator, and the note is not linked to the button with `aria-describedby`. Honest and works, just rough. Remove the whole line's trigger when W7 lands. |
+| W4a-5 | should (P3) | `tests/client-data-boundary.test.ts` | The boundary test covers `RolesPageClient` and `components/` only. `JobPageClient` is clean today (my grep of the SSR and RSC payload found no apply URL and no data module), but nothing guards it. Add it to the test. |
+| W4a-6 | should (P3) | `lib/job-page/toJobFacts.ts:20,64`, `lib/job-page/seo.ts:13` | A job whose company record is missing gets the name "Not stated", so the tab title reads "Title at Not stated · Job Board" and the logo initials come from "Not stated" (initials unverified). Honest, but the title and description should drop " at {company}" in that case. Covered by the sparse unit test only for `facts.company.name`. |
+| W4a-7 | should (P2) | `app/jobs/[idslug]/page.tsx`, spec §4.2 company block | "Other open roles" is absent from the company block (the builder omitted the "No other open design roles" claim: correct for principle 1). The spec lists other open roles in the block; it needs a data source (unverified whether `lib/data` offers one for the full page). Decide in the Lead's backlog with W4b. |
+
+Known and not re-filed: backlog 3 and 78 (the "Also in" links are 16 px tall and open in a new tab while the primary stays in the same tab; the primary now has `rel` but the behaviours still differ).
+
+### Checked and fine
+
+- **Principle 1, AC-D5.** Every unknown field reads "Not stated" (p17: 14, each with the text "Not stated"; no empty value). The SSR HTML prints the absolute `checked Dec 20, 10:48 UTC` and no relative age or fresh dot (curl, no-JS e2e, unit). After hydration the age comes from `verified_at` against the `serverNow`-anchored clock (a fake-timer test checks "2 h" then "3 h" after an hour). Null check age: no green dot, no "checked time not stated at X" (FactsBody test, two stories, null with and without fallback). "First seen" is `Oct 18, 2026 UTC`, only when it differs from posted. Apply by is hidden when not given.
+- **Principle 2 and 6.** Per-location `apply_url` and `loc_key` never leave the server (mapper test, curl of the HTML including the inline RSC payload). Web code reads postings through `@/lib/data` only. Apply links are `/out/{id}?loc={n}` with the original index, one per location (1, 3, 1); the primary has `rel="nofollow noopener"` and no `target`; the other locations and the company links carry `nofollow noopener noreferrer` and `_blank`.
+- **Copy changes.** "Open posting" and "Also in" are the accepted FactsBody copy (design-system AC-K12 replaces AC-D1's per-location "Apply" rows): right. Omitting "No other open design roles here right now." when `otherRoles` is not provided is right (principle 1: the page has no list to prove it). The disabled "Report as closed" with "Reporting a closed job is coming soon. We haven't saved anything." claims nothing, is skipped by the Tab key, and nothing is stored: right (see W4a-4 for polish).
+- **FactsBody edits.** No existing story or e2e broke: 249 e2e passed, Storybook builds, 1052 unit tests pass. The e2e `rel` assertions were updated with the new values, plus null-age tests and stories. The disabled report link also shows in Peek stories that pass no handler, which is correct until W7.
+- **Routing.** Leading-token id parse, malformed values to `notFound()`, wrong slug to 308 with the whole query kept (repeated keys too), trailing slash 308, `renderNonOpen` is one typed switch with a `never` check, the page is `force-dynamic` with `Cache-Control: no-store` and reads `requestNow()`.
+- **Metadata.** Title "{title} at {company} · Job Board", relative canonical, `index, follow`, a fact-only description (no summary, no copied text), og title and description, no og image, `noindex` on 404. JSON-LD is only a BreadcrumbList matching the visible trail (`Roles` to `/`, then the title); no `JobPosting` anywhere. "See all roles" href is `allRolesHrefForField(job.field)` through `resolveRoute` and `serialiseRoute` (`/` in R1; a unit test shows `/design-jobs` with three live fields).
+- **Layout.** `Page width="reading"`, `SiteHeader current={null}`, one h1, one main, breadcrumb nav. Geometry measured at 1280, 900, 390 in both schemes; 320 px has no horizontal scroll; axe 0 violations (the wanted 0 serious/critical).
+- **Keyboard.** Header, breadcrumb, "Open posting", website and Glassdoor links are reachable in order; the focus ring is visible on the primary; Enter on the breadcrumb returns to `/`. The e2e path runs at 1280 only; the 390 layout has the same DOM.
+- **Tests.** They assert roles, text, hrefs, attributes, call counts and focus, not class strings. `components/` and `lib/` are free of `next/*`.
+
+### Verdict
+
+**ACCEPTED.** No must. W4a-1 is the one to take early (before ingestion produces non-Latin titles); W4a-2 to W4a-7 go to the backlog.
+
+## Row W4a acceptance (Lead, 2026-12-20)
+
+Full Checker ACCEPTED on the first pass (no must): lint, typecheck, `npm test` 1052 passed, `check:stories`, `build-storybook`, e2e 249 passed through the wrapper; own probe on `next dev` at 1280/900/390 light and dark clean; no apply URL or relative age in the SSR HTML. FactsBody edits (null age, `nofollow`, disabled report with an honest note, no "other open roles" claim) accepted. W4a-1 (empty slug), W4a-2 (mixed-case slug) and W4a-6 ("X at Not stated") are cheap and principle-1 adjacent: folded into the W4b brief; W4a-3..5, 7 to backlog 100–103. API: `docs/design-system.md` §0.3 (FactsBody note) and `docs/contracts.md` "Job page (W4a)".
+
+Times (J88, UTC from thread timestamps): Builder 17:48–18:21 (33 min); full Checker 18:20–18:41 (21 min). Brief to merge about 55 min, no fix round.

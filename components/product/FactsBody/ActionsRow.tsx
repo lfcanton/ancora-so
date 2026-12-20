@@ -71,6 +71,7 @@ export function ActionsRow({
         <Button
           variant="primary"
           href={primaryHref}
+          rel="nofollow noopener"
           className={PRIMARY_TOUCH_CLASSES}
         >
           {primaryLabel}
@@ -86,7 +87,11 @@ export function ActionsRow({
           {others.map((location, position) => (
             <Fragment key={`${location.city}-${location.index}`}>
               {position > 0 ? ', ' : null}
-              <TextLink leaves href={`/out/${jobId}?loc=${location.index}`}>
+              <TextLink
+                leaves
+                href={`/out/${jobId}?loc=${location.index}`}
+                rel="nofollow"
+              >
                 {location.city}
               </TextLink>
             </Fragment>

@@ -133,6 +133,41 @@ export const ClosedPeek = meta.story({
   ),
 });
 
+export const NullCheckAgeFallback = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody
+        job={makeJobFacts({
+          receipt: {
+            checkedAgeMinutes: null,
+            checkedFallback: 'Dec 20, 10:42 UTC',
+          },
+        })}
+      />
+    </PageFrame>
+  ),
+});
+
+export const NullCheckAgeNoFallback = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody
+        job={makeJobFacts({
+          receipt: { checkedAgeMinutes: null, checkedFallback: undefined },
+        })}
+      />
+    </PageFrame>
+  ),
+});
+
+export const ReportUnavailable = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={FULL_JOB} />
+    </PageFrame>
+  ),
+});
+
 export const ReportSent = meta.story({
   render: () => (
     <PageFrame>

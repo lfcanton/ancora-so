@@ -86,6 +86,7 @@ export function AboutCompany({
 
   const website = company.website?.trim();
   const credit = wikidataCredit(company);
+  const otherRolesKnown = company.otherRoles !== undefined;
   const otherRoles = (company.otherRoles ?? []).filter(
     (role) => role.id !== jobId,
   );
@@ -110,7 +111,7 @@ export function AboutCompany({
       >
         {website ? (
           <>
-            <TextLink leaves href={externalWebsite(website)}>
+            <TextLink leaves rel="nofollow" href={externalWebsite(website)}>
               {website}
             </TextLink>
             {' · '}
@@ -118,6 +119,7 @@ export function AboutCompany({
         ) : null}
         <TextLink
           leaves
+          rel="nofollow"
           href={glassdoorSearchUrl(company.name)}
           title={`Glassdoor search for ${company.name}`}
         >
@@ -149,7 +151,7 @@ export function AboutCompany({
             </Fragment>
           ))}
         </p>
-      ) : (
+      ) : otherRolesKnown ? (
         <p
           data-other-roles="none"
           className={[
@@ -158,7 +160,7 @@ export function AboutCompany({
         >
           No other open design roles here right now.
         </p>
-      )}
+      ) : null}
     </section>
   );
 }

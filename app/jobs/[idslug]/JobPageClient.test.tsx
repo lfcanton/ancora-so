@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { getJob, type JobPayload } from '@/lib/data';
+import { FIXTURE_NOW } from '@/lib/data/fixture';
+import { canonicalJobPath, toJobFacts } from '@/lib/job-page';
+import JobPageClient from './JobPageClient';
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children?: ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+function payloadFor(id: string): JobPayload {
+  const result = getJob(id, { now: FIXTURE_NOW });
+  if (result.status !== 'ok') {
+    throw new Error(`Expected ok for ${id}, got ${result.status}`);
+  }
+  return result.data;
+}
+
+function renderJob(id = 'p1') {
+  const payload = payloadFor(id);
+  const facts = toJobFacts(payload);
+  const canonicalPath = canonicalJobPath(payload.job.id, payload.job.title);
+  const utils = render(
+    <JobPageClient
+      facts={facts}
+      serverNow={FIXTURE_NOW}
+      verifiedAt={payload.receipt.verified_at}
+      allRolesHref="/"
+      canonicalPath={canonicalPath}
+    />,
+  );
+  return { ...utils, payload, facts, canonicalPath };
+}
+
+describe('JobPageClient', () => {
+  test('one main, one h1, header with no current tab, breadcrumb link and JSON-LD', () => {
+    const { container, facts, canonicalPath } = renderJob('p1');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole('heading', { level: 1, name: facts.title }),
+    ).toBeTruthy();
+
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    for (const label of ['Roles', 'Companies', 'About']) {
+      expect(
+        within(nav).getByRole('link', { name: label }).getAttribute('aria-current'),
+      ).toBeNull();
+    }
+
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(
+      within(breadcrumb).getByRole('link', { name: 'Roles' }).getAttribute('href'),
+    ).toBe('/');
+    expect(
+      breadcrumb.querySelector('[aria-current="page"]')?.textContent,
+    ).toBe(facts.title);
+
+    const scripts = Array.from(
+      container.querySelectorAll('script[type="application/ld+json"]'),
+    );
+    expect(scripts).toHaveLength(1);
+    const jsonLd = JSON.parse(scripts[0].textContent ?? '{}');
+    expect(jsonLd['@type']).toBe('BreadcrumbList');
+    expect(jsonLd.itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Roles', item: '/' },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: facts.title,
+        item: canonicalPath,
+      },
+    ]);
+    expect(scripts[0].textContent).not.toContain('JobPosting');
+  });
+
+  test('SSR HTML prints the absolute UTC fallback and no relative age or fresh dot', () => {
+    const payload = payloadFor('p1');
+    const facts = toJobFacts(payload);
+    const html = renderToStaticMarkup(
+      <JobPageClient
+        facts={facts}
+        serverNow={FIXTURE_NOW}
+        verifiedAt={payload.receipt.verified_at}
+        allRolesHref="/"
+        canonicalPath="/jobs/p1-senior-product-designer"
+      />,
+    );
+    expect(html).toContain('checked ');
+    expect(html).toContain('Dec 20, 10:48 UTC');
+    expect(html).not.toMatch(/\b\d+\s+(?:min|h|d)\s+ago\b/);
+    expect(html).not.toContain('data-mark-status="fresh"');
+    expect(html).not.toContain('time not stated');
+  });
+
+  test('client computes the receipt age against the serverNow clock and ticks every minute', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'));
+    const { container } = renderJob('p1');
+    const receipt = container.querySelector('[data-receipt="open"]') as HTMLElement;
+    expect(receipt.textContent).toContain('checked 2 h ago');
+    expect(receipt.querySelector('[data-mark-status="fresh"]')).not.toBeNull();
+
+    act(() => {
+      vi.advanceTimersByTime(60 * 60 * 1000);
+    });
+    expect(receipt.textContent).toContain('checked 3 h ago');
+  });
+
+  test('actions: one /out link per location, rel attributes, no target on primary, honest disabled report', () => {
+    const { container } = renderJob('p22');
+    const outLinks = Array.from(
+      container.querySelectorAll<HTMLAnchorElement>('a[href^="/out/"]'),
+    );
+    expect(outLinks).toHaveLength(3);
+    expect(outLinks.map((link) => link.getAttribute('href'))).toEqual([
+      '/out/p22?loc=0',
+      '/out/p22?loc=1',
+      '/out/p22?loc=2',
+    ]);
+    const primary = outLinks[0];
+    expect(primary.getAttribute('rel')).toBe('nofollow noopener');
+    expect(primary.hasAttribute('target')).toBe(false);
+    for (const link of outLinks.slice(1)) {
+      expect(link.getAttribute('rel')).toBe('nofollow noopener noreferrer');
+    }
+
+    const companyLinks = Array.from(
+      container.querySelectorAll<HTMLAnchorElement>('[data-company-links] a'),
+    );
+    expect(companyLinks).toHaveLength(2);
+    for (const link of companyLinks) {
+      expect(link.getAttribute('rel')).toBe('nofollow noopener noreferrer');
+      expect(link.getAttribute('target')).toBe('_blank');
+    }
+    expect(companyLinks[0].getAttribute('href')).toBe('https://fjordpay.example');
+    expect(companyLinks[1].getAttribute('href')).toContain('glassdoor.com');
+
+    const report = screen.getByRole('button', { name: 'Report as closed' });
+    expect((report as HTMLButtonElement).disabled).toBe(true);
+    const note = container.querySelector('[data-report-note]') as HTMLElement;
+    expect(note.textContent).toBe(
+      "Reporting a closed job is coming soon. We haven't saved anything.",
+    );
+    fireEvent.click(report);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(container.textContent).not.toContain(
+      "Thanks, we'll check it at the source within a few hours.",
+    );
+    expect(container.textContent).not.toContain(
+      'No other open design roles here right now.',
+    );
+  });
+});
