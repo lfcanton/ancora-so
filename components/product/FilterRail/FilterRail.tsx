@@ -72,12 +72,12 @@ interface MultiTriggerConfig {
 }
 
 const TOUCH_HIT_BASE_CLASS =
-  "jb:relative jb:max-[760px]:after:absolute jb:max-[760px]:after:block jb:max-[760px]:after:content-['']";
+  "jb:relative jb:max-[899px]:after:absolute jb:max-[899px]:after:block jb:max-[899px]:after:content-['']";
 // Reset is wider than 44 px on its own; only its height grows to 44 px.
-const RESET_TOUCH_HIT_CLASS = `${TOUCH_HIT_BASE_CLASS} jb:max-[760px]:after:left-[0px] jb:max-[760px]:after:right-[0px] jb:max-[760px]:after:-top-8 jb:max-[760px]:after:-bottom-8`;
+const RESET_TOUCH_HIT_CLASS = `${TOUCH_HIT_BASE_CLASS} jb:max-[899px]:after:left-[0px] jb:max-[899px]:after:right-[0px] jb:max-[899px]:after:-top-8 jb:max-[899px]:after:-bottom-8`;
 // The 28 px Close button grows to 46 × 44 px; its left edge stops 2 px short of
 // Reset's hit area instead of extending 8 px into it across the 4 px gap.
-const CLOSE_TOUCH_HIT_CLASS = `${TOUCH_HIT_BASE_CLASS} jb:max-[760px]:after:-top-8 jb:max-[760px]:after:-bottom-8 jb:max-[760px]:after:-left-2 jb:max-[760px]:after:-right-16`;
+const CLOSE_TOUCH_HIT_CLASS = `${TOUCH_HIT_BASE_CLASS} jb:max-[899px]:after:-top-8 jb:max-[899px]:after:-bottom-8 jb:max-[899px]:after:-left-2 jb:max-[899px]:after:-right-16`;
 
 function optionLabel(options: FacetOption[], value: string): string {
   return options.find((option) => option.value === value)?.label ?? value;
@@ -132,7 +132,7 @@ export function FilterRail({
     ? undefined
     : 'jb:max-w-[calc(var(--jb-col-xl)+var(--jb-col-lg))]';
   const triggerFieldClassName =
-    'jb:max-[760px]:[&>[data-field-control]]:h-(--jb-row-height-list)';
+    'jb:max-[899px]:[&>[data-field-control]]:h-(--jb-row-height-list)';
 
   const isZero = (count: number, checked: boolean) =>
     showCounts && count === 0 && !checked;

@@ -698,7 +698,7 @@ test.describe('AppShell', () => {
     );
   });
 
-  test('fixed container stories respond at 900 and 390 shell widths', async ({
+  test('fixed width shell stories follow the viewport breakpoint at 900 and 390', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -724,6 +724,7 @@ test.describe('AppShell', () => {
     expect(at900.railDisplay).not.toBe('none');
     expect(Math.round(at900.contentWidth)).toBe(604);
 
+    await page.setViewportSize({ width: 390, height: 720 });
     await openStory(page, 'product-appshell--rail-list-at-390');
     const at390 = await page.evaluate(() => {
       const shell = document.querySelector<HTMLElement>('[data-app-shell]')!;
@@ -753,7 +754,7 @@ test.describe('AppShell', () => {
     expect(Math.round(at390.headerWidth)).toBe(390);
     expect(at390.toggleDisplay).toBe('none');
     console.log(
-      `[geometry] AppShell container stories: 900 shell=${Math.round(at900.shellWidth)} columns="${at900.columns}" rail=${Math.round(at900.railWidth)} list=${Math.round(at900.contentWidth)}; 390 shell=${Math.round(at390.shellWidth)} columns="${at390.columns}" rail=${at390.railDisplay} list=${Math.round(at390.contentWidth)} header=${Math.round(at390.headerWidth)} toggle=${at390.toggleDisplay}`,
+      `[geometry] AppShell fixed width stories: 900@1280 shell=${Math.round(at900.shellWidth)} columns="${at900.columns}" rail=${Math.round(at900.railWidth)} list=${Math.round(at900.contentWidth)}; 390@390 shell=${Math.round(at390.shellWidth)} columns="${at390.columns}" rail=${at390.railDisplay} list=${Math.round(at390.contentWidth)} header=${Math.round(at390.headerWidth)} toggle=${at390.toggleDisplay}`,
     );
   });
 
@@ -859,10 +860,10 @@ test.describe('AppShell', () => {
     );
   });
 
-  test('real Peek inside a 390 shell uses the shell breakpoint and goes full page', async ({
+  test('real Peek inside a 390 shell at 390 viewport uses the viewport breakpoint and goes full page', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 390, height: 720 });
     await openStory(page, 'product-appshell--real-peek-at-390');
     const metrics = await page.evaluate(() => {
       const shell = document.querySelector<HTMLElement>('[data-app-shell]')!;
@@ -886,7 +887,7 @@ test.describe('AppShell', () => {
     expect(metrics.borderRadius).toBe('0px');
     expect(metrics.boxShadow).toBe('none');
     console.log(
-      `[geometry] AppShell real Peek container @390 shell=${Math.round(metrics.shellWidth)} viewport=1280: position=${metrics.position} width=${Math.round(metrics.width)} height=${Math.round(metrics.height)} radius=${metrics.borderRadius} shadow=${metrics.boxShadow}`,
+      `[geometry] AppShell real Peek @390 viewport shell=${Math.round(metrics.shellWidth)}: position=${metrics.position} width=${Math.round(metrics.width)} height=${Math.round(metrics.height)} radius=${metrics.borderRadius} shadow=${metrics.boxShadow}`,
     );
   });
 

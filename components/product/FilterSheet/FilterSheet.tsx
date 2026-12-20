@@ -414,7 +414,7 @@ export function FilterSheet({
         >
           <Button
             variant="primary"
-            className="jb:w-full jb:max-[760px]:h-(--jb-row-height-list) jb:max-[760px]:text-ui"
+            className="jb:w-full jb:max-[899px]:h-(--jb-row-height-list) jb:max-[899px]:text-ui"
             onClick={close}
           >
             {footLabel}

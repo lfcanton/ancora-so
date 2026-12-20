@@ -5,6 +5,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -199,6 +201,161 @@ describe('with-browser-slot.sh', () => {
     expect(Number(readFileSync(join(slotB, 'pid'), 'utf8').trim())).toBe(
       process.pid,
     );
+  });
+
+  test('removes a stale takeover guard older than 2 minutes and takes the dead slot', async () => {
+    mkdirSync(slotA);
+    writeFileSync(join(slotA, 'pid'), '999999999\n');
+    const guard = `${slotA}.takeover`;
+    mkdirSync(guard);
+    const old = new Date(Date.now() - 5 * 60 * 1000);
+    utimesSync(guard, old, old);
+
+    const result = await run(['sh', '-c', 'echo took-stale-guard']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('took-stale-guard');
+    expect(result.stdout).toContain(`slot taken: ${slotA}`);
+    expect(existsSync(guard)).toBe(false);
+    expect(existsSync(slotA)).toBe(false);
+    expect(existsSync(slotB)).toBe(false);
+  });
+
+  test('removes a takeover guard whose holder pid is dead', async () => {
+    mkdirSync(slotA);
+    writeFileSync(join(slotA, 'pid'), '999999999\n');
+    const guard = `${slotA}.takeover`;
+    mkdirSync(guard);
+    writeFileSync(join(guard, 'pid'), '999999998\n');
+
+    const result = await run(['sh', '-c', 'echo took-dead-guard']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('took-dead-guard');
+    expect(result.stdout).toContain(`slot taken: ${slotA}`);
+    expect(existsSync(guard)).toBe(false);
+    expect(existsSync(slotA)).toBe(false);
+    expect(existsSync(slotB)).toBe(false);
+  });
+
+  test('waits for a fresh pid-less slot folder (under 60 s) and takes it over once stale', async () => {
+    mkdirSync(slotA);
+    mkdirSync(slotB);
+    writeFileSync(join(slotB, 'pid'), `${process.pid}\n`);
+    const ranFile = join(root, 'ran-after-grace.txt');
+    const running = start([
+      'sh',
+      '-c',
+      'echo ran > "$1"',
+      '_',
+      ranFile,
+    ]);
+    try {
+      await waitFor(() => running.stdout().includes('browser slots busy'));
+      expect(running.exited()).toBe(false);
+      expect(existsSync(slotA)).toBe(true);
+      expect(existsSync(join(slotA, 'pid'))).toBe(false);
+      expect(existsSync(ranFile)).toBe(false);
+
+      const old = new Date(Date.now() - 2 * 60 * 1000);
+      utimesSync(slotA, old, old);
+      const result = await running.done;
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain(`slot taken: ${slotA}`);
+      expect(existsSync(ranFile)).toBe(true);
+      expect(existsSync(slotA)).toBe(false);
+      // The live holder of slot B was never touched.
+      expect(existsSync(slotB)).toBe(true);
+      expect(readFileSync(join(slotB, 'pid'), 'utf8').trim()).toBe(
+        String(process.pid),
+      );
+    } finally {
+      if (!running.exited()) running.child.kill('SIGKILL');
+    }
+  });
+
+  test('treats a pid owned by another user (EPERM) as alive and never takes it over', async () => {
+    mkdirSync(slotA);
+    writeFileSync(join(slotA, 'pid'), '1\n');
+    mkdirSync(slotB);
+    writeFileSync(join(slotB, 'pid'), `${process.pid}\n`);
+    const running = start(['sh', '-c', 'echo ran-after-eperm']);
+    try {
+      await waitFor(() => running.stdout().includes('browser slots busy'));
+      await wait(120);
+      expect(running.exited()).toBe(false);
+      expect(readFileSync(join(slotA, 'pid'), 'utf8').trim()).toBe('1');
+
+      rmSync(slotB, { recursive: true, force: true });
+      const result = await running.done;
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain('ran-after-eperm');
+      expect(result.stdout).toContain(`slot taken: ${slotB}`);
+      expect(existsSync(slotA)).toBe(true);
+      expect(readFileSync(join(slotA, 'pid'), 'utf8').trim()).toBe('1');
+      expect(existsSync(slotB)).toBe(false);
+    } finally {
+      if (!running.exited()) running.child.kill('SIGKILL');
+    }
+  });
+
+  for (const { signal, code } of [
+    { signal: 'SIGTERM', code: 143 },
+    { signal: 'SIGINT', code: 130 },
+  ] as const) {
+    test(`${signal} removes the slot and stops the command`, async () => {
+      const cmdPidFile = join(root, `cmd-${signal}.pid`);
+      const running = start([
+        'sh',
+        '-c',
+        'echo $$ > "$1"; exec sleep 30',
+        '_',
+        cmdPidFile,
+      ]);
+      let cmdPid = 0;
+      try {
+        await waitFor(() => running.stdout().includes(`slot taken: ${slotA}`));
+        await waitFor(() => existsSync(cmdPidFile));
+        cmdPid = Number(readFileSync(cmdPidFile, 'utf8').trim());
+        expect(cmdPid).toBeGreaterThan(0);
+
+        running.child.kill(signal);
+        const result = await running.done;
+        expect(result.code).toBe(code);
+        expect(existsSync(slotA)).toBe(false);
+        expect(existsSync(slotB)).toBe(false);
+        await waitFor(() => {
+          try {
+            process.kill(cmdPid, 0);
+            return false;
+          } catch (error) {
+            return (error as NodeJS.ErrnoException).code === 'ESRCH';
+          }
+        });
+      } finally {
+        if (!running.exited()) running.child.kill('SIGKILL');
+        if (cmdPid > 0) {
+          try {
+            process.kill(cmdPid, 'SIGKILL');
+          } catch {
+            // Already stopped.
+          }
+        }
+      }
+    });
+  }
+
+  test('heartbeat touches the slot folder while the command runs (JB_HEARTBEAT_S)', async () => {
+    const running = start(['sleep', '2.2'], { JB_HEARTBEAT_S: '0.2' });
+    try {
+      await waitFor(() => running.stdout().includes(`slot taken: ${slotA}`));
+      const firstMtime = statSync(slotA).mtimeMs;
+      await waitFor(() => statSync(slotA).mtimeMs > firstMtime, 4000);
+      const result = await running.done;
+      expect(result.code).toBe(0);
+      expect(existsSync(slotA)).toBe(false);
+      expect(existsSync(slotB)).toBe(false);
+    } finally {
+      if (!running.exited()) running.child.kill('SIGKILL');
+    }
   });
 
   test('waits while the 5-minute load average is >= 8 and runs once it drops', async () => {

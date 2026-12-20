@@ -1,5 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  chromium,
+  expect,
+  test,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-vercel-ip-country': 'DE' });
@@ -327,6 +333,87 @@ test.describe('roles page', () => {
     console.log(
       '[roles] 900 px: rail-visible=true rail-toggle-visible=true filters-button=absent',
     );
+  });
+
+  test('classic scrollbars at 899, 900, 905, 914 and 915 px: exactly one of rail or Filters button is visible and works', async () => {
+    test.setTimeout(60_000);
+    const browser = await chromium.launch({
+      ignoreDefaultArgs: ['--hide-scrollbars'],
+    });
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 899, height: 844 },
+        extraHTTPHeaders: { 'x-vercel-ip-country': 'DE' },
+      });
+      const classic = await context.newPage();
+      for (const width of [899, 900, 905, 914, 915] as const) {
+        await classic.setViewportSize({ width, height: 844 });
+        await classic.goto('/');
+        await classic.addStyleTag({
+          content:
+            'html { overflow-y: scroll !important; } ::-webkit-scrollbar { width: 15px; height: 15px; }',
+        });
+        const scrollbarWidth = await classic.evaluate(
+          () => window.innerWidth - document.documentElement.clientWidth,
+        );
+        expect(scrollbarWidth, `classic scrollbar at ${width}`).toBe(15);
+        const shellWidth = await classic
+          .locator('[data-app-shell]')
+          .evaluate((node) => node.getBoundingClientRect().width);
+        expect(Math.round(shellWidth)).toBe(width - 15);
+        await waitForRows(classic);
+
+        const rail = classic.locator('#filters');
+        const filtersButton = classic
+          .locator('[data-filter-chips]')
+          .getByRole('button', { name: 'Filters' });
+        await expect
+          .poll(
+            async () => {
+              const railVisible = await rail.isVisible();
+              const buttonVisible = await filtersButton.isVisible();
+              return Number(railVisible) + Number(buttonVisible);
+            },
+            { timeout: 5000, intervals: [20, 50, 100] },
+          )
+          .toBe(1);
+        const railVisible = await rail.isVisible();
+        const buttonVisible = await filtersButton.isVisible();
+        expect(
+          railVisible !== buttonVisible,
+          `exactly one of rail or Filters button at ${width}`,
+        ).toBe(true);
+
+        if (width < 900) {
+          expect(railVisible).toBe(false);
+          expect(buttonVisible).toBe(true);
+          await filtersButton.click();
+          const dialog = classic.getByRole('dialog', { name: 'Filters' });
+          await expect(dialog).toBeVisible();
+          await expect(
+            dialog.getByRole('checkbox', { name: /Senior/ }),
+          ).toBeVisible();
+          await classic.keyboard.press('Escape');
+          await expect(dialog).toHaveCount(0);
+          await expect(filtersButton).toBeFocused();
+        } else {
+          expect(railVisible).toBe(true);
+          expect(buttonVisible).toBe(false);
+          const senior = rail.getByRole('checkbox', { name: /Senior/ });
+          await expect(senior).toBeVisible();
+          await clickAndWaitApi(classic, senior);
+          await expect
+            .poll(() => new URL(classic.url()).searchParams.get('levels'))
+            .toBe('Senior');
+        }
+        console.log(
+          `[roles] classic scrollbars ${width}px (shell ${Math.round(shellWidth)}): rail=${railVisible} filters-button=${buttonVisible}`,
+        );
+      }
+      await context.close();
+    } finally {
+      await browser.close();
+    }
   });
 
   test('resizing with the sheet open across 900 keeps filters, closes the sheet and keeps focus coherent', async ({

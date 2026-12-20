@@ -7,7 +7,8 @@ import { Peek } from '../Peek';
  * The one "rail is a sheet" breakpoint: below this viewport width AppShell's
  * rail gives way to the FilterSheet and the chip row shows its Filters button.
  * FilterSheet, RolesPageClient and their tests read this constant, never a
- * second literal.
+ * second literal; app/globals.css uses the same 900 px viewport media query
+ * for the shell's rail, grid and peek rules.
  */
 export const RAIL_SHEET_BREAKPOINT = 900;
 export const RAIL_SHEET_MEDIA_QUERY = `(max-width: ${RAIL_SHEET_BREAKPOINT - 1}px)`;
@@ -54,7 +55,7 @@ function rendersOwnLandmark(node: ReactNode): boolean {
  * The sticky application shell (J52, J64): header on top, then a grid of the
  * filter rail, the content/list column and the optional peek. The rail and
  * peek stick under the header and scroll on their own; the content column is
- * the consumer's `<main>`. Below 900 px (container width) the grid becomes a
+ * the consumer's `<main>`. Below 900 px viewport width the grid becomes a
  * single column with no padding and the rail gives way to the phone sheet.
  */
 export function AppShell({

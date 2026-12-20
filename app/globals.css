@@ -702,10 +702,12 @@
 
 /* AppShell (J52, J64, R19): header on top; rail, list and peek in a grid on
    the ground. Rail and peek stick under the header with their own scroll;
-   only the content scrolls. Below 900 px (shell width) one column, no
-   padding, and the rail gives way to the phone sheet. With rail and peek
-   open at 900-1083 px the list keeps its 360 px minimum and scrolls
-   sideways inside its column. */
+   only the content scrolls. Below 900 px (viewport width: the same 900
+   RAIL_SHEET_BREAKPOINT that decides the FilterSheet and the Filters button)
+   one column, no padding, and the rail gives way to the phone sheet. The
+   shell remains an inline-size container for the J64 list rules below. With
+   rail and peek open at 900-1083 px the list keeps its 360 px minimum and
+   scrolls sideways inside its column. */
 [data-app-shell] {
   container-type: inline-size;
   container-name: app-shell;
@@ -789,7 +791,11 @@
   }
 }
 
-@container app-shell (max-width: 899px) {
+/* Rail show/hide, the single-column grid and the full-page peek follow the
+   viewport at RAIL_SHEET_BREAKPOINT (900), the same media query the sheet and
+   the Filters button use, so classic scrollbars cannot leave a gap where
+   neither the rail nor the Filters button is reachable. */
+@media (max-width: 899px) {
   [data-app-shell-grid][data-has-rail][data-has-peek] {
     grid-template-columns: minmax(0, 1fr);
     padding: 0;
@@ -805,8 +811,7 @@
     overflow: visible;
   }
 
-  /* The real Peek uses the shell's breakpoint too: full page when the shell
-     is under 900 px, even if the viewport is wider (fixed-width containers). */
+  /* The real Peek uses the same 900 px viewport breakpoint as the rail. */
   [data-app-shell] [data-peek] {
     position: static;
     height: 100dvh;
