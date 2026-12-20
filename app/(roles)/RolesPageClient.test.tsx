@@ -5,10 +5,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { FIXTURE_NOW } from '@/lib/data/fixture';
 import type { RolesLoader } from '@/components/product/RolesPage';
 import type { LoadOptions, RolesViewModel } from '@/lib/roles-page/load';
-import { loadResults } from '@/lib/roles-page/load';
+import {
+  cutAtViewerLabel,
+  loadResults,
+} from '@/lib/roles-page/load';
+import { loadRolesView } from '@/lib/roles-page/empty';
 import type { RolesState } from '@/lib/roles-page/controller';
 import { resolveRolesPage } from './routeState';
-import RolesPageClient from './RolesPageClient';
+import RolesPageClient, {
+  ROLES_DELAYED_EMPTY_TITLE,
+  ROLES_ERROR_TITLE,
+  ROLES_LIVE_ERROR,
+  ROLES_LIVE_LOADING,
+} from './RolesPageClient';
 
 vi.mock('next/link', () => ({
   default: ({
@@ -51,7 +60,7 @@ function initialFor(search = '', regionBucket = 'europe') {
     pathname: '/',
     regionBucket,
   });
-  const initialView = loadResults(resolved.state, {
+  const initialView = loadRolesView(resolved.state, {
     now: FIXTURE_NOW,
     regionBucket: resolved.regionFromLocation,
   });
@@ -87,7 +96,7 @@ async function resolveCall(
   overrides: Partial<RolesViewModel> = {},
 ) {
   const view: RolesViewModel = {
-    ...loadResults(call.state, call.options),
+    ...loadRolesView(call.state, call.options),
     ...overrides,
   };
   await act(async () => {
@@ -123,6 +132,30 @@ function rolesHeadingText(): string {
     '[data-roles-list] [data-section="group"] h2',
   );
   return heading?.textContent ?? '';
+}
+
+function liveText(): string {
+  return (
+    document.querySelector('[data-roles-live]')?.textContent ?? ''
+  );
+}
+
+function skeletonCount(): number {
+  return document.querySelectorAll('[data-row][data-loading="true"]').length;
+}
+
+function jobLinks(): HTMLElement[] {
+  return screen
+    .getAllByRole('link')
+    .filter((link) =>
+      (link.getAttribute('href') ?? '').startsWith('/jobs/'),
+    );
+}
+
+function advanceLoading(): void {
+  act(() => {
+    vi.advanceTimersByTime(150);
+  });
 }
 
 beforeEach(() => {
@@ -217,30 +250,396 @@ describe('RolesPageClient', () => {
     expect(rolesHeadingText()).not.toContain('9999');
   });
 
-  test('failure keeps the last list plus a retry that requests again', async () => {
+  test('failure replaces the list with the error state, no stale rows, Retry recovers', async () => {
     const { queue } = renderPage();
-    const firstRowTitle = (
-      screen.getAllByRole('link').find((link) =>
-        link.getAttribute('href')?.startsWith('/jobs/'),
-      ) as HTMLAnchorElement
-    ).textContent;
+    expect(jobLinks().length).toBeGreaterThan(0);
 
-    fireEvent.click(checkboxByText('Senior'));
+    const senior = checkboxByText('Senior');
+    fireEvent.click(senior);
     expect(queue.calls).toHaveLength(1);
     await rejectCall(queue.calls[0]);
 
+    expect(jobLinks()).toHaveLength(0);
+    expect(skeletonCount()).toBe(0);
     expect(
-      screen.getAllByRole('link').some(
-        (link) => link.textContent === firstRowTitle,
-      ),
-    ).toBe(true);
+      screen.getByRole('heading', { name: ROLES_ERROR_TITLE }),
+    ).toBeTruthy();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(liveText()).toBe(ROLES_LIVE_ERROR);
+    expect(rolesHeadingText()).toBe('Roles');
+    expect(screen.queryByText(/\d/)).toBeNull();
+    expect(checkboxByText('Senior')).toBeTruthy();
+    expect(checkboxByText('Senior').checked).toBe(true);
+
     const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
     fireEvent.click(retry);
     expect(queue.calls).toHaveLength(2);
+    // W3b-3: pending after an error shows the skeleton at once, no grace
+    // window with the last good rows and no blank counts on stale rows.
+    expect(skeletonCount()).toBe(8);
+    expect(jobLinks()).toHaveLength(0);
+    expect(rolesHeadingText()).toBe('Roles');
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+    // W3b-2: Retry unmounts the focused button; focus moves to the list region.
+    expect(document.activeElement).toBe(
+      document.getElementById('roles-results'),
+    );
+    advanceLoading();
+    expect(skeletonCount()).toBe(8);
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
 
     const retried = await resolveCall(queue.calls[1]);
     expect(rolesHeadingText()).toContain(String(retried.total));
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(jobLinks().length).toBe(retried.rows.length);
+    expect(liveText()).toBe(`${retried.total} roles`);
+  });
+
+  test('an unavailable initial view renders the same error state with blank controls; Retry shows at least 3 skeleton rows immediately', () => {
+    const { queue } = renderPage('', 'europe', {
+      viewOverrides: { status: 'unavailable', rows: [], total: 0 },
+    });
+    expect(
+      screen.getByRole('heading', { name: ROLES_ERROR_TITLE }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(jobLinks()).toHaveLength(0);
+    expect(rolesHeadingText()).toBe('Roles');
+    expect(document.querySelector('[data-roles-live]')?.textContent).toBe('');
+
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(queue.calls).toHaveLength(1);
+    // W3b-4: last view had 0 rows; retry still shows the 3-row skeleton floor.
+    expect(skeletonCount()).toBe(3);
+    expect(document.activeElement).toBe(
+      document.getElementById('roles-results'),
+    );
+  });
+
+  test('loading skeleton is delayed 150 ms, counts and header go blank, focus stays, fast responses never flash', async () => {
+    const { queue } = renderPage('?levels=Senior');
+    expect(jobLinks().length).toBe(8);
+    const senior = checkboxByText('Senior');
+    senior.focus();
+    fireEvent.click(checkboxByText('Mid'));
+    expect(queue.calls).toHaveLength(1);
+    expect(document.activeElement).toBe(senior);
+
+    // Under the delay: old rows stay, numbers already blank, no skeleton yet.
+    expect(skeletonCount()).toBe(0);
+    expect(jobLinks().length).toBe(8);
+    expect(rolesHeadingText()).toMatch(/^Roles$/);
+    expect(liveText()).toBe('');
+    act(() => {
+      vi.advanceTimersByTime(149);
+    });
+    expect(skeletonCount()).toBe(0);
+    expect(liveText()).toBe('');
+
+    advanceLoading();
+    expect(skeletonCount()).toBe(8);
+    expect(jobLinks()).toHaveLength(0);
+    expect(rolesHeadingText()).toMatch(/^Roles$/);
+    expect(
+      document.querySelector('#roles-results')?.getAttribute('aria-busy'),
+    ).toBe('true');
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+    expect(
+      document.querySelector('[data-roles-status]')?.getAttribute('aria-live'),
+    ).toBeNull();
+    expect(document.activeElement).toBe(senior);
+
+    const settled = await resolveCall(queue.calls[0]);
+    expect(skeletonCount()).toBe(0);
+    expect(
+      document.querySelector('#roles-results')?.getAttribute('aria-busy'),
+    ).toBeNull();
+    expect(rolesHeadingText()).toContain(String(settled.total));
+    expect(liveText()).toBe(`${settled.total} roles`);
+    expect(document.activeElement).toBe(senior);
+
+    // A fast response resolves before the 150 ms timer: no skeleton flash.
+    fireEvent.click(checkboxByText('Senior'));
+    expect(queue.calls).toHaveLength(2);
+    const fast = await resolveCall(queue.calls[1]);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(skeletonCount()).toBe(0);
+    expect(liveText()).toBe(`${fast.total} roles`);
+  });
+
+  test('data delayed shows the notice banner on the list and announces it once', async () => {
+    const { queue, initialView } = renderPage();
+    const cutAt = '2026-12-20T04:00:00.000Z';
+    const expectedLabel = cutAtViewerLabel(cutAt);
+    fireEvent.click(checkboxByText('Senior'));
+    advanceLoading();
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+    const delayed = await resolveCall(queue.calls[0], {
+      delayed: true,
+      cutAt,
+    });
+    expect(delayed.delayed).toBe(true);
+    const banner = screen.getByText(
+      `Data delayed, last update ${expectedLabel}`,
+    );
+    expect(banner.closest('[data-roles-delayed]')).not.toBeNull();
+    expect(
+      banner.closest('[data-line]')?.getAttribute('data-tone'),
+    ).toBe('notice');
+    expect(jobLinks().length).toBe(delayed.rows.length);
+    expect(liveText()).toBe(
+      `${delayed.total} roles. Data delayed, last update ${expectedLabel}`,
+    );
+    expect(initialView.delayed).toBe(false);
+  });
+
+  test('delayed and empty shows the delayed-empty state, never the no-match line', async () => {
+    const { queue } = renderPage();
+    const cutAt = '2026-12-20T04:00:00.000Z';
+    const expectedLabel = cutAtViewerLabel(cutAt);
+    fireEvent.click(checkboxByText('Senior'));
+    advanceLoading();
+    await resolveCall(queue.calls[0], {
+      status: 'empty',
+      rows: [],
+      total: 0,
+      delayed: true,
+      cutAt,
+    });
+    expect(
+      screen.getByRole('heading', { name: ROLES_DELAYED_EMPTY_TITLE }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/No roles match/)).toBeNull();
+    expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
+    expect(
+      screen.getByText(`Data delayed, last update ${expectedLabel}.`),
+    ).toBeTruthy();
+    expect(liveText()).toBe(
+      `${ROLES_DELAYED_EMPTY_TITLE}. Data delayed, last update ${expectedLabel}.`,
+    );
+  });
+
+  test('fresh empty offers the suggested drop and Reset filters when the state differs from entry', async () => {
+    const { queue } = renderPage('?levels=Senior');
+    fireEvent.click(checkboxByText('On-site'));
+    advanceLoading();
+    await resolveCall(queue.calls[0]);
+    expect(
+      screen.getByRole('heading', { name: 'No roles match' }),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('[data-empty-state]')?.textContent,
+    ).toContain('Widest filter to drop: Work mode (8 roles).');
+    const drop = screen.getByRole('button', { name: 'Clear work mode' });
+    const reset = screen.getByRole('button', { name: 'Reset filters' });
+    expect(reset).toBeTruthy();
+    pushStateSpy.mockClear();
+    drop.focus();
+    fireEvent.click(drop);
+    expect(queue.calls).toHaveLength(2);
+    expect(document.activeElement).toBe(
+      document.getElementById('roles-results'),
+    );
+    expect(pushStateSpy).toHaveBeenCalledTimes(1);
+    expect(pushStateSpy).toHaveBeenLastCalledWith(
+      null,
+      '',
+      '/?levels=Senior',
+    );
+    expect(checkboxByText('Senior').checked).toBe(true);
+    advanceLoading();
+    const settled = await resolveCall(queue.calls[1]);
+    expect(settled.total).toBe(8);
+    expect(jobLinks().length).toBe(8);
+    expect(liveText()).toBe('8 roles');
+  });
+
+  test('empty suggestion is hidden while pending, never recomputed for another state, and a double click drops once', async () => {
+    const { queue } = renderPage('?levels=Senior&modes=onsite');
+    expect(
+      document.querySelector('[data-empty-state]')?.textContent,
+    ).toContain('No roles match. Widest filter to drop: Work mode (8 roles).');
+    const drop = screen.getByRole('button', { name: 'Clear work mode' });
+    drop.focus();
+    pushStateSpy.mockClear();
+    act(() => {
+      drop.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      drop.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(queue.calls).toHaveLength(1);
+    expect(pushStateSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Clear / })).toBeNull();
+    expect(
+      document.querySelector('[data-empty-state]')?.textContent,
+    ).not.toContain('No roles match.');
+    expect(document.activeElement).toBe(
+      document.getElementById('roles-results'),
+    );
+    expect(liveText()).toBe('');
+
+    // At the delay the list state replaces the empty box, still without any
+    // suggestion from the previous state (W3b-4 floor: 3 skeleton rows).
+    advanceLoading();
+    expect(skeletonCount()).toBe(3);
+    expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+
+    const settled = await resolveCall(queue.calls[0]);
+    expect(settled.total).toBe(8);
+    expect(liveText()).toBe('8 roles');
+  });
+
+  test('changing a filter from an empty view never shows the old drop line during the pending window', async () => {
+    const { queue } = renderPage('?levels=Senior&modes=onsite');
+    expect(
+      document.querySelector('[data-empty-state]')?.textContent,
+    ).toContain('Widest filter to drop: Work mode (8 roles).');
+
+    // Toggle the checked Work mode filter off: the new state has 8 roles, so
+    // the old empty line and its Clear button must disappear at once.
+    fireEvent.click(checkboxByText('On-site'));
+    expect(queue.calls).toHaveLength(1);
+    expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
+    expect(screen.queryByText(/No roles are open in this scope/)).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Clear work mode' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear level' })).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(149);
+    });
+    expect(skeletonCount()).toBe(0);
+    expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
+
+    const settled = await resolveCall(queue.calls[0]);
+    expect(settled.total).toBe(8);
+    expect(liveText()).toBe('8 roles');
+  });
+
+  test('Reset filters in the empty state moves focus to the first rail control', async () => {
+    const { queue } = renderPage('?levels=Senior');
+    fireEvent.click(checkboxByText('On-site'));
+    advanceLoading();
+    await resolveCall(queue.calls[0]);
+    expect(
+      screen.getByRole('heading', { name: 'No roles match' }),
+    ).toBeTruthy();
+    const reset = screen.getByRole('button', { name: 'Reset filters' });
+    reset.focus();
+    fireEvent.click(reset);
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: /All roles/ }),
+    );
+    expect(queue.calls).toHaveLength(2);
+  });
+
+  test('expiry refresh updates the list without moving focus and announces the count once', async () => {
+    const earliest = new Date(
+      Date.parse(FIXTURE_NOW) + 60_000,
+    ).toISOString();
+    const { queue } = renderPage('', 'europe', {
+      viewOverrides: { earliestExpiresAt: earliest, needsRefresh: false },
+      injectClock: false,
+    });
+    const search = screen.getByRole('searchbox', {
+      name: /Describe the role/,
+    });
+    search.focus();
+    expect(document.activeElement).toBe(search);
+    expect(queue.calls).toHaveLength(0);
+
+    const liveNode = document.querySelector('[data-roles-live]') as HTMLElement;
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      seen.push(liveNode.textContent ?? '');
+    });
+    observer.observe(liveNode, { childList: true, subtree: true, characterData: true });
+
+    vi.setSystemTime(new Date(Date.parse(FIXTURE_NOW) + 120_000));
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(queue.calls).toHaveLength(1);
+    advanceLoading();
+    expect(skeletonCount()).toBe(8);
+
+    const base = loadRolesView(queue.calls[0].state, queue.calls[0].options);
+    const nextView = {
+      ...base,
+      rows: base.rows.slice(1),
+      total: base.total - 1,
+      earliestExpiresAt: new Date(
+        Date.parse(FIXTURE_NOW) + 3_600_000,
+      ).toISOString(),
+    };
+    await act(async () => {
+      queue.calls[0].resolve(nextView);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    observer.disconnect();
+
+    expect(document.activeElement).toBe(search);
+    expect(rolesHeadingText()).toContain(String(nextView.total));
+    expect(jobLinks().length).toBe(nextView.rows.length);
+    expect(liveText()).toBe(`${nextView.total} roles`);
+    expect(seen.filter((text) => text === `${nextView.total} roles`)).toHaveLength(1);
+    expect(queue.calls).toHaveLength(1);
+  });
+
+  test('one polite live region announces loading, settled counts and errors once per change', async () => {
+    const { queue } = renderPage();
+    expect(liveText()).toBe('');
+    const liveNode = document.querySelector(
+      '[data-roles-live]',
+    ) as HTMLElement;
+    const seen: string[] = [];
+    const observer = new MutationObserver(() => {
+      seen.push(liveNode.textContent ?? '');
+    });
+    observer.observe(liveNode, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    const takeAnnouncements = async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return seen.splice(0).filter((text) => text !== '');
+    };
+
+    fireEvent.click(checkboxByText('Senior'));
+    advanceLoading();
+    expect(await takeAnnouncements()).toEqual([ROLES_LIVE_LOADING]);
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+    const first = await resolveCall(queue.calls[0]);
+    expect(await takeAnnouncements()).toEqual([`${first.total} roles`]);
+    expect(liveText()).toBe(`${first.total} roles`);
+
+    fireEvent.click(checkboxByText('Mid'));
+    advanceLoading();
+    expect(await takeAnnouncements()).toEqual([ROLES_LIVE_LOADING]);
+    await rejectCall(queue.calls[1]);
+    expect(await takeAnnouncements()).toEqual([ROLES_LIVE_ERROR]);
+    expect(liveText()).toBe(ROLES_LIVE_ERROR);
+    expect(document.querySelectorAll('[data-roles-live]').length).toBe(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await takeAnnouncements()).toEqual([ROLES_LIVE_LOADING]);
+    advanceLoading();
+    expect(liveText()).toBe(ROLES_LIVE_LOADING);
+    const retried = await resolveCall(queue.calls[2]);
+    expect(await takeAnnouncements()).toEqual([`${retried.total} roles`]);
+    expect(liveText()).toBe(`${retried.total} roles`);
+    observer.disconnect();
   });
 
   test('Reset returns to the entry state including text and region flag', async () => {

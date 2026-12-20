@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "nice -n 10 eslint",
     "typecheck": "nice -n 10 tsc --noEmit",
-    "test": "nice -n 10 vitest run --maxWorkers=2",
+    "test": "nice -n 10 vitest run",
     "e2e": "scripts/with-browser-slot.sh playwright test --workers=2",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "scripts/with-browser-slot.sh storybook build",

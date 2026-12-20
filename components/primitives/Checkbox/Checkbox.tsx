@@ -1,8 +1,7 @@
 'use client';
 
 import {
-  useEffect,
-  useRef,
+  useCallback,
   useState,
   type ChangeEvent,
   type ChangeEventHandler,
@@ -63,15 +62,18 @@ export function CheckboxControl({
   'data-state': dataState,
   ...rest
 }: CheckboxControlProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const controlled = checked !== undefined;
   const [internalChecked, setInternalChecked] = useState(Boolean(defaultChecked));
   const currentChecked = controlled ? Boolean(checked) : internalChecked;
   const on = indeterminate || currentChecked;
-
-  useEffect(() => {
-    if (inputRef.current) inputRef.current.indeterminate = Boolean(indeterminate);
-  }, [indeterminate]);
+  // Commit the DOM indeterminate property with the node so it always matches
+  // aria-checked="mixed" (including before effects run after hydration).
+  const setInputRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      if (node) node.indeterminate = Boolean(indeterminate);
+    },
+    [indeterminate],
+  );
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (!controlled) setInternalChecked(event.target.checked);
@@ -89,7 +91,7 @@ export function CheckboxControl({
       ].join(' ')}
     >
       <input
-        ref={inputRef}
+        ref={setInputRef}
         type="checkbox"
         checked={currentChecked}
         onChange={handleChange}

@@ -1,14 +1,14 @@
 /**
  * One renderer for `/` and the internal bucket route `/r/[bucket]` (W3a2).
  * Resolves the URL state on the server, renders the complete list in the
- * server HTML (AC-R1) from `loadResults`, then hydrates RolesPageClient with
- * the same route and view model.
+ * server HTML (AC-R1) from `loadRolesView` (including the empty-state drop
+ * suggestion computed server-side), then hydrates RolesPageClient with the
+ * same route and view model.
  */
 import { requestNow } from '@/lib/data';
-import {
-  loadResults,
-  type RolesViewModel,
-} from '@/lib/roles-page/load';
+import { loadRolesView } from '@/lib/roles-page/empty';
+import type { LoadOptions } from '@/lib/roles-page/load';
+import type { RolesViewModel } from '@/lib/roles-page/view';
 import RolesPageClient from './RolesPageClient';
 import {
   resolveRolesPage,
@@ -21,6 +21,8 @@ export interface RolesPageProps {
   regionBucket?: string | null;
   /** Test seam: request time as ISO; production reads the request clock. */
   now?: string;
+  /** Test seam: snapshot source; production reads the default fixture source. */
+  source?: LoadOptions['source'];
 }
 
 export function RolesPage({
@@ -28,12 +30,14 @@ export function RolesPage({
   pathname = '/',
   regionBucket = null,
   now,
+  source,
 }: RolesPageProps) {
   const resolved = resolveRolesPage({ searchParams, pathname, regionBucket });
   const serverNow = now ?? requestNow().toISOString();
-  const initialView: RolesViewModel = loadResults(resolved.state, {
+  const initialView: RolesViewModel = loadRolesView(resolved.state, {
     now: serverNow,
     regionBucket: resolved.regionFromLocation,
+    ...(source !== undefined ? { source } : {}),
   });
 
   return (

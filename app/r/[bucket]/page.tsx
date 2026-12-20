@@ -6,6 +6,10 @@ import { rolesMetadata } from '../../(roles)/metadata';
 import type { RolesSearchParams } from '../../(roles)/routeState';
 import { regionFromBucketSlug } from '@/lib/region';
 
+// Never cached or prerendered: the page renders request-time data and must
+// stay private, no-store at the framework level.
+export const dynamic = 'force-dynamic';
+
 interface BucketPageProps {
   params: Promise<{ bucket: string }>;
   searchParams: Promise<RolesSearchParams>;

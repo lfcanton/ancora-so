@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { FIXTURE_NOW } from '@/lib/data/fixture';
+import { FIXTURE_NOW, FIXTURE_SOURCE } from '@/lib/data/fixture';
 import { GET } from './route';
 
 beforeEach(() => {
@@ -41,6 +41,40 @@ describe('GET /api/roles', () => {
     const europeBody = await europe.json();
     expect(europeBody.total).not.toBe(allBody.total);
     expect(europeBody.total).toBeLessThan(allBody.total);
+  });
+
+  test('filters rows whose expires_at has passed at request time', async () => {
+    const baselineResponse = await get('/api/roles');
+    const baseline = await baselineResponse.json();
+    const baseMs = Date.parse(FIXTURE_NOW);
+    const expiryOf = (id: string): number =>
+      Date.parse(FIXTURE_SOURCE.receipts.members[id].expires_at);
+    const withExpiry = (baseline.rows as Array<{ id: string }>)
+      .map((row) => ({ id: row.id, expiresAt: expiryOf(row.id) }))
+      .sort((a, b) => a.expiresAt - b.expiresAt);
+    const target = withExpiry[0];
+    expect(target.expiresAt).toBeGreaterThan(baseMs);
+
+    const uptimeSpy = vi
+      .spyOn(process, 'uptime')
+      .mockReturnValue((target.expiresAt - baseMs) / 1000 + 1);
+    try {
+      const laterResponse = await get('/api/roles');
+      expect(laterResponse.status).toBe(200);
+      expect(laterResponse.headers.get('Cache-Control')).toBe(
+        'private, no-store',
+      );
+      const later = await laterResponse.json();
+      const ids = (later.rows as Array<{ id: string }>).map((row) => row.id);
+      expect(ids).not.toContain(target.id);
+      const nowMs = baseMs + (uptimeSpy.mock.results[0].value as number) * 1000;
+      for (const id of ids) {
+        expect(expiryOf(id)).toBeGreaterThan(nowMs);
+      }
+      expect(ids.length).toBeLessThan(baseline.rows.length);
+    } finally {
+      uptimeSpy.mockRestore();
+    }
   });
 
   test('rejects junk with 400 and no-store', async () => {

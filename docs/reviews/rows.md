@@ -2371,3 +2371,111 @@ First review BLOCKED (W3a2-1 filters unreachable 761–899 px, W3a2-2 typed text
 
 Times (J88, approximate, from thread timestamps): build 11:25–12:15 (~50 min), review 1 12:15–12:55 (~40 min), fix 1 12:55–14:10 (~75 min, includes load-guard waits), re-review 14:14–14:45 (~31 min, includes a wait for the load guard), fix 2 14:50–~15:20 (~30 min). Brief to merge about 4 h, of which about 1.5 h was waiting for load.
 
+
+## Row W3b (Checker, 2026-12-20)
+
+Short review (J66) of the Roles page states: empty, loading, error, data delayed, delayed-empty, expiry at request time, announcements. I wrote no code. Browser probes ran in Chromium through `scripts/with-browser-slot.sh` (scripts outside the repo) against a production build (`next build && next start`) of a copy kept outside the repo, plus the wrapped `npm run e2e`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | clean |
+| `npm run typecheck` | clean |
+| `npx vitest run --maxWorkers=2` | pass: 69 files, 1017 passed, 1 skipped; matches the Builder (`npm test -- --maxWorkers=2` doubles the flag and Vitest rejects it; plain `npm test` already sets 2 workers) |
+| `npm run check:stories` | pass: 49 component files have a story |
+| `npm run build-storybook` (wrapper) | pass. RolesList stories are unchanged (only `RolesList.test.tsx` and `RolesList.tsx` changed) |
+| `npm run e2e` (wrapper, once) | pass: 239 passed (5.0 m). `roles-states.spec.ts`: 6 tests green, axe 20 runs (5 states x 1280/390 x light/dark) 0 serious/critical; `roles-page.spec.ts` green with its two edits |
+| `next build` (copy) | `/` dynamic, `/r/[bucket]` dynamic, `/api/roles` dynamic, nothing of ours prerendered |
+| curl `/`, `/?region=europe`, `/?q=zzzzqq`, `/` with `x-vercel-ip-country: DE` | HTTP 200, `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate` on every one; `/api/roles` is `private, no-store` |
+| Hand check of the empty line | `/?region=europe&q=quillstack&levels=junior&modes=remote` says "Widest filter to drop: Level (2 roles)"; `/api/roles` without level gives 2, without mode 0, without q 0. `?...modes=hybrid&levels=lead&salary=1` says "Level (5 roles)"; `/api/roles` without level gives 5. The two zero-drop URLs print "No roles are open in this scope right now." with no drop button |
+| Probe A (1280) live regions | one `role=status` polite region of ours (`data-roles-live`), empty at mount (SSR/initial state is not announced); the only other polite region is AskField's own (`data-ask-live`, pre-existing). No `role=alert` of ours in the error state (the one on the page is Next's route announcer) |
+| Probe B (live sequence log) | fast change: "8 roles" once. 500 ms change: "Loading roles" then "16 roles", once each. 500 error: "We couldn't load roles. Try again." once. Retry: "Loading roles" then "17 roles" |
+| Probe C (error, then Retry by Enter, 25 ms samples) | rows: 16 at 26-152 ms (no skeleton), skeleton 8 from 176 ms, 17 rows from 426 ms (see W3b-3). Focus after Enter: `BODY` (W3b-2) |
+| Probe D (empty, Clear work mode by Enter, 110 ms latency) | at 22 ms the empty box already reads "Widest filter to drop: Level (24 roles)" with button "Clear level", until the rows arrive at 145 ms (W3b-1). Focus after Enter: `BODY`. History 2 to 3 (one entry) |
+| Probe F (Tokyo time zone, 390 dark, mocked `delayed` + `cutAt` 04:00Z) | banner "Data delayed, last update Dec 20, 13:00" (viewer-local). SSR neutral UTC form is covered by `app/page.test.tsx` ("Dec 20, 05:00 UTC", no relative age) |
+| Screenshots 1280 light and 390 dark (error, empty, delayed) | layout sane, error has no rows and keeps the alert card and chips, delayed banner sits above the rows |
+
+### Findings
+
+| ID | Severity | Where | What |
+|---|---|---|---|
+| W3b-1 | must | `app/(roles)/RolesPageClient.tsx:460-466` (`emptySuggestion`), `:343-349` | While a request is pending and the previous view was empty, the old empty box stays on screen (listStatus is still `empty`) but `suggestDrop` is run against the new `state`. Measured on the main path (press "Clear work mode"): 22 ms later the box says "No roles match. Widest filter to drop: Level (24 roles)." with a "Clear level" button, although the new filters match 8 roles. That is a false line (principle 1, AC-R9) and the primary button changes label under the pointer, so a double click on "Clear work mode" can clear Level as well. Fix: no suggestion while `pending` (keep the last computed one, or show the neutral description only), and a test with a pending call. |
+| W3b-2 | must | `RolesPageClient.tsx:603-612` (Try again), `:586-596` (Clear {filter}), `:581` (Reset filters) | Activating these buttons by keyboard unmounts them and focus falls to `body` (probe C and D: `activeElement` is `BODY`). A keyboard user loses their place on the page (AC-A1 "full keyboard use"; same class as accepted-must 8-1). Reset filters unmounts the same way (not probed). Fix: move focus to `#roles-results` (already `tabIndex -1`) or the list heading after the action, plus an e2e step. |
+| W3b-3 | should | `RolesPageClient.tsx:319-330`, `:343` | After an error, Retry (or any new change) re-shows the last good rows for the 150 ms grace window with blank counts (probe C: 16 rows at 26-152 ms, then skeleton). Spec 4.1 Error says no stale roles; the brief says the old model is "kept only to restore if Retry succeeds". Fix: when the previous attempt failed, show the skeleton at once (no grace). |
+| W3b-4 | should | `RolesPageClient.tsx:551-554` | `skeletonRows = min(rows.length, 8)` is 0 when the last view is empty or the SSR view was an error, so a Retry or filter change from those states shows a loading list with no skeleton rows and the empty card collapses (layout jump). Read from the code, not probed. Fix: use a floor of 1 to 3 rows in that case, and an e2e for the empty-to-loading jump. |
+| W3b-5 | should | `lib/roles-page/empty.ts:149-180`, `RolesPageClient.tsx:460-466,522-526` | `suggestDrop` calls `loadResults` up to 13 times on every render in the browser, against the snapshot bundled with the client, not the snapshot the server just rendered or `/api/roles`. Equal today (fixture); once the source is real and server-only the count can disagree with what the page shows or cannot be computed. Route to the data-source switch: return the suggestion in the view model (server side) and keep `suggestDrop` for the server. |
+| W3b-6 | should | `app/page.tsx`, `app/r/[bucket]/page.tsx`, `RolesPage.tsx` | SSR `error`/`unavailable` returns HTTP 200. Not cacheable today (verified above: both routes are dynamic and `private, no-store`; no cache poisoning), but the page is indexable and nothing asserts the header, so a later switch to static or ISR would make a cached 200 error page possible. Add a build/route test that `/` stays dynamic, and consider `noindex` on the error render. |
+| W3b-7 | should | `RolesPageClient.test.tsx:490-512` | The live-region sequence test reads the text after each step; the keyed span replaces its text, so a duplicate announcement of the same message would not fail it. Only the expiry e2e counts mutations. Add a mutation count per step (as probe B did). |
+
+### Checked and fine
+
+- **Principle 1.** Error shows no rows, no skeleton, no alert role of ours, blank counts, controls kept; delayed banner and delayed-empty use the real `cutAt`; delayed-empty never prints "No roles match" or the drop line (unit, e2e, SSR test); SSR label is neutral UTC, the viewer-local label replaces it after hydration (probe F, no hydration warning, `useSyncExternalStore` gate).
+- **Empty line.** Count equals the real card total of the drop (two hand checks above); tie-break follows the rail order (`DROP_FILTER_ORDER` matches FilterRail: Salary, Work mode, Role, Level, Remote open to, Country/Region, City, Industry, Type, Date posted, Source; text last); a drop yielding 0 is never suggested; zero-drop copy names no filter; the drop is one history entry (2 to 3).
+- **Loading.** 51 ms response never shows a skeleton (observer: 0 skeleton rows); skeleton count 2 for a 2-row list and 8 for larger; list top and page height unchanged (238/238, 720/720); counts and header number blank; `aria-busy` on `#roles-results` only while loading; rail focus kept.
+- **Live region.** One region of ours; nothing announced at mount; each message once per change (probe B); the list's own status line has no role when `statusLive={false}`; the visible banner and error are plain text, so nothing is read twice. AskField's separate polite region is pre-existing and announces other content.
+- **Expiry.** SSR (`RolesPage.tsx:37`) and `/api/roles` (`route.ts:~180`) both call `requestNow()`; unit tests drop an expired row from both the HTML and the JSON; the e2e (`page.clock`) shows one refresh request, focus kept, count announced once.
+- **Test seams.** `source` and `now` on `RolesPage`, and `load`/`now` on `RolesPageClient`, are not passed by `app/page.tsx` or `app/r/[bucket]/page.tsx`: not reachable by a visitor. Delayed and error e2e use `page.route`; expiry uses `page.clock`; no production hook, no `x-test-now`.
+- **RolesList.** New props `skeletonRows` (default 5) and `statusLive` (default true) keep every existing story, test and e2e unchanged; a custom `errorState` replaces the default `role="alert"` card, so error is not double-announced. No `next/*` in `lib/` or `components/`; tests assert behaviour, not class strings.
+- **axe.** 0 serious/critical for empty, loading, error, delayed, delayed-empty at 1280 and 390, light and dark (e2e, 20 runs).
+
+### Verdict
+
+**BLOCKED** on two musts: W3b-1 (false suggestion and moving button during the pending window of the empty state) and W3b-2 (focus lost to `body` after Try again, Clear {filter}, Reset filters). Both are small. Shoulds W3b-3 to W3b-7 go to the backlog. If the Lead downgrades W3b-2 to should (precedent 15-3 in backlog 83), W3b-1 alone blocks.
+
+## Row W3b re-review (Checker, 2026-12-20)
+
+Short re-review of fix round 1 (brief `docs/briefs/fix-row-w3b.md`). I wrote no code. Mutation tests and the production build ran in a copy outside the repo (`next build` and `next start` on a spare port, stopped afterwards). Browser probes (Chromium, 1280 and 390) and the one `npm run e2e` went through `scripts/with-browser-slot.sh`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | clean |
+| `npm run typecheck` | clean |
+| `npm test -- --maxWorkers=2` | pass: 71 files, 1026 passed, 1 skipped (the doubled flag is gone: `maxWorkers: 2` is in `vitest.config`, line 20) |
+| `npm run check:stories` | pass: 49 component files have a story |
+| `git diff --stat 9dc648a -- '*.stories.tsx'` | empty: no story changed, so no `build-storybook` |
+| `npm run e2e` (wrapper, once) | pass: 240 passed (4.9 m). `roles-states.spec.ts` keyboard test: `drop=roles-results/DIV reset-first-rail-control=true retry=roles-results/DIV active-body=false` |
+| Mutation: temporary import of `lib/roles-page/empty`, `lib/data`, `lib/roles-page/load` in `RolesPageClient.tsx` and `components/` (in the copy) | `tests/client-data-boundary.test.ts` failed each time, passes on the clean code |
+| Mutation: a second "Loading roles" announcement (in the copy) | the live-region test failed with `['Loading roles','Loading roles']` |
+| `next build` (copy) | `/`, `/r/[bucket]`, `/api/roles` all dynamic |
+| grep of `.next/static` client chunks for a fixture company ("Quillstack"), fixture titles ("Senior Product Designer", "Product Designer, Payments", "UX Designer (m/w/d)"), `suggestDrop`, `DROP_FILTER_ORDER`, "Widest filter" | 0 hits in the client chunks; "Quillstack" is in the server chunks (positive control). Only `EMPTY_NO_DROP_LINE` (from `drop.ts`) is in the client |
+| `next start` (copy) + curl | `/` and `/?levels=...`: `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`; `/api/roles`: `private, no-store` |
+| Hand check of the suggestion | `/api/roles` for `q=quillstack&levels=junior&modes=remote` (europe) returns `dropSuggestion` Level (2 roles); the SSR page says the same; `/api/roles` without level gives 2, without mode 0, without q 0 |
+| Probe (1280 and 390): empty, Enter twice on "Clear work mode", 400 ms latency | 1 API call; one entry (`/?levels=Senior`). Timeline: empty box with only "Reset filters" (no suggestion, no drop button, no "Clear level") -> 3 skeleton rows -> 8 rows. Focus on `#roles-results` |
+| Probe: Reset filters by Enter | 1280: focus on a button inside `[data-filter-rail-first]`; 390: focus on the "Filters" chip button. Never `body` |
+| Probe: error, Try again by Enter (500 ms latency) | focus on `#roles-results` at once and after settling; timeline: 8 skeleton rows at once, then rows. The 16 stale rows are gone |
+| Probe: `#roles-results` focused | computed outline `none`; accessibility snapshot shows it as a generic, unnamed node (see W3bR-1) |
+| Console during probes | no hydration warning; the only errors are the mocked 500s and two 404s from my build copy (not traced, not from this row; unverified) |
+
+### Findings
+
+| ID | Severity | Where | What |
+|---|---|---|---|
+| W3bR-1 | should | `app/(roles)/RolesPageClient.tsx:737` | The focus target `#roles-results` is a plain `div` with `tabIndex=-1`: no role, no accessible name. After Try again or Clear, a screen reader will read the whole region or nothing, not a short "Roles" landmark. Give it `role="region"` and `aria-labelledby` the list heading (or focus the heading). Same target as the existing "Skip to results" link, so it helps both. |
+| W3bR-2 | should | `tests/client-data-boundary.test.ts:25` | The boundary test reads only direct imports of `RolesPageClient.tsx` and `components/`. A client file that reaches `lib/data` through a third module would pass. The production bundle is clean today (grep above), so this is a guard gap, not a bug. Walk the import graph, or add a bundle-grep script. |
+| W3bR-3 | should | `app/(roles)/RolesPageClient.test.tsx:560,604` | The mutation observer callback pushes one entry per callback, not per mutation record. Two announcements batched in one microtask would count once. My mutation (a second announce on a later tick) was caught, so the test is meaningful; count `records.length` to close the gap. |
+
+No must.
+
+### Checked and fine
+
+- **W3b-1.** `dropSuggestion` is built on the server only (`loadRolesView`, used by `RolesPage.tsx:37` and `/api/roles`); the client renders `view.dropSuggestion`. While pending the box hides the suggestion and the drop button; a double Enter applies one drop (1 request, one history entry). The count matches the hand check. `view.ts` and `drop.ts` have no `lib/data`, `load`, `empty` or `next/*` import, and the client chunks contain no snapshot or fixture text. The boundary test fails on a temporary import.
+- **W3b-2.** Enter on Try again, the drop button and Reset filters leaves focus in the landmarks, not `body`, at 1280 and 390 (Reset: first rail control or the Filters chip). No visible outline on the programmatic focus. The phone Reset path is covered by my probe only (the e2e is 1280).
+- **W3b-3, W3b-4.** Retry after an error shows the skeleton at once with no stale rows. The skeleton floor is 3 rows (cap 8), no blank card. From an empty card the list shrinks from 320 to 276 px at the skeleton (3 rows is smaller than the empty card): a small, expected jump.
+- **W3b-6.** `force-dynamic` on `/`, `/r/[bucket]` and `/api/roles`; the build shows all three dynamic and curl shows `private, no-store` on all. `tests/route-caching.test.ts` asserts the exported config, not the headers (the file says so); the header itself is asserted for `/api/roles`. SSR error and unavailable set `robots: { index: false }` (test in `app/page.test.tsx`).
+- **W3b-7.** The live-region test counts DOM mutations per step and fails on a duplicate announcement (mutation above).
+- **Collateral.** The `Checkbox` change (indeterminate set in a ref callback) keeps its unit tests and stories green; it affects no other user differently (same dependency on `indeterminate`), no hydration warning, axe unchanged (240 e2e passed, including the filter-rail and axe specs). `data-filter-rail-first` is only a data attribute. `RolesList` new props keep their defaults.
+- Tests assert behaviour (roles, text, focus, call counts), not class strings.
+
+### Verdict
+
+**ACCEPTED.** Both musts are fixed and verified; the shoulds W3b-3 to W3b-7 are closed. W3bR-1 to W3bR-3 go to the backlog.
+
+## Row W3b acceptance (Lead, 2026-12-20)
+
+First short review BLOCKED (W3b-1 false empty-state suggestion while pending, W3b-2 focus to `body` after Enter on Retry/Clear/Reset). Fix round 1 (`docs/briefs/fix-row-w3b.md`) moved `suggestDrop` to the server view model (the client no longer bundles the snapshot), fixed focus targets, skeleton floor of 3, noindex on error renders, a mutation-count live-region test and the doubled `--maxWorkers` flag, plus a one-line `Checkbox` indeterminate fix. Short re-review ACCEPTED (no must): lint, typecheck, `npm test` 1026 passed, `check:stories`, e2e 240 passed through the wrapper; production build copy has no snapshot in client chunks. Shoulds W3bR-1…3 to backlog 99. API: `docs/design-system.md` §0.3 (RolesList, FilterRail) and `docs/contracts.md` "Roles view model".
+
+Times (J88, UTC from thread timestamps): Builder 15:01–15:58 (57 min); short Checker 15:57–16:05 (8 min, plus its own wait); fix 1 16:04–17:23 (79 min, mostly waiting for load and slots); re-review 17:23–17:47 (25 min). Brief to merge about 2 h 50 min; the largest wait was the browser-slot and load guard during the fix and re-review.
+

@@ -513,6 +513,7 @@ export function FilterRail({
 
       <div
         ref={firstControlRef}
+        data-filter-rail-first=""
         className="jb:mt-(--jb-inline-pair)"
       >
         <RowList in="page">

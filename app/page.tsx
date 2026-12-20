@@ -3,6 +3,10 @@ import RolesPage from './(roles)/RolesPage';
 import { rolesMetadata } from './(roles)/metadata';
 import type { RolesSearchParams } from './(roles)/routeState';
 
+// Never cached or prerendered: the page renders request-time data and must
+// stay private, no-store at the framework level.
+export const dynamic = 'force-dynamic';
+
 export async function generateMetadata({
   searchParams,
 }: {

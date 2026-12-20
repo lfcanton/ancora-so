@@ -618,7 +618,9 @@ test.describe('roles page', () => {
       .poll(() => new URL(page.url()).searchParams.get('q'))
       .toBe('zzdesigner lead x');
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Clear' })).toBeFocused();
+    await expect(
+      page.getByRole('button', { name: 'Clear', exact: true }),
+    ).toBeFocused();
     expect(await page.evaluate(() => history.length)).toBe(lengthBeforeTab);
     await page.keyboard.press('Tab');
     await expect
@@ -652,7 +654,7 @@ test.describe('roles page', () => {
     );
   });
 
-  test('delayed A -> B -> A via /api/roles latency: numbers blank while pending, stale wins nothing, last good list kept', async ({
+  test('delayed A -> B -> A via /api/roles latency: numbers blank, skeleton replaces rows, stale wins nothing, final list returns', async ({
     page,
   }) => {
     await page.goto('/');
@@ -674,7 +676,14 @@ test.describe('roles page', () => {
     await senior.click();
     await expect.poll(() => requests.length).toBeGreaterThanOrEqual(1);
     await expect(await listHeading(page)).toHaveText(/^Roles$/);
-    expect(await rowCount(page)).toBe(initialCount);
+    await expect
+      .poll(async () =>
+        page
+          .locator('[data-roles-list] [data-row][data-loading="true"]')
+          .count(),
+      )
+      .toBe(Math.min(initialCount, 8));
+    expect(await rowCount(page)).toBe(0);
     expect(
       await senior.evaluate((node) => document.activeElement === node),
     ).toBe(true);

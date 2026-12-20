@@ -47,6 +47,13 @@ export interface RolesListProps {
   emptyState?: ReactNode;
   /** Replaces the default EmptyState for the error state. */
   errorState?: ReactNode;
+  /** Number of skeleton rows while loading; defaults to 5. */
+  skeletonRows?: number;
+  /**
+   * Render the loading status line as its own polite live region. A page that
+   * owns one persistent live region passes false so nothing is announced twice.
+   */
+  statusLive?: boolean;
   /** Reference clock for the rows' "Posted 60+ days ago" line. */
   now?: string | number | Date;
   className?: string;
@@ -76,11 +83,14 @@ export function RolesList({
   emptyActions,
   emptyState,
   errorState,
+  skeletonRows = SKELETON_ROWS,
+  statusLive = true,
   now,
   className,
 }: RolesListProps) {
   const effectiveStatus: RolesListStatus =
     status ?? (rows.length === 0 ? 'empty' : 'ready');
+  const skeletonCount = Math.max(0, Math.floor(skeletonRows));
   const rootRef = useRef<HTMLDivElement>(null);
   const headingCount =
     effectiveStatus === 'ready' || effectiveStatus === 'empty'
@@ -165,8 +175,8 @@ export function RolesList({
               description={description}
             />
             <p
-              role="status"
-              aria-live="polite"
+              role={statusLive ? 'status' : undefined}
+              aria-live={statusLive ? 'polite' : undefined}
               data-roles-status=""
               className={
                 effectiveStatus === 'loading'
@@ -233,7 +243,7 @@ export function RolesList({
 
             {effectiveStatus === 'loading' ? (
               <RowList in="panel" aria-hidden="true">
-                {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+                {Array.from({ length: skeletonCount }, (_, index) => (
                   <Row key={index} loading />
                 ))}
               </RowList>

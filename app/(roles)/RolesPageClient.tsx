@@ -25,6 +25,7 @@ import {
   type UseRolesControllerOptions,
 } from '@/components/product/RolesPage';
 import { Button } from '@/components/primitives/Button';
+import { EmptyState } from '@/components/primitives/EmptyState';
 import { Line } from '@/components/primitives/Line';
 import { Page } from '@/components/primitives/Page';
 import type { AskContext } from '@/lib/ask';
@@ -47,14 +48,39 @@ import {
   type RolesEntry,
 } from '@/lib/roles-page/controller';
 import {
+  dropActionFor,
+  EMPTY_NO_DROP_LINE,
+} from '@/lib/roles-page/drop';
+import {
   ageMinutesAt,
   checkedFallbackLabel,
+  cutAtFallbackLabel,
+  cutAtViewerLabel,
   effectiveRegionFor,
   emptyFilterFacets,
   pendingNumbers,
   type RolesViewModel,
-} from '@/lib/roles-page/load';
+} from '@/lib/roles-page/view';
 import { scopeCopy } from '@/lib/roles-page/scopeCopy';
+
+export const ROLES_LOADING_DELAY_MS = 150;
+export const ROLES_LIVE_LOADING = 'Loading roles';
+export const ROLES_LIVE_ERROR = "We couldn't load roles. Try again.";
+export const ROLES_ERROR_TITLE = "We couldn't load roles";
+export const ROLES_DELAYED_EMPTY_TITLE =
+  "Roles can't be confirmed right now";
+export const ROLES_MIN_SKELETON_ROWS = 3;
+export const ROLES_MAX_SKELETON_ROWS = 8;
+
+function focusResultsRegion(): void {
+  document
+    .getElementById('roles-results')
+    ?.focus({ preventScroll: true });
+}
+
+function delayedNotice(label: string): string {
+  return `Data delayed, last update ${label}`;
+}
 
 interface ClientClock {
   view: RolesViewModel;
@@ -176,9 +202,11 @@ export function RolesPageClient({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const lastInterestKeyRef = useRef<string | null>(null);
+  const dropLockRef = useRef(false);
   const [railOpen, setRailOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);
+  const [loadingVisible, setLoadingVisible] = useState(false);
   const [clientClock, setClientClock] = useState<ClientClock>(() => {
     const anchorMs = Date.now();
     return { view: initialView, anchorMs, nowMs: anchorMs };
@@ -247,7 +275,7 @@ export function RolesPageClient({
     return new Date(baseMs + elapsedMs).toISOString();
   }, []);
 
-  const { state, view, pending, failed, dispatch, retry } =
+  const { state, view, pending, failed, pendingAfterError, dispatch, retry } =
     useRolesController({
       initialRoute,
       initialView,
@@ -293,13 +321,39 @@ export function RolesPageClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Anti-flash: a response under 150 ms must never show the skeleton. The
+  // loading state begins only after the pending flag has lasted the delay.
+  useEffect(() => {
+    if (!pending) return undefined;
+    const timer = window.setTimeout(() => {
+      setLoadingVisible(true);
+    }, ROLES_LOADING_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setLoadingVisible(false);
+    };
+  }, [pending]);
+
+  const loading = pending && (loadingVisible || pendingAfterError);
   const copy = useMemo(() => scopeCopy(state.scope), [state.scope]);
-  const shown = pendingNumbers(view, pending || failed);
+  const isErrorState =
+    failed ||
+    currentView.status === 'error' ||
+    currentView.status === 'unavailable';
+  const blankNumbers = pending || isErrorState;
+  const shown = pendingNumbers(view, blankNumbers);
   const filterStatus: FilterStatus = pending
     ? 'loading'
-    : failed
+    : isErrorState
       ? 'failed'
       : 'ready';
+  const listStatus: 'ready' | 'empty' | 'error' | 'loading' = loading
+    ? 'loading'
+    : isErrorState
+      ? 'error'
+      : currentView.status === 'empty'
+        ? 'empty'
+        : 'ready';
 
   const applyFilters = useCallback(
     (next: FilterState) => {
@@ -326,7 +380,54 @@ export function RolesPageClient({
     dispatch({ type: 'reset' });
   }, [dispatch]);
 
+  // Focus the first rail control (or the phone Filters button) after the
+  // empty-state Reset filters button unmounts, so keyboard users stay placed.
+  const resetFiltersWithFocus = useCallback(() => {
+    if (isPhone) {
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-filter-chips] button',
+        ),
+      );
+      const filters = buttons.find(
+        (button) => (button.textContent ?? '').trim() === 'Filters',
+      );
+      filters?.focus({ preventScroll: true });
+    } else {
+      document
+        .querySelector<HTMLElement>(
+          '[data-filter-rail] [data-filter-rail-first] button:not([disabled]), [data-filter-rail] [data-filter-rail-first] [role="button"], [data-filter-rail] [data-filter-rail-first] a[href], [data-filter-rail] [data-filter-rail-first] input:not([disabled])',
+        )
+        ?.focus({ preventScroll: true });
+    }
+    resetFilters();
+  }, [isPhone, resetFilters]);
+
+  useEffect(() => {
+    if (!pending) dropLockRef.current = false;
+  }, [pending]);
+
+  const handleRetry = useCallback(() => {
+    focusResultsRegion();
+    retry();
+  }, [retry]);
+
   const canReset = differsFromEntry(state);
+
+  const handleDrop = useCallback(() => {
+    if (pending || dropLockRef.current) return;
+    const suggestion = currentView.dropSuggestion;
+    if (
+      suggestion === null ||
+      currentView.status !== 'empty' ||
+      currentView.delayed
+    ) {
+      return;
+    }
+    dropLockRef.current = true;
+    focusResultsRegion();
+    dispatch(dropActionFor(state, suggestion.key));
+  }, [pending, currentView, state, dispatch]);
 
   const openFilters = useCallback(() => {
     if (isPhone) {
@@ -406,26 +507,167 @@ export function RolesPageClient({
   const displayNow = hydrated
     ? derivedNowIso(currentView, clientClock)
     : currentView.serverNow;
-  const listStatus: 'ready' | 'empty' | 'error' | 'loading' = !view
-    ? 'loading'
-    : view.status === 'ready'
-      ? 'ready'
-      : view.status === 'empty'
-        ? 'empty'
-        : view.status === 'unavailable'
-          ? 'empty'
-          : 'error';
+  const delayedLabel = hydrated
+    ? cutAtViewerLabel(currentView.cutAt)
+    : cutAtFallbackLabel(currentView.cutAt);
+
+  // The suggestion belongs to the settled view it was computed for. While a
+  // request is pending (and before the skeleton delay) the empty box hides it
+  // rather than showing a line or button from another state.
+  const suggestionVisible =
+    listStatus === 'empty' && !pending && !currentView.delayed;
+  const dropSuggestion = suggestionVisible
+    ? currentView.dropSuggestion
+    : null;
+  const emptyLine = suggestionVisible
+    ? (dropSuggestion?.line ?? EMPTY_NO_DROP_LINE)
+    : null;
+
+  // One persistent polite live region owns every Roles state announcement.
+  const [liveAnnouncement, setLiveAnnouncement] = useState<{
+    text: string;
+    id: number;
+  }>({ text: '', id: 0 });
+  const liveIdRef = useRef(0);
+  const announce = useCallback((text: string) => {
+    if (text === '') return;
+    liveIdRef.current += 1;
+    setLiveAnnouncement({ text, id: liveIdRef.current });
+  }, []);
+
+  const announcedLoadingRef = useRef(false);
+  useEffect(() => {
+    if (loading) {
+      if (!announcedLoadingRef.current) {
+        announcedLoadingRef.current = true;
+        announce(ROLES_LIVE_LOADING);
+      }
+    } else if (!pending) {
+      announcedLoadingRef.current = false;
+    }
+  }, [loading, pending, announce]);
+
+  const announcedFailedRef = useRef(false);
+  useEffect(() => {
+    if (failed) {
+      if (!announcedFailedRef.current) {
+        announcedFailedRef.current = true;
+        announce(ROLES_LIVE_ERROR);
+      }
+    } else {
+      announcedFailedRef.current = false;
+    }
+  }, [failed, announce]);
+
+  const announcedViewRef = useRef<RolesViewModel | null>(initialView);
+  useEffect(() => {
+    if (view === null || view === announcedViewRef.current) return;
+    if (pending || failed) return;
+    announcedViewRef.current = view;
+    const label = hydrated
+      ? cutAtViewerLabel(view.cutAt)
+      : cutAtFallbackLabel(view.cutAt);
+    if (view.status === 'error' || view.status === 'unavailable') {
+      announce(ROLES_LIVE_ERROR);
+      return;
+    }
+    if (view.status === 'empty') {
+      if (view.delayed) {
+        announce(
+          `${ROLES_DELAYED_EMPTY_TITLE}. ${delayedNotice(label)}.`,
+        );
+      } else {
+        announce(view.dropSuggestion?.line ?? EMPTY_NO_DROP_LINE);
+      }
+      return;
+    }
+    announce(
+      view.delayed
+        ? `${view.total} roles. ${delayedNotice(label)}`
+        : `${view.total} roles`,
+    );
+  }, [view, pending, failed, hydrated, announce]);
 
   const regionBucketMarker =
     regionBucket !== null && regionFromLocation !== null
       ? regionLabel(regionFromLocation)
       : undefined;
 
+  const skeletonRows = Math.min(
+    Math.max(currentView.rows.length, ROLES_MIN_SKELETON_ROWS),
+    ROLES_MAX_SKELETON_ROWS,
+  );
+
+  const delayedBanner = currentView.delayed ? (
+    <Line tone="notice" wraps>
+      {delayedNotice(delayedLabel)}
+    </Line>
+  ) : undefined;
+
+  const emptyState = currentView.delayed ? (
+    <EmptyState
+      icon="rotate-cw"
+      title={ROLES_DELAYED_EMPTY_TITLE}
+      description={`${delayedNotice(delayedLabel)}.`}
+    />
+  ) : (
+    <EmptyState
+      icon="search"
+      title={copy.emptyTitle}
+      description={
+        emptyLine === null
+          ? copy.emptyDescription
+          : `${copy.emptyDescription} ${emptyLine}`
+      }
+      actions={
+        canReset || dropSuggestion ? (
+          <>
+            {canReset ? (
+              <Button variant="secondary" onClick={resetFiltersWithFocus}>
+                Reset filters
+              </Button>
+            ) : null}
+            {dropSuggestion ? (
+              <Button
+                variant="primary"
+                onClick={handleDrop}
+                disabled={pending}
+              >
+                Clear {dropSuggestion.label.toLowerCase()}
+              </Button>
+            ) : null}
+          </>
+        ) : undefined
+      }
+    />
+  );
+
+  const errorState = (
+    <EmptyState
+      icon="rotate-cw"
+      title={ROLES_ERROR_TITLE}
+      actions={
+        <Button variant="primary" onClick={handleRetry}>
+          Try again
+        </Button>
+      }
+    />
+  );
+
   return (
     <div
       ref={rootRef}
       data-region-bucket={regionBucketMarker}
     >
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-roles-live=""
+        className="jb:sr-only"
+      >
+        <span key={liveAnnouncement.id}>{liveAnnouncement.text}</span>
+      </div>
       <a
         href="#roles-results"
         className="jb:sr-only jb:focus:not-sr-only jb:focus:fixed jb:focus:left-16 jb:focus:top-12 jb:focus:z-(--jb-z-index-sheet) jb:focus:rounded-pill jb:focus:bg-surface-raised jb:focus:px-12 jb:focus:py-8 jb:focus:text-button-label jb:focus:text-text-primary jb:focus:ring-1 jb:focus:ring-border-hairline"
@@ -491,28 +733,22 @@ export function RolesPageClient({
             doneKey={doneKey}
             className="jb:mb-(--jb-stack-block)"
           />
-          {failed ? (
-            <Line
-              tone="notice"
-              wraps
-              className="jb:mb-(--jb-stack-block)"
-              action={
-                <Button variant="secondary" onClick={retry}>
-                  Try again
-                </Button>
-              }
-            >
-              Roles could not update. You are seeing the last roles that
-              loaded.
-            </Line>
-          ) : null}
-          <div id="roles-results" tabIndex={-1} className="jb:outline-none">
+          <div
+            id="roles-results"
+            tabIndex={-1}
+            className="jb:outline-none"
+            aria-busy={listStatus === 'loading' ? true : undefined}
+          >
             <RolesList
               rows={uiRows}
               count={shown?.total ?? null}
               status={listStatus}
-              onRetry={retry}
-              emptyDescription={copy.emptyDescription}
+              onRetry={handleRetry}
+              delayedBanner={delayedBanner}
+              emptyState={emptyState}
+              errorState={errorState}
+              skeletonRows={skeletonRows}
+              statusLive={false}
               now={displayNow}
             />
           </div>

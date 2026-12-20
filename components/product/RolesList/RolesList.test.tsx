@@ -64,6 +64,24 @@ describe('RolesList', () => {
     expect(document.querySelector('[data-roles-header]')).toBeNull();
   });
 
+  test('loading accepts a skeleton row count and can leave the live region to the page', () => {
+    render(
+      <RolesList
+        status="loading"
+        skeletonRows={8}
+        statusLive={false}
+        now={SAMPLE_NOW}
+      />,
+    );
+    expect(
+      document.querySelectorAll('[data-row][data-loading="true"]'),
+    ).toHaveLength(8);
+    const status = document.querySelector('[data-roles-status]') as HTMLElement;
+    expect(status.textContent).toBe('Loading roles…');
+    expect(status.getAttribute('role')).toBeNull();
+    expect(status.getAttribute('aria-live')).toBeNull();
+  });
+
   test('empty reuses EmptyState with the copy and actions it is given', () => {
     render(
       <RolesList

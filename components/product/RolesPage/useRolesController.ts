@@ -9,7 +9,6 @@ import {
   type Dispatch,
 } from 'react';
 import type { ResolvedRoute, Region } from '../../../lib/filters';
-import type { TimeInput } from '../../../lib/data';
 import { TAXONOMY, TAXONOMY_REVISION, type Taxonomy } from '../../../lib/taxonomy';
 import {
   canonicalUrl,
@@ -29,15 +28,15 @@ import {
 import {
   effectiveRegionFor,
   expiryNeedsRefresh,
-  loadResults,
-  type LoadOptions,
+  type RolesLoadOptions,
   type RolesViewModel,
+  type TimeInput,
   type ViewRevisions,
-} from '../../../lib/roles-page/load';
+} from '../../../lib/roles-page/view';
 
 export type RolesLoader = (
   state: RolesState,
-  options: LoadOptions,
+  options: RolesLoadOptions,
 ) => RolesViewModel | Promise<RolesViewModel>;
 
 export interface UseRolesControllerOptions {
@@ -69,6 +68,8 @@ export interface UseRolesControllerResult {
   view: RolesViewModel | null;
   pending: boolean;
   failed: boolean;
+  /** True while a new request follows an error (show loading at once, no grace). */
+  pendingAfterError: boolean;
   dispatch: Dispatch<RolesAction>;
   retry: () => void;
   href: (state?: RolesState) => string;
@@ -116,6 +117,11 @@ export function useRolesController(
     !(failedRequest?.state === state && failedRequest.attempt === attempt);
   const failed =
     failedRequest?.state === state && failedRequest.attempt === attempt;
+  const [hadError, setHadError] = useState(
+    initialView !== null &&
+      (initialView.status === 'error' || initialView.status === 'unavailable'),
+  );
+  const pendingAfterError = pending && hadError;
 
   const loaderRef = useRef<RolesLoader | undefined>(options.load);
   const nowRef = useRef<UseRolesControllerOptions['now']>(options.now);
@@ -180,16 +186,17 @@ export function useRolesController(
     const token = gate.begin(key);
     const rawNow = nowRef.current;
     const now = typeof rawNow === 'function' ? rawNow() : rawNow;
-    const loadOptions: LoadOptions = {
+    const loadOptions: RolesLoadOptions = {
       now,
       regionBucket: bucketRef.current ?? null,
     };
     let promise: Promise<RolesViewModel>;
     try {
       const loader = loaderRef.current;
-      promise = loader
-        ? Promise.resolve(loader(state, loadOptions))
-        : Promise.resolve(loadResults(state, loadOptions));
+      if (!loader) {
+        throw new Error('useRolesController requires a load function');
+      }
+      promise = Promise.resolve(loader(state, loadOptions));
     } catch (error) {
       promise = Promise.reject(error);
     }
@@ -197,6 +204,7 @@ export function useRolesController(
       (result) => {
         if (!gate.accept(token, key)) return;
         if (result.status === 'error') {
+          setHadError(true);
           setFailedRequest({ state, attempt });
           return;
         }
@@ -204,9 +212,11 @@ export function useRolesController(
         setView(result);
         setSettled({ state, attempt });
         setFailedRequest(null);
+        setHadError(false);
       },
       () => {
         if (!gate.accept(token, key)) return;
+        setHadError(true);
         setFailedRequest({ state, attempt });
       },
     );
@@ -318,6 +328,7 @@ export function useRolesController(
     view,
     pending,
     failed,
+    pendingAfterError,
     dispatch,
     retry,
     href,
