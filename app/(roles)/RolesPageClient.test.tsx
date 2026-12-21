@@ -99,6 +99,7 @@ function renderPage(
       initialView={initialView}
       regionFromLocation={resolved.regionFromLocation}
       regionBucket={regionBucket}
+      beaconCountsEvents={true}
       load={queue.load}
       {...(options.injectClock === false ? {} : { now: FIXTURE_NOW })}
     />,

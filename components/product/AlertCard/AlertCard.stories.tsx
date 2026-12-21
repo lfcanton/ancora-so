@@ -75,6 +75,7 @@ function RolesDemo({
   primary = true,
   keepFreshOnNotify = false,
   baselineRegion = 'Europe',
+  doneVariant = 'soon',
 }: {
   initialFilters?: FilterState;
   initialQuery?: string;
@@ -82,6 +83,7 @@ function RolesDemo({
   primary?: boolean;
   keepFreshOnNotify?: boolean;
   baselineRegion?: FilterState['region'];
+  doneVariant?: 'counted' | 'soon';
 }) {
   const [doneKey, setDoneKey] = useState<string | null>(null);
   const [calls, setCalls] = useState(0);
@@ -96,6 +98,7 @@ function RolesDemo({
           if (!keepFreshOnNotify) setDoneKey(key);
         }}
         doneKey={doneKey}
+        doneVariant={doneVariant}
         status={status}
         primary={primary}
         baselineRegion={baselineRegion}
@@ -196,6 +199,22 @@ export const Done = meta.story({
       </Frame>
     );
   },
+});
+
+export const DoneCounted = meta.story({
+  render: () => (
+    <Frame>
+      <AlertCard
+        filters={baseSearch()}
+        query="design systems"
+        context={SAMPLE_ASK_CONTEXT}
+        onNotify={() => undefined}
+        doneKey={searchKey(baseSearch(), 'design systems')}
+        doneVariant="counted"
+        baselineRegion="Europe"
+      />
+    </Frame>
+  ),
 });
 
 export const DoneThenSearchChanged = meta.story({

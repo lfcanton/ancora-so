@@ -39,6 +39,13 @@ export interface AlertCardRolesProps extends AlertCardSharedProps {
   onNotify: (key: string) => void;
   /** Canonical key of the search already noted; only that exact search shows thanks. */
   doneKey?: string | null;
+  /**
+   * Done line variant (W6). `'counted'` says "We counted your interest." only
+   * when the page actually dispatched the alert beacon; otherwise (the default)
+   * it keeps the R1 line "Alerts are coming soon. We haven't saved anything."
+   * Principle 1: never claim a count that was not sent.
+   */
+  doneVariant?: 'counted' | 'soon';
   status?: AlertCardStatus;
   /**
    * Region the page opened with from location. Choosing the same region is not
@@ -242,6 +249,7 @@ function RolesCard(props: AlertCardRolesProps) {
     context,
     onNotify,
     doneKey = null,
+    doneVariant = 'soon',
     status = 'idle',
     primary = true,
     baselineRegion = 'all',
@@ -287,7 +295,9 @@ function RolesCard(props: AlertCardRolesProps) {
               <Icon name="bell" size={16} />
             </span>
             <p data-alert-thanks-text="" className={SENTENCE_CLASSES}>
-              Alerts are coming soon. We haven&apos;t saved anything.
+              {doneVariant === 'counted'
+                ? 'We counted your interest.'
+                : "Alerts are coming soon. We haven't saved anything."}
             </p>
           </>
         ) : null}

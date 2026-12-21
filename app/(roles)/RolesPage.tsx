@@ -6,6 +6,7 @@
  * same route and view model.
  */
 import { requestNow } from '@/lib/data';
+import { beaconCountsEvents } from '@/lib/metrics';
 import { loadRolesView } from '@/lib/roles-page/empty';
 import type { LoadOptions } from '@/lib/roles-page/load';
 import type { RolesViewModel } from '@/lib/roles-page/view';
@@ -39,6 +40,7 @@ export function RolesPage({
     regionBucket: resolved.regionFromLocation,
     ...(source !== undefined ? { source } : {}),
   });
+  const countsEvents = beaconCountsEvents();
 
   return (
     <RolesPageClient
@@ -46,6 +48,7 @@ export function RolesPage({
       initialView={initialView}
       regionFromLocation={resolved.regionFromLocation}
       regionBucket={regionBucket}
+      beaconCountsEvents={countsEvents}
     />
   );
 }

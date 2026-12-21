@@ -44,6 +44,8 @@ import {
   type Region,
   type ResolvedRoute,
 } from '@/lib/filters';
+import { useBeaconClient } from '@/lib/metrics/client';
+import { alertFilterHash } from '@/lib/metrics/hash';
 import { alertInterestKey } from '@/lib/roles-page/alertKey';
 import {
   canonicalUrl,
@@ -82,6 +84,8 @@ export const ROLES_DELAYED_EMPTY_TITLE =
   "Roles can't be confirmed right now";
 export const ROLES_MIN_SKELETON_ROWS = 3;
 export const ROLES_MAX_SKELETON_ROWS = 8;
+/** A settled results state must stay current this long before a view counts. */
+export const BEACON_VIEW_SETTLE_MS = 1_000;
 
 function focusResultsRegion(): void {
   document
@@ -193,6 +197,12 @@ export interface RolesPageClientProps {
   regionFromLocation: Region | null;
   /** Bucket slug from the internal rewrite, or null. */
   regionBucket: string | null;
+  /**
+   * True only when the active server beacon sink stores events (derived from
+   * the sink in the server render). The done line says "We counted your
+   * interest." only when this is true and the beacon was dispatched.
+   */
+  beaconCountsEvents: boolean;
   /** Test seams: a fake loader and injected clock for unit/RTL tests. */
   load?: RolesLoader;
   now?: UseRolesControllerOptions['now'];
@@ -203,6 +213,7 @@ export function RolesPageClient({
   initialView,
   regionFromLocation,
   regionBucket,
+  beaconCountsEvents,
   load,
   now,
 }: RolesPageClientProps) {
@@ -217,9 +228,11 @@ export function RolesPageClient({
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const lastInterestKeyRef = useRef<string | null>(null);
   const dropLockRef = useRef(false);
+  const beacon = useBeaconClient();
   const [railOpen, setRailOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);
+  const [doneVariant, setDoneVariant] = useState<'counted' | 'soon'>('soon');
   const [loadingVisible, setLoadingVisible] = useState(false);
   const [clientClock, setClientClock] = useState<ClientClock>(() => {
     const anchorMs = Date.now();
@@ -422,6 +435,7 @@ export function RolesPageClient({
 
   const loading = pending && (loadingVisible || pendingAfterError);
   const copy = useMemo(() => scopeCopy(state.scope), [state.scope]);
+  const effectiveRegion = effectiveRegionFor(state, regionBucket);
   const isErrorState =
     failed ||
     currentView.status === 'error' ||
@@ -532,17 +546,44 @@ export function RolesPageClient({
     }
   }, [isPhone]);
 
+  // One anonymous view beacon per canonical state key per mount, only after a
+  // successful (non-error, non-loading) render has stayed the current settled
+  // state for the settle delay. Each keystroke state resets the timer, so a
+  // typed query counts once on its final settled state; a delayed empty
+  // result (stale snapshot) is never counted. The client's per-mount key set
+  // still dedupes refetches and returns to already counted states.
+  const viewCounted =
+    !pending &&
+    !failed &&
+    (currentView.status === 'ready' ||
+      (currentView.status === 'empty' && !currentView.delayed));
+  useEffect(() => {
+    if (!viewCounted) return undefined;
+    const timer = window.setTimeout(() => {
+      beacon.sendView(effectiveRegion, listUrl);
+    }, BEACON_VIEW_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [beacon, effectiveRegion, listUrl, viewCounted]);
+
   const notifyAlert = useCallback(
     (key: string) => {
       lastInterestKeyRef.current = alertInterestKey({
         scope: state.scope,
         filters: state.filters,
         q: state.q,
-        region: effectiveRegionFor(state, regionBucket),
+        region: effectiveRegion,
       });
+      const hash = alertFilterHash({
+        scope: state.scope,
+        filters: state.filters,
+        q: state.q,
+        region: effectiveRegion,
+      });
+      const dispatched = beacon.sendAlert(hash);
+      setDoneVariant(beaconCountsEvents && dispatched ? 'counted' : 'soon');
       setDoneKey(key);
     },
-    [state, regionBucket],
+    [state, effectiveRegion, beacon, beaconCountsEvents],
   );
 
   const facets = view?.facets ?? emptyFilterFacets();
@@ -849,6 +890,7 @@ export function RolesPageClient({
             baselineRegion={locationDefaultRegion}
             onNotify={notifyAlert}
             doneKey={doneKey}
+            doneVariant={doneVariant}
             className="jb:mb-(--jb-stack-block)"
           />
           <div

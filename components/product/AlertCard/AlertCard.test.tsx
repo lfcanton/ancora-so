@@ -209,6 +209,39 @@ describe('AlertCard roles variant', () => {
     ).toBeNull();
   });
 
+  test('doneVariant counted says "We counted your interest."; default keeps the R1 soon line', () => {
+    const filters = baseSearch();
+    const query = 'design systems';
+    const key = searchKey(filters, query);
+    const { unmount } = render(
+      <AlertCard
+        filters={filters}
+        query={query}
+        context={SAMPLE_ASK_CONTEXT}
+        onNotify={() => undefined}
+        doneKey={key}
+        doneVariant="counted"
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'We counted your interest.',
+    );
+    unmount();
+
+    render(
+      <AlertCard
+        filters={filters}
+        query={query}
+        context={SAMPLE_ASK_CONTEXT}
+        onNotify={() => undefined}
+        doneKey={key}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      "Alerts are coming soon. We haven't saved anything.",
+    );
+  });
+
   test('focuses the thanks region only after pressing the card button', () => {
     const filters = baseSearch();
     const query = 'design systems';
