@@ -11,6 +11,8 @@ Build: {exact API and behaviour, 4–10 bullets, each testable}.
 
 Usual musts (factory audit 2026-12-20; the blocks repeated in rows 8, 9, 10b, W3a2, W3b): after any activation that unmounts or hides the control (Retry, Clear, Reset, close) focus lands on a named target, never `body`; one shared breakpoint source (import the exported constant or media query, never a second literal); no wall-clock in tests or components (pass `now`); a pending or loading state is never shown as a final answer (no empty-state, suggestion or count while a request is in flight).
 
+Claims on screen (factory audit 2026-12-21; the first Checker pass blocked W6, W9, W11 and W13 on this): before reporting, list every word the UI, a script's output or a note shows that says live, sent, counted, checked, measured, fresh or a number or time, and next to each the code flag or value it is computed from. A word with no flag behind it, or a label that states a target instead of the measured value, is a defect. Also: run the full `npm run e2e` at most twice per round (once before the final report); use targeted specs in between.
+
 Rules:
 - Tokens only (lint must pass); spacing uses the named roles; hairlines are shadows that add no pixel; focus ring only on `focus-visible`, using the ring tokens.
 - One story per listed state; every component has a sibling story.
