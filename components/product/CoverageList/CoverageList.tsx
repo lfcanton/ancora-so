@@ -9,8 +9,11 @@ import { RowList, type RowListGroup } from '../../primitives/RowList';
 import { Section } from '../../primitives/Section';
 import { Surface } from '../../primitives/Surface';
 import {
+  coverageAgeHours,
+  coverageCheckedFallbackLabel,
   coverageOpenRoles,
   coverageStatusLabel,
+  deriveCoverageStatus,
   filterCoverageCompanies,
   formatCadence,
   formatCoverageAge,
@@ -66,30 +69,41 @@ export interface CoverageListProps {
   /** Opens the Suggest a company panel (the no-match "Suggest it" link and the CTA). */
   onSuggest?: (trigger?: HTMLElement | null) => void;
   onRetry?: () => void;
+  /**
+   * Page-anchored clock in milliseconds (`useAnchoredNow`, or NaN before
+   * hydration). When finite, relative ages derive from `checkedAt`; before
+   * hydration a neutral absolute UTC time is printed instead.
+   */
+  now?: number;
   emptyDescription?: ReactNode;
   emptyActions?: ReactNode;
   errorState?: ReactNode;
   className?: string;
 }
 
-function inlineMeta(company: CoverageCompany): ReactNode {
+function inlineMeta(
+  company: CoverageCompany,
+  status: CompanyStatus,
+  age: number | null,
+  fallback: string | undefined,
+): ReactNode {
   const ats = company.hiringSystem?.trim() || 'Not stated';
   const country = company.country?.trim() || 'Not stated';
   const openCount = coverageOpenRoles(company);
-  const age = formatCoverageAge(company.checkedAgeHours);
+  const ageLabel = formatCoverageAge(age, fallback);
   const cadence = formatCadence(company.cadence);
 
   let detail: string;
-  if (company.status === 'checking') {
+  if (status === 'checking') {
     detail = 'first check pending';
-  } else if (company.status === 'unreachable') {
+  } else if (status === 'unreachable') {
     detail = `roles hidden · ${
-      age === 'Not yet' ? 'not checked yet' : `checked ${age}`
+      ageLabel === 'Not yet' ? 'not checked yet' : `checked ${ageLabel}`
     }${cadence ? ` · ${cadence}` : ''}`;
   } else {
-    detail = `${openCount} open · checked ${age === 'Not yet' ? 'time not stated' : age}${
-      cadence ? ` · ${cadence}` : ''
-    }`;
+    detail = `${openCount} open · checked ${
+      ageLabel === 'Not yet' ? 'time not stated' : ageLabel
+    }${cadence ? ` · ${cadence}` : ''}`;
   }
 
   return (
@@ -109,20 +123,34 @@ function CoverageRow({
   company,
   selected,
   panelId,
+  now,
   onOpen,
 }: {
   company: CoverageCompany;
   selected: boolean;
   panelId: string;
+  now?: number;
   onOpen?: CoverageListProps['onOpen'];
 }) {
   const ats = company.hiringSystem?.trim() || 'Not stated';
   const country = company.country?.trim() || 'Not stated';
   const openCount = coverageOpenRoles(company);
-  const openText = company.status === 'active' ? String(openCount) : '–';
-  const checked = formatCoverageChecked(company);
-  const checkedUnknown = typeof company.checkedAgeHours !== 'number';
-  const statusLabel = coverageStatusLabel(company.status);
+  const ageHours = coverageAgeHours(company, now);
+  const hydrated = typeof now === 'number' && Number.isFinite(now);
+  const fallback = hydrated
+    ? undefined
+    : coverageCheckedFallbackLabel(company.checkedAt);
+  // Before hydration a known checkedAt prints the neutral UTC fallback, not
+  // the server-computed relative age; grouping still uses the server age.
+  const displayAgeHours = hydrated || fallback === undefined ? ageHours : null;
+  const status = deriveCoverageStatus(company, now);
+  const openText = status === 'active' ? String(openCount) : '–';
+  const checked = formatCoverageChecked(company, {
+    hours: displayAgeHours,
+    fallback,
+  });
+  const checkedUnknown = displayAgeHours === null && fallback === undefined;
+  const statusLabel = coverageStatusLabel(status);
 
   return (
     <Row
@@ -136,7 +164,7 @@ function CoverageRow({
         />
       }
       title={company.name}
-      subtitle={inlineMeta(company)}
+      subtitle={inlineMeta(company, status, displayAgeHours, fallback)}
       selected={selected}
       expanded={selected}
       controls={panelId}
@@ -170,7 +198,7 @@ function CoverageRow({
           </span>
           <span data-coverage-col="status" className={COL_STATUS}>
             <span className="jb:inline-flex jb:items-center jb:gap-2">
-              <Mark of="status" size={16} status={STATUS_MARK[company.status]} />
+              <Mark of="status" size={16} status={STATUS_MARK[status]} />
               <span className="jb:text-text-secondary">{statusLabel}</span>
             </span>
           </span>
@@ -223,6 +251,7 @@ export function CoverageList({
   onOpen,
   onSuggest,
   onRetry,
+  now,
   emptyDescription,
   emptyActions,
   errorState,
@@ -240,7 +269,7 @@ export function CoverageList({
     effectiveStatus === 'ready' || effectiveStatus === 'empty'
       ? filterCoverageCompanies(companies, query)
       : [];
-  const groups = groupCoverageCompanies(filtered);
+  const groups = groupCoverageCompanies(filtered, now);
   const noMatch =
     effectiveStatus === 'ready' && filtered.length === 0 && trimmedQuery.length > 0;
   const headingCount =
@@ -264,6 +293,7 @@ export function CoverageList({
         company={company}
         selected={selectedId === company.id}
         panelId={panelId}
+        now={now}
         onOpen={onOpen}
       />
     )),

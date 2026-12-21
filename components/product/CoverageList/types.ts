@@ -54,6 +54,12 @@ export interface CoverageCompany {
   roles?: readonly CompanyRole[];
   /** Hours since the newest healthy fetch among all approved boards (C7). */
   checkedAgeHours?: number | null;
+  /**
+   * ISO time of the newest healthy fetch among all approved boards (C7).
+   * When present with the page's anchored `now`, relative ages are derived
+   * from it; before hydration the UI prints a neutral absolute UTC time.
+   */
+  checkedAt?: string | null;
   /** Board cadence, for example "15 min" (rendered "every 15 min") or "every 15 min". */
   cadence?: string | null;
   website?: string | null;

@@ -78,6 +78,10 @@ export function CompaniesBar({
       className={[
         'jb:sticky jb:top-(--jb-header-height) jb:z-(--jb-z-index-sticky)',
         'jb:-mx-(--jb-page-gutter) jb:-mt-(--jb-page-top) jb:min-w-[0px]',
+        // Row W8 / backlog 83: compensate the rest (16/16) vs stuck (12/12)
+        // padding difference on the root, as StickyBar does, so the page
+        // below the bar never jumps when it sticks.
+        stuck ? 'jb:pb-(--jb-stack-related)' : '',
         className,
       ]
         .filter(Boolean)

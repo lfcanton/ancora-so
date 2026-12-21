@@ -58,6 +58,9 @@ export function CompaniesCta({
     const root = rootRef.current;
     if (!root) return;
     root.removeAttribute('data-ready');
+    // Backlog 83 (15-3): clear the compact state before measuring so the
+    // sentence height is read at its natural size after a resize/rotation.
+    root.removeAttribute('data-compact');
     root.style.setProperty('--jb-cta-c', '0.0000');
     const sentence = root.querySelector<HTMLElement>('[data-alert-sentence]');
     if (sentence) {

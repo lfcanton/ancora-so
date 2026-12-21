@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { Button } from '../../primitives/Button';
@@ -44,6 +45,8 @@ export interface SuggestFormProps {
   onClose?: () => void;
   /** Called after "Suggest another" resets the form; the parent returns status to idle. */
   onSuggestAnother?: () => void;
+  /** Error copy for the `error` status (W8 passes the honest unavailable line). */
+  errorMessage?: ReactNode;
   /** Initial values for catalogue states and tests; the fields stay uncontrolled after mount. */
   initialUrl?: string;
   initialNote?: string;
@@ -64,6 +67,8 @@ export const SUGGEST_RATE_LIMITED_COPY =
   "You've reached today's limit of 5 suggestions. Try again tomorrow.";
 export const SUGGEST_ERROR_COPY =
   "We couldn't send that just now. Please try again in a moment.";
+export const SUGGEST_UNAVAILABLE_COPY =
+  "Suggestions are coming soon. We haven't saved anything.";
 
 const ROOT_CLASSES = [
   'jb:relative jb:box-border jb:w-full jb:overflow-auto jb:overscroll-contain',
@@ -143,6 +148,7 @@ export function SuggestForm({
   onDone,
   onClose,
   onSuggestAnother,
+  errorMessage,
   initialUrl = '',
   initialNote = '',
   initialHoneypot = '',
@@ -152,6 +158,9 @@ export function SuggestForm({
   className,
 }: SuggestFormProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const thanksRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const limitedRef = useRef<HTMLParagraphElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const pressedSubmitRef = useRef(false);
   const pendingFormFocusRef = useRef(false);
@@ -171,7 +180,8 @@ export function SuggestForm({
       if (pressedSubmitRef.current) {
         pressedSubmitRef.current = false;
         pendingFormFocusRef.current = false;
-        focusPrimary();
+        // W8 brief: focus after done goes to the status text itself.
+        thanksRef.current?.focus({ preventScroll: true });
       } else if (pendingFormFocusRef.current) {
         pendingFormFocusRef.current = false;
       }
@@ -183,6 +193,16 @@ export function SuggestForm({
         );
         input?.focus({ preventScroll: true });
       }
+    } else if (status === 'error') {
+      if (pressedSubmitRef.current) {
+        pressedSubmitRef.current = false;
+        errorRef.current?.focus({ preventScroll: true });
+      }
+    } else if (status === 'rate-limited') {
+      if (pressedSubmitRef.current) {
+        pressedSubmitRef.current = false;
+        limitedRef.current?.focus({ preventScroll: true });
+      }
     }
   }, [focusPrimary, status]);
 
@@ -191,8 +211,24 @@ export function SuggestForm({
       const fallback = document.querySelector<HTMLElement>(
         '[data-alert-card="cta"] [data-alert-action]',
       );
+      const searchField = document.querySelector<HTMLElement>(
+        '[data-companies-bar] input[type="search"], input[name="company-search"]',
+      );
+      const firstRow = document.querySelector<HTMLElement>(
+        '[data-coverage-list] [data-row-button]',
+      );
       action?.();
-      const target = returnFocusRef?.current ?? fallback;
+      const refTarget = returnFocusRef?.current?.isConnected
+        ? returnFocusRef.current
+        : null;
+      // If the opener unmounted (for example the compact bar button after
+      // scrolling back up), prefer the Companies search field or the list
+      // over any fallback control; the CTA action is only for standalone
+      // catalogue renders with no page around them.
+      const target = [refTarget, searchField, firstRow, fallback].find(
+        (candidate): candidate is HTMLElement =>
+          candidate instanceof HTMLElement && candidate.isConnected,
+      );
       focusWhenVisible(target);
     },
     [returnFocusRef],
@@ -275,7 +311,13 @@ export function SuggestForm({
         <h2 ref={titleRef} tabIndex={-1} className={HEADING_CLASSES}>
           Thanks
         </h2>
-        <p role="status" className={SUBTITLE_CLASSES}>
+        <p
+          ref={thanksRef}
+          role="status"
+          tabIndex={-1}
+          data-suggest-thanks=""
+          className={`${SUBTITLE_CLASSES} jb:outline-none`}
+        >
           {SUGGEST_THANKS_COPY}
         </p>
         <div className={`jb:mt-(--jb-stack-block) ${ACTIONS_CLASSES}`}>
@@ -333,7 +375,7 @@ export function SuggestForm({
           placeholder="https://jobs.example.com…"
           autoComplete="url"
           required
-          disabled={status === 'sending'}
+          readOnly={status === 'sending'}
           defaultValue={resetDefaults ? '' : initialUrl}
           error={urlError}
           onValueChange={(value) => {
@@ -354,7 +396,7 @@ export function SuggestForm({
           label="Note (optional)"
           placeholder="e.g. they hire product designers in Lisbon…"
           maxLength={SUGGEST_NOTE_MAX_LENGTH}
-          disabled={status === 'sending'}
+          readOnly={status === 'sending'}
           defaultValue={resetDefaults ? '' : initialNote}
         />
         <input
@@ -368,15 +410,23 @@ export function SuggestForm({
           className="jb:sr-only"
         />
         {status === 'error' ? (
-          <p role="alert" data-suggest-error="" className={STATUS_CLASSES}>
-            {SUGGEST_ERROR_COPY}
+          <p
+            ref={errorRef}
+            role="alert"
+            tabIndex={-1}
+            data-suggest-error=""
+            className={`${STATUS_CLASSES} jb:outline-none`}
+          >
+            {errorMessage ?? SUGGEST_ERROR_COPY}
           </p>
         ) : null}
         {status === 'rate-limited' ? (
           <p
+            ref={limitedRef}
             role="status"
+            tabIndex={-1}
             data-suggest-rate-limited=""
-            className={STATUS_CLASSES}
+            className={`${STATUS_CLASSES} jb:outline-none`}
           >
             {SUGGEST_RATE_LIMITED_COPY}
           </p>
@@ -393,10 +443,10 @@ export function SuggestForm({
             variant="primary"
             type="submit"
             loading={status === 'sending'}
-            disabled={status === 'sending' || status === 'rate-limited'}
+            disabled={status === 'rate-limited'}
             className={TOUCH_HIT_CLASSES}
           >
-            Suggest company
+            {status === 'sending' ? 'Sending…' : 'Suggest company'}
           </Button>
         </div>
         <p data-suggest-note="" className={NOTE_CLASSES}>

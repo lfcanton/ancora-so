@@ -8,12 +8,14 @@ import {
   COVERAGE_ERROR_TITLE,
 } from './CoverageList';
 import {
+  deriveCoverageStatus,
   filterCoverageCompanies,
   formatCadence,
   formatCoverageChecked,
   groupCoverageCompanies,
   normalizeCompanyText,
 } from './format';
+import type { CoverageCompany } from './types';
 
 afterEach(() => {
   cleanup();
@@ -228,5 +230,107 @@ describe('Coverage formatting helpers', () => {
       '2 h ago · every 15 min',
     );
     expect(formatCoverageChecked(SAMPLE_COMPANIES[1])).toBe('Not yet · every 1 h');
+  });
+});
+
+describe('CoverageList grouping from age and status together (backlog 82 a)', () => {
+  const base: CoverageCompany = {
+    id: 'x',
+    name: 'Active But Stale',
+    status: 'active',
+    checkedAgeHours: 2,
+    cadence: '15 min',
+    openRoles: 3,
+    hiringSystem: 'Greenhouse',
+    country: 'Germany',
+  };
+  const companies: CoverageCompany[] = [
+    { ...base, id: 'stale-null', name: 'Active Null Age', checkedAgeHours: null },
+    { ...base, id: 'stale-9h', name: 'Active Nine Hours', checkedAgeHours: 9 },
+    {
+      ...base,
+      id: 'checking-null',
+      name: 'Candidate Only',
+      status: 'checking',
+      checkedAgeHours: null,
+      openRoles: 0,
+    },
+    { ...base, id: 'fresh', name: 'Fresh Active', checkedAgeHours: 7.99 },
+  ];
+
+  test('derives each company status from status and age', () => {
+    expect(deriveCoverageStatus(companies[0])).toBe('unreachable');
+    expect(deriveCoverageStatus(companies[1])).toBe('unreachable');
+    expect(deriveCoverageStatus(companies[2])).toBe('checking');
+    expect(deriveCoverageStatus(companies[3])).toBe('active');
+  });
+
+  test('an active company with null or >= 8 h age goes to Unreachable; candidate-only with null stays Checking', () => {
+    const groups = groupCoverageCompanies(companies);
+    expect(
+      groups.map((group) => [
+        group.status,
+        group.companies.map((company) => company.id),
+      ]),
+    ).toEqual([
+      ['unreachable', ['stale-null', 'stale-9h']],
+      ['checking', ['checking-null']],
+      ['active', ['fresh']],
+    ]);
+    render(<CoverageList companies={companies} />);
+    expect(
+      screen.getByRole('heading', { name: /Unreachable\s*2/ }),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Checking\s*1/ })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: /Checked in the last 8 hours\s*1/ }),
+    ).toBeTruthy();
+    const rowFor = (name: string) =>
+      screen.getByRole('button', { name }).closest('li') as HTMLElement;
+    expect(
+      rowFor('Active Null Age').querySelector('[data-coverage-col="open"]')
+        ?.textContent,
+    ).toBe('–');
+    expect(
+      rowFor('Active Nine Hours').querySelector('[data-coverage-col="open"]')
+        ?.textContent,
+    ).toBe('–');
+    expect(
+      rowFor('Fresh Active').querySelector('[data-coverage-col="open"]')
+        ?.textContent,
+    ).toBe('3');
+    expect(
+      rowFor('Active Null Age').querySelector('[data-coverage-col="status"]')
+        ?.textContent,
+    ).toBe('Unreachable');
+  });
+
+  test('checkedAt with the anchored now recomputes relative age; before hydration it prints a neutral absolute UTC time', () => {
+    const timed: CoverageCompany[] = [
+      {
+        ...base,
+        id: 'timed',
+        name: 'Timed Co',
+        checkedAt: '2026-12-20T12:00:00.000Z',
+        checkedAgeHours: 2,
+      },
+    ];
+    const { rerender } = render(
+      <CoverageList companies={timed} now={Number.NaN} />,
+    );
+    const checkedCell = () =>
+      screen
+        .getByRole('button', { name: 'Timed Co' })
+        .closest('li')
+        ?.querySelector('[data-coverage-col="checked"]')?.textContent ?? '';
+    expect(checkedCell()).toBe('Dec 20, 12:00 UTC · every 15 min');
+    expect(checkedCell()).not.toMatch(/\b\d+\s+(?:min|h|d)\s+ago\b/);
+    rerender(
+      <CoverageList
+        companies={timed}
+        now={Date.parse('2026-12-20T14:00:00.000Z')}
+      />,
+    );
+    expect(checkedCell()).toBe('2 h ago · every 15 min');
   });
 });

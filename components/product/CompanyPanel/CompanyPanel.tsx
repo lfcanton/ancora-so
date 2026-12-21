@@ -17,8 +17,11 @@ import {
   type JobCompany,
 } from '../FactsBody';
 import {
+  coverageAgeHours,
+  coverageCheckedFallbackLabel,
   coverageOpenRoles,
   coverageWebsiteHref,
+  deriveCoverageStatus,
   formatCadence,
   formatCoverageAge,
 } from '../CoverageList/format';
@@ -31,6 +34,12 @@ export interface CompanyPanelProps {
   onClose: () => void;
   /** The company button that opened the panel; receives focus on close. */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /**
+   * Page-anchored clock in milliseconds (NaN before hydration). With a finite
+   * `now` and `checkedAt`, the status line uses the recomputed age; before
+   * hydration it prints a neutral absolute UTC time instead of a relative age.
+   */
+  now?: number;
   className?: string;
 }
 
@@ -72,22 +81,30 @@ function present(value: string | number | null | undefined): boolean {
   return String(value).trim().length > 0;
 }
 
-function statusLine(company: CoverageCompany): string {
-  const age = formatCoverageAge(company.checkedAgeHours);
-  const hasAge = typeof company.checkedAgeHours === 'number' && Number.isFinite(company.checkedAgeHours);
+function statusLine(
+  company: CoverageCompany,
+  status: CompanyStatus,
+  ageHours: number | null,
+  fallback: string | undefined,
+): string {
+  const age = formatCoverageAge(ageHours, fallback);
+  const hasAge = ageHours !== null || fallback !== undefined;
   const ats = company.hiringSystem?.trim();
   const cadence = formatCadence(company.cadence);
   const cadencePart = cadence ? ` · ${cadence}` : '';
-  if (company.status === 'active') {
+  if (status === 'active') {
     return `${hasAge ? `Checked ${age}` : 'Checked time not stated'}${
       ats ? ` at ${ats}` : ''
     }${cadencePart}`;
   }
-  if (company.status === 'unreachable') {
+  if (status === 'unreachable') {
+    const stale = fallback !== undefined
+      ? `last checked ${fallback}`
+      : ageHours !== null
+        ? `for ${formatFuseAge(ageHours)}`
+        : null;
     return `${
-      hasAge && typeof company.checkedAgeHours === 'number'
-        ? `Unreachable for ${formatFuseAge(company.checkedAgeHours)}`
-        : 'Unreachable'
+      stale === null ? 'Unreachable' : `Unreachable ${stale}`
     } · its roles are hidden until we can check again${cadencePart}`;
   }
   return `First check pending${ats ? ` at ${ats}` : ''}${cadencePart}`;
@@ -111,6 +128,7 @@ export function CompanyPanel({
   id = 'company-panel',
   onClose,
   returnFocusRef,
+  now,
   className,
 }: CompanyPanelProps) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -122,11 +140,28 @@ export function CompanyPanel({
   }, [company.id]);
 
   const close = useCallback(() => {
-    const fallback = document.querySelector<HTMLElement>(
+    // Backlog 83 / row 15-4: a detached opener must never win over the
+    // fallback (focus would drop to body). Prefer the still-connected opener,
+    // then its selected row, then the Companies search field, then a row.
+    const selectedRow = document.querySelector<HTMLElement>(
       '[data-coverage-list] [data-row-button][aria-expanded="true"]',
     );
+    const searchField = document.querySelector<HTMLElement>(
+      '[data-companies-bar] input[type="search"], input[name="company-search"]',
+    );
+    const firstRow = document.querySelector<HTMLElement>(
+      '[data-coverage-list] [data-row-button]',
+    );
     onClose();
-    const target = returnFocusRef?.current ?? fallback;
+    const refTarget = returnFocusRef?.current?.isConnected
+      ? returnFocusRef.current
+      : null;
+    const candidates = [refTarget, selectedRow, searchField, firstRow];
+    const target =
+      candidates.find(
+        (candidate): candidate is HTMLElement =>
+          candidate instanceof HTMLElement && candidate.isConnected,
+      ) ?? null;
     focusWhenVisible(target);
   }, [onClose, returnFocusRef]);
 
@@ -151,7 +186,14 @@ export function CompanyPanel({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [close, id]);
 
-  const statusText = statusLine(company);
+  const ageHours = coverageAgeHours(company, now);
+  const hydrated = typeof now === 'number' && Number.isFinite(now);
+  const fallback = hydrated
+    ? undefined
+    : coverageCheckedFallbackLabel(company.checkedAt);
+  const displayAgeHours = hydrated || fallback === undefined ? ageHours : null;
+  const status = deriveCoverageStatus(company, now);
+  const statusText = statusLine(company, status, displayAgeHours, fallback);
   const website = company.website?.trim();
   const credit = wikidataCredit({
     name: company.name,
@@ -177,13 +219,13 @@ export function CompanyPanel({
   const roles = company.roles ?? [];
   const openCount = coverageOpenRoles(company);
   let rolesBody: ReactNode;
-  if (company.status === 'checking') {
+  if (status === 'checking') {
     rolesBody = (
       <p data-company-roles-empty="checking" className={NOTE}>
         We haven&apos;t read its roles yet.
       </p>
     );
-  } else if (company.status === 'unreachable') {
+  } else if (status === 'unreachable') {
     rolesBody = (
       <p data-company-roles-empty="unreachable" className={NOTE}>
         Hidden while we can&apos;t reach its hiring page, so nothing shown can be
@@ -264,10 +306,10 @@ export function CompanyPanel({
       </div>
 
       <div
-        data-company-status={company.status}
+        data-company-status={status}
         className="jb:mt-(--jb-stack-related) jb:flex jb:flex-wrap jb:items-center jb:gap-(--jb-inline-pair) jb:text-button-label jb:text-text-secondary"
       >
-        <Mark of="status" size={16} status={STATUS_MARK[company.status]} />
+        <Mark of="status" size={16} status={STATUS_MARK[status]} />
         <span>{statusText}</span>
       </div>
 
@@ -296,7 +338,7 @@ export function CompanyPanel({
 
       <h3 data-company-roles-heading="" className={SECTION_HEADING}>
         <span>Open design roles</span>
-        {company.status === 'active' ? (
+        {status === 'active' ? (
           <Count as="number">{openCount}</Count>
         ) : null}
       </h3>

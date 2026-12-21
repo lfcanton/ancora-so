@@ -29,14 +29,18 @@ export {
 } from './types';
 export type { CompanyStatus, CompanyRole, CoverageCompany } from './types';
 export {
+  COVERAGE_ACTIVE_WINDOW_HOURS,
   normalizeCompanyText,
   filterCoverageCompanies,
+  coverageAgeHours,
+  deriveCoverageStatus,
   groupCoverageCompanies,
   coverageStatusLabel,
   coverageOpenRoles,
   formatCadence,
   formatCoverageAge,
+  coverageCheckedFallbackLabel,
   formatCoverageChecked,
   coverageWebsiteHref,
 } from './format';
-export type { CoverageGroup } from './format';
+export type { CoverageCheckedOptions, CoverageGroup } from './format';

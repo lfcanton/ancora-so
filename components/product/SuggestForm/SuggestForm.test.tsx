@@ -196,10 +196,10 @@ describe('SuggestForm', () => {
       honeypot: '',
     });
     expect(screen.getByRole('heading', { name: 'Thanks' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe(SUGGEST_THANKS_COPY);
-    expect(document.activeElement).toBe(
-      screen.getByRole('heading', { name: 'Thanks' }),
-    );
+    const thanksStatus = screen.getByRole('status');
+    expect(thanksStatus.textContent).toBe(SUGGEST_THANKS_COPY);
+    // W8: focus after done goes to the status text itself.
+    expect(document.activeElement).toBe(thanksStatus);
 
     await user.click(screen.getByRole('button', { name: 'Suggest another' }));
     const resetUrl = screen.getByLabelText('Careers page') as HTMLInputElement;
@@ -228,15 +228,18 @@ describe('SuggestForm', () => {
         onSubmit={onSubmit}
       />,
     );
-    const submit = screen.getByRole('button', { name: 'Suggest company' });
+    const submit = screen.getByRole('button', { name: 'Sending…' });
     expect(submit.getAttribute('aria-busy')).toBe('true');
     expect(submit.getAttribute('aria-disabled')).toBe('true');
-    expect(submit).toHaveProperty('disabled', true);
+    // W8 / backlog 83: the focused control is not natively disabled while
+    // sending, and "sending" has visible text.
+    expect(submit).toHaveProperty('disabled', false);
+    expect(screen.getByText('Sending…')).toBeTruthy();
     fireEvent.click(submit);
     const form = document.querySelector('[data-suggest-form-el]') as HTMLFormElement;
     fireEvent.submit(form);
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Careers page')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('Careers page')).toHaveProperty('readOnly', true);
     cleanup();
 
     render(
@@ -319,5 +322,36 @@ describe('SuggestForm', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  test('a detached opener falls back to the Companies search field before the CTA action', async () => {
+    const user = userEvent.setup();
+    const detached = document.createElement('button');
+    document.body.appendChild(detached);
+    const returnFocusRef = createRef<HTMLElement>();
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    returnFocusRef.current = opener;
+    opener.remove();
+    render(
+      <div>
+        <input name="company-search" />
+        <div data-alert-card="cta">
+          <button type="button" data-alert-action="primary">Suggest</button>
+        </div>
+        <SuggestForm
+          status="idle"
+          onSubmit={() => {}}
+          onCancel={() => {}}
+          onClose={() => {}}
+          returnFocusRef={returnFocusRef}
+        />
+      </div>,
+    );
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(
+      document.querySelector('input[name="company-search"]'),
+    );
+    detached.remove();
   });
 });
