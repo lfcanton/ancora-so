@@ -1,0 +1,44 @@
+{
+  "description": "Lighthouse mobile lab budget (row W13). Judged on the median of 3 runs per page; spreads are printed in test-results/lighthouse/report.json.",
+  "runsPerPage": 3,
+  "judge": "median",
+  "notes": {
+    "tbt": "TBT <= 200 ms is the lab proxy for INP (INP itself needs field data and is not measured by a lab run).",
+    "lcp": "AC-R1 hard budget: LCP <= 1,500 ms on / at mobile (not loosened). AC-R1's 50-card condition is not met by the fixture, which serves 26 cards, so LCP is judged on what the fixture serves (50-card state unproven). Other pages: LCP <= 2,500 ms.",
+    "totalJsBytes": "Home total JS transferred ceiling = measured baseline median 198,427 B + 10% = 218,269 B. Baseline measured 2026-12-21 with the fixture serving 26 cards (the fixture does not contain the 50-card state requested in the brief; no fixture data was added).",
+    "accessibilityScore": "Lighthouse accessibility category score >= 0.95 on every page is enforced: a failing score fails the run (it is checked beside the full axe page matrix in e2e/a11y-pages.spec.ts).",
+    "errorsInConsole": "Zero errors-in-console audit failures on every page (a 404 for /favicon.ico was removed by adding app/icon.svg from the draft brand symbol)."
+  },
+  "pages": {
+    "/": {
+      "fixtureCards": 50,
+      "lcpMs": 1500,
+      "cls": 0.1,
+      "tbtMs": 200,
+      "totalJsBytes": 218269,
+      "accessibilityScore": 0.95,
+      "errorsInConsole": 0
+    },
+    "/companies": {
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "tbtMs": 200,
+      "accessibilityScore": 0.95,
+      "errorsInConsole": 0
+    },
+    "/about": {
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "tbtMs": 200,
+      "accessibilityScore": 0.95,
+      "errorsInConsole": 0
+    },
+    "/jobs/p1-senior-product-designer": {
+      "lcpMs": 2500,
+      "cls": 0.1,
+      "tbtMs": 200,
+      "accessibilityScore": 0.95,
+      "errorsInConsole": 0
+    }
+  }
+}

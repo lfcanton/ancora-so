@@ -22,12 +22,12 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: 'journeys/**',
+      testIgnore: ['journeys/**', 'a11y-pages.spec.ts'],
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'journeys',
-      testMatch: 'journeys/**/*.spec.ts',
+      testMatch: ['journeys/**/*.spec.ts', 'a11y-pages.spec.ts'],
       // A retried journey would run against the same server with the same
       // visible state and fail again for the wrong reason.
       retries: 0,
