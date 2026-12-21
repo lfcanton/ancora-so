@@ -1,6 +1,5 @@
 'use client';
 
-import NextLink from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   useCallback,
@@ -827,7 +826,6 @@ export function RolesPageClient({
         header={
           <SiteHeader
             current="roles"
-            LinkComponent={NextLink}
             railToggle={{
               open: railOpen,
               onToggle: () => setRailOpen((open) => !open),

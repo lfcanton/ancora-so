@@ -488,12 +488,15 @@ function buildFixture(): SnapshotSource {
       ]),
     ),
   };
-  // Facet option lists are built from the rows visible at the cut (W1-9).
+  // Facet option lists are built from the rows visible around the fixture
+  // clock (W1-9): just before FIXTURE_NOW includes p18 (which expires at the
+  // clock) and p15/p27 (verified after cut_at but before now), so the option
+  // catalog keeps every city/country an active row can show.
   const visibleAtCut = activeRowsAt(
     rows,
     receiptsIndex.members,
     { boards: boardReceipts, members: memberReceipts },
-    cutMs,
+    BASE_TIME - 60 * 1000,
   );
   const catalog = buildCatalog(visibleAtCut);
   const facets = facetsForRows(visibleAtCut, catalog, cutMs);

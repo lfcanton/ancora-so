@@ -250,6 +250,17 @@ describe('client freshness helpers', () => {
     expect(ageMinutesAt('2026-12-20T10:00:00.000Z', 'nope')).toBeNull();
   });
 
+  test('W11-2 ageMinutesAt is 0 up to +5:00 and null beyond (+5:01, +6 min, +1 day)', () => {
+    const nowMs = Date.parse(FIXTURE_NOW);
+    const at = (seconds: number) =>
+      new Date(nowMs + seconds * 1000).toISOString();
+    expect(ageMinutesAt(at(4 * 60 + 59), nowMs)).toBe(0);
+    expect(ageMinutesAt(at(5 * 60), nowMs)).toBe(0);
+    expect(ageMinutesAt(at(5 * 60 + 1), nowMs)).toBeNull();
+    expect(ageMinutesAt(at(6 * 60), nowMs)).toBeNull();
+    expect(ageMinutesAt(at(24 * 60 * 60), nowMs)).toBeNull();
+  });
+
   test('checkedFallbackLabel is an absolute UTC label labelled UTC with no relative wording', () => {
     const label = checkedFallbackLabel('2026-12-20T10:42:00.000Z');
     expect(label).toBe('Dec 20, 10:42 UTC');

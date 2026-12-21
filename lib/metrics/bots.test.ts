@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { KNOWN_BOT_TOKENS, isKnownBot } from './bots';
+import { DESKTOP_CHROME_USER_AGENT } from '../../e2e/journeys/userAgent';
 
 describe('isKnownBot (W5)', () => {
   test('missing and blank user agents count as bots', () => {
@@ -43,6 +44,15 @@ describe('isKnownBot (W5)', () => {
         true,
       );
     }
+  });
+
+  test('W11-9 the journeys desktop Chrome UA is not a bot; HeadlessChrome is', () => {
+    expect(isKnownBot(DESKTOP_CHROME_USER_AGENT)).toBe(false);
+    expect(
+      isKnownBot(
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36',
+      ),
+    ).toBe(true);
   });
 
   test('ordinary browser user agents are not bots', () => {

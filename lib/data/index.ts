@@ -11,6 +11,7 @@ import { allRolesFilters, type FilterFacets, type FilterState } from '../filters
 import type { Scope } from '../scope';
 import { TAXONOMY, type Taxonomy } from '../taxonomy';
 import { FIXTURE_SOURCE } from './fixture';
+import { isVerifiedAhead } from '../freshness';
 import {
   activeRowsAt,
   ageHours,
@@ -65,7 +66,7 @@ export interface ResultRowWithReceipt extends ResultRow {
   verified_at: string;
   expires_at: string;
   /** Minutes since verified_at at the requested now; derived, never stored. */
-  checked_age_minutes: number;
+  checked_age_minutes: number | null;
 }
 
 export interface ResultsPayload {
@@ -80,7 +81,7 @@ export interface ResultsPayload {
 export interface JobReceiptView {
   verified_at: string;
   expires_at: string;
-  checked_age_minutes: number;
+  checked_age_minutes: number | null;
 }
 
 export interface JobPayload {
@@ -239,7 +240,10 @@ function errorResult(error: unknown): ErrorResult {
  * inclusive (`now >= expires_at`). A missing or invalid receipt fails closed.
  */
 export function isExpired(
-  member: { expires_at: string } | null | undefined,
+  member:
+    | { expires_at: string; verified_at?: string | null }
+    | null
+    | undefined,
   now: TimeInput,
 ): boolean {
   if (!member) return true;
@@ -247,6 +251,12 @@ export function isExpired(
   if (nowMs === null) return true;
   const expiresMs = Date.parse(member.expires_at);
   if (!Number.isFinite(expiresMs)) return true;
+  if (
+    typeof member.verified_at === 'string' &&
+    isVerifiedAhead(member.verified_at, nowMs)
+  ) {
+    return true;
+  }
   return nowMs >= expiresMs;
 }
 
@@ -399,6 +409,19 @@ export function getJob(
           title: row.title,
         };
       }
+      if (isVerifiedAhead(receipt.verified_at, nowMs)) {
+        // Backlog 124 / W11-2: a future receipt is not a real check time, so
+        // the unavailable state shows no time at all.
+        return {
+          status: 'unavailable',
+          reason: 'expired',
+          last_checked_at: null,
+          verified_at: null,
+          expires_at: null,
+          checked_age_minutes: null,
+          title: row.title,
+        };
+      }
       if (isExpired(receipt, nowMs)) {
         return {
           status: 'unavailable',
@@ -542,19 +565,21 @@ export function getCompanies(options: {
       (company) => {
         const boardStates = company.boards.map((board) => {
           const receipt = source.receipts.boards[board.id];
+          const age = receipt ? ageHours(receipt.verified_at, nowMs) : null;
+          // Backlog 124: a verified_at more than five minutes ahead is not
+          // stated: no fresh board, no age, Unreachable.
+          const validReceipt = receipt !== undefined && age !== null && Number.isFinite(age);
           const view: CompanyBoardView = {
             ...board,
-            verified_at: receipt?.verified_at ?? null,
-            expires_at: receipt?.expires_at ?? null,
-            checked_age_hours: receipt
-              ? ageHours(receipt.verified_at, nowMs)
-              : null,
+            verified_at: validReceipt ? receipt.verified_at : null,
+            expires_at: validReceipt ? receipt.expires_at : null,
+            checked_age_hours: validReceipt ? age : null,
           };
           return {
             view,
             tier: board.tier,
-            receipt,
-            fresh: receipt !== undefined && !isExpired(receipt, nowMs),
+            receipt: validReceipt ? receipt : undefined,
+            fresh: validReceipt && !isExpired(receipt, nowMs),
           };
         });
         const approved = boardStates.filter(
@@ -583,7 +608,10 @@ export function getCompanies(options: {
           verified_at: newestVerifiedAt,
           expires_at: newestExpiresAt,
           checked_age_hours: newestVerifiedAt
-            ? ageHours(newestVerifiedAt, nowMs)
+            ? (() => {
+                const age = ageHours(newestVerifiedAt, nowMs);
+                return Number.isFinite(age) ? age : null;
+              })()
             : null,
           open_roles: roles.length,
           roles,
@@ -665,6 +693,16 @@ export function resolveOut(
         return {
           status: 'unavailable',
           reason: 'missing_asset',
+          last_checked_at: null,
+          verified_at: null,
+          expires_at: null,
+          checked_age_minutes: null,
+        };
+      }
+      if (isVerifiedAhead(receipt.verified_at, nowMs)) {
+        return {
+          status: 'unavailable',
+          reason: 'expired',
           last_checked_at: null,
           verified_at: null,
           expires_at: null,

@@ -10,6 +10,11 @@
  * sink; the production default stores nothing and the route answers
  * `{ status: 'unavailable' }`, never `sent`.
  */
+import {
+  getOrRegisterSeamSuggestionSink,
+  isE2eEnabled,
+  type SeamEnv,
+} from '../e2e/seam';
 import { normalizeCareersUrl } from './careersUrl';
 import { isValidDay, stripControlChars } from './http';
 import {
@@ -158,6 +163,7 @@ export class InMemorySuggestionSink implements SuggestionSink {
 
   clear(): void {
     this.items = [];
+    (this.limiter as { clear?: () => void }).clear?.();
   }
 }
 
@@ -180,7 +186,16 @@ export function suggestionSinkIsAvailable(sink: SuggestionSink): boolean {
 /** Single swap point for the active sink. S1 replaces the production branch. */
 export function createDefaultSuggestionSink(
   nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: SeamEnv = process.env,
 ): SuggestionSink {
+  if (isE2eEnabled(env)) {
+    return getOrRegisterSeamSuggestionSink(
+      () =>
+        new InMemorySuggestionSink({
+          limiter: new InMemoryDailyRateLimiter(SUGGEST_DAILY_LIMIT),
+        }),
+    );
+  }
   if (nodeEnv === 'production') return new UnavailableSuggestionSink();
   return new InMemorySuggestionSink({
     limiter: new InMemoryDailyRateLimiter(SUGGEST_DAILY_LIMIT),

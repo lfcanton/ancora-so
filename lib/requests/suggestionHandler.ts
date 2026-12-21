@@ -14,6 +14,7 @@
  * Every response is small JSON `{ status }`, `Cache-Control: no-store`, never
  * echoes input and never carries a raw IP.
  */
+import { recordSeamRejection } from '../e2e/seam';
 import { normalizeCareersUrl } from './careersUrl';
 import {
   MAX_SUGGEST_REQUEST_BODY_BYTES,
@@ -71,23 +72,32 @@ export async function handleSuggestCompanyRequest(
       ...overrides,
     };
     const parsed = await readJsonObject(request, MAX_SUGGEST_REQUEST_BODY_BYTES);
-    if (!parsed.ok) return statusResponse(400, 'error');
+    if (!parsed.ok) {
+      recordSeamRejection('suggestion');
+      return statusResponse(400, 'error');
+    }
     const record = parsed.value;
     for (const key of Object.keys(record)) {
-      if (!ALLOWED_KEYS.has(key)) return statusResponse(400, 'error');
+      if (!ALLOWED_KEYS.has(key)) {
+        recordSeamRejection('suggestion');
+        return statusResponse(400, 'error');
+      }
     }
 
     // Honeypot: a non-empty `website` answers sent neutrally, stores nothing.
     if ('website' in record && record.website !== undefined) {
       if (typeof record.website !== 'string') {
+        recordSeamRejection('suggestion');
         return statusResponse(400, 'error');
       }
       if (record.website.length > 0) {
+        recordSeamRejection('suggestion');
         return statusResponse(200, 'sent');
       }
     }
 
     if (typeof record.name !== 'string') {
+      recordSeamRejection('suggestion');
       return statusResponse(400, 'error');
     }
     const name = stripControlChars(record.name).trim();
@@ -95,32 +105,43 @@ export async function handleSuggestCompanyRequest(
       name.length < MIN_SUGGESTION_NAME_LENGTH ||
       name.length > MAX_SUGGESTION_NAME_LENGTH
     ) {
+      recordSeamRejection('suggestion');
       return statusResponse(400, 'error');
     }
 
     if (typeof record.careersUrl !== 'string') {
+      recordSeamRejection('suggestion');
       return statusResponse(400, 'error');
     }
     const careersUrl = normalizeCareersUrl(record.careersUrl);
-    if (careersUrl === null) return statusResponse(400, 'error');
+    if (careersUrl === null) {
+      recordSeamRejection('suggestion');
+      return statusResponse(400, 'error');
+    }
 
     let note = '';
     if ('note' in record && record.note !== undefined) {
       if (typeof record.note !== 'string') {
+        recordSeamRejection('suggestion');
         return statusResponse(400, 'error');
       }
       note = stripControlChars(record.note).trim();
       if (note.length > MAX_SUGGESTION_NOTE_LENGTH) {
+        recordSeamRejection('suggestion');
         return statusResponse(400, 'error');
       }
     }
 
     const now = deps.now();
     const day = utcDay(now);
-    if (day === null) return statusResponse(500, 'error');
+    if (day === null) {
+      recordSeamRejection('suggestion');
+      return statusResponse(500, 'error');
+    }
 
     const sink = deps.sink;
     if (!suggestionSinkIsAvailable(sink)) {
+      recordSeamRejection('suggestion');
       return statusResponse(503, 'unavailable');
     }
     const ipHash = deps.hashIp(deps.clientIp(request), now);
@@ -135,13 +156,16 @@ export async function handleSuggestCompanyRequest(
       return statusResponse(200, 'sent');
     }
     if (outcome === 'limited') {
+      recordSeamRejection('suggestion');
       return statusResponse(429, 'limited', {
         'Retry-After': retryAfterSeconds(now),
       });
     }
+    recordSeamRejection('suggestion');
     return statusResponse(500, 'error');
   } catch {
     // Never echo input or leak an error: answer the small neutral JSON shape.
+    recordSeamRejection('suggestion');
     return statusResponse(500, 'error');
   }
 }

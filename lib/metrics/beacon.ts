@@ -17,6 +17,11 @@
  */
 import { REGION_BUCKETS } from '../region';
 import type { Region } from '../filters';
+import {
+  getOrRegisterSeamBeaconSink,
+  isE2eEnabled,
+  type SeamEnv,
+} from '../e2e/seam';
 
 export interface BeaconViewInput {
   /** UTC calendar day, `YYYY-MM-DD`. */
@@ -184,7 +189,11 @@ export class NoopBeaconSink implements BeaconSink {
  */
 export function createDefaultBeaconSink(
   nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: SeamEnv = process.env,
 ): BeaconSink {
+  if (isE2eEnabled(env)) {
+    return getOrRegisterSeamBeaconSink(() => new InMemoryBeaconSink());
+  }
   return nodeEnv === 'production' ? new NoopBeaconSink() : new InMemoryBeaconSink();
 }
 

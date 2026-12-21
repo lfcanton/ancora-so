@@ -38,6 +38,7 @@ export {
   coverageStatusLabel,
   coverageOpenRoles,
   formatCadence,
+  formatCompanyCount,
   formatCoverageAge,
   coverageCheckedFallbackLabel,
   formatCoverageChecked,

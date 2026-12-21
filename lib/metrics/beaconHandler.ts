@@ -19,6 +19,7 @@ import {
   type BeaconSink,
 } from './beacon';
 import { isKnownBot } from './bots';
+import { recordSeamRejection } from '../e2e/seam';
 
 export const MAX_BEACON_BODY_BYTES = 1024;
 
@@ -162,26 +163,31 @@ export async function handleBeaconRequest(
   try {
     const deps: BeaconDeps = { ...defaultDeps(), ...overrides };
     const payload = await parseBeaconPayload(request);
-    if (payload !== null) {
+    if (payload === null) {
+      recordSeamRejection('beacon');
+    } else {
       const day = beaconUtcDay(deps.now());
-      if (day !== null && !deps.isBot(request.headers.get('user-agent'))) {
-        if (payload.k === 'view') {
-          dispatchBeacon(deps.sink, {
-            k: 'view',
-            day,
-            region: payload.region,
-          });
-        } else {
-          dispatchBeacon(deps.sink, {
-            k: 'alert',
-            day,
-            filterHash: payload.h,
-          });
-        }
+      if (day === null) {
+        recordSeamRejection('beacon');
+      } else if (deps.isBot(request.headers.get('user-agent'))) {
+        recordSeamRejection('beacon');
+      } else if (payload.k === 'view') {
+        dispatchBeacon(deps.sink, {
+          k: 'view',
+          day,
+          region: payload.region,
+        });
+      } else {
+        dispatchBeacon(deps.sink, {
+          k: 'alert',
+          day,
+          filterHash: payload.h,
+        });
       }
     }
   } catch {
     // Never echo input or leak an error: a beacon always answers 204.
+    recordSeamRejection('beacon');
   }
   return noContentResponse();
 }

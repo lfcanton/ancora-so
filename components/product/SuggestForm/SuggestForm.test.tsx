@@ -3,6 +3,7 @@ import { createRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { SUGGEST_DAILY_LIMIT } from '../../../lib/requests/rateLimit';
 import {
   SuggestForm,
   SUGGEST_DISCLOSURE_COPY,
@@ -234,7 +235,7 @@ describe('SuggestForm', () => {
     // W8 / backlog 83: the focused control is not natively disabled while
     // sending, and "sending" has visible text.
     expect(submit).toHaveProperty('disabled', false);
-    expect(screen.getByText('Sending…')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeTruthy();
     fireEvent.click(submit);
     const form = document.querySelector('[data-suggest-form-el]') as HTMLFormElement;
     fireEvent.submit(form);
@@ -266,6 +267,28 @@ describe('SuggestForm', () => {
     expect(screen.getByText(SUGGEST_ERROR_COPY)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Suggest company' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  test('sending announces Sending… politely with role=status and leaves focus where it was; the limited copy uses SUGGEST_DAILY_LIMIT', () => {
+    expect(SUGGEST_RATE_LIMITED_COPY).toBe(
+      `You've reached today's limit of ${SUGGEST_DAILY_LIMIT} suggestions. Try again tomorrow.`,
+    );
+    expect(SUGGEST_DAILY_LIMIT).toBe(5);
+    const { rerender } = render(
+      <SuggestForm status="idle" initialUrl="https://jobs.example.com" onSubmit={() => {}} />,
+    );
+    const url = screen.getByLabelText('Careers page') as HTMLInputElement;
+    url.focus();
+    expect(document.activeElement).toBe(url);
+    rerender(
+      <SuggestForm status="sending" initialUrl="https://jobs.example.com" onSubmit={() => {}} />,
+    );
+    const status = document.querySelector('[data-suggest-sending]') as HTMLElement;
+    expect(status).not.toBeNull();
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('Sending…');
+    expect(document.activeElement).toBe(url);
   });
 
   test('Cancel, Close, Done and Escape call their handlers and return focus to the opener', async () => {

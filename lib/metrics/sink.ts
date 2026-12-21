@@ -12,6 +12,12 @@
  * needs Redis and a rotating salt, neither of which exists before S1.
  */
 
+import {
+  getOrRegisterSeamClickSink,
+  isE2eEnabled,
+  type SeamEnv,
+} from '../e2e/seam';
+
 export interface ClickInput {
   /** UTC calendar day, `YYYY-MM-DD`. */
   day: string;
@@ -106,7 +112,11 @@ export class NoopClickSink implements ClickSink {
  */
 export function createDefaultClickSink(
   nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: SeamEnv = process.env,
 ): ClickSink {
+  if (isE2eEnabled(env)) {
+    return getOrRegisterSeamClickSink(() => new InMemoryClickSink());
+  }
   return nodeEnv === 'production' ? new NoopClickSink() : new InMemoryClickSink();
 }
 

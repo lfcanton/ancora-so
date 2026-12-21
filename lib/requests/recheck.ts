@@ -10,6 +10,11 @@
  * sink; the production default stores nothing and the route answers
  * `{ status: 'unavailable' }`, never `sent`.
  */
+import {
+  getOrRegisterSeamRecheckSink,
+  isE2eEnabled,
+  type SeamEnv,
+} from '../e2e/seam';
 import { isValidDay } from './http';
 import {
   InMemoryDailyRateLimiter,
@@ -138,6 +143,7 @@ export class InMemoryRecheckSink implements RecheckSink {
 
   clear(): void {
     this.items = [];
+    (this.limiter as { clear?: () => void }).clear?.();
   }
 }
 
@@ -160,7 +166,16 @@ export function recheckSinkIsAvailable(sink: RecheckSink): boolean {
 /** Single swap point for the active sink. S1 replaces the production branch. */
 export function createDefaultRecheckSink(
   nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: SeamEnv = process.env,
 ): RecheckSink {
+  if (isE2eEnabled(env)) {
+    return getOrRegisterSeamRecheckSink(
+      () =>
+        new InMemoryRecheckSink({
+          limiter: new InMemoryDailyRateLimiter(RECHECK_DAILY_LIMIT),
+        }),
+    );
+  }
   if (nodeEnv === 'production') return new UnavailableRecheckSink();
   return new InMemoryRecheckSink({
     limiter: new InMemoryDailyRateLimiter(RECHECK_DAILY_LIMIT),

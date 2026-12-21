@@ -138,7 +138,14 @@ describe('sitemap', () => {
     const targetUrl = absoluteUrl(
       canonicalJobPath(target.id, target.title),
     );
-    for (const bad of ['2099-01-01T00:00:00.000Z', 'not-a-date', '']) {
+    // A verified_at far in the future is invalid freshness (W11-2): the row
+    // is excluded entirely, not listed without lastModified.
+    const future = buildSitemap({
+      now: FIXTURE_NOW,
+      source: withVerifiedAt('2099-01-01T00:00:00.000Z'),
+    }).find((candidate) => candidate.url === targetUrl);
+    expect(future).toBeUndefined();
+    for (const bad of ['not-a-date', '']) {
       const entry = buildSitemap({
         now: FIXTURE_NOW,
         source: withVerifiedAt(bad),
@@ -147,6 +154,51 @@ describe('sitemap', () => {
       expect(entry, bad).not.toHaveProperty('lastModified');
     }
   });
+
+  const OFFSETS = [
+    { label: '+4:59', seconds: 4 * 60 + 59, fresh: true },
+    { label: '+5:00', seconds: 5 * 60, fresh: true },
+    { label: '+5:01', seconds: 5 * 60 + 1, fresh: false },
+    { label: '+6 min', seconds: 6 * 60, fresh: false },
+    { label: '+1 day', seconds: 24 * 60 * 60, fresh: false },
+  ] as const;
+
+  test.each(OFFSETS)(
+    'W11-2 sitemap $label: a future verified_at at +5:00 or less lists the job, beyond excludes it',
+    ({ seconds, fresh }) => {
+      const rows = openRowsAt(FIXTURE_NOW);
+      const target = rows.find((row) => row.id === 'p5');
+      expect(target).toBeDefined();
+      if (!target) return;
+      const targetUrl = absoluteUrl(canonicalJobPath(target.id, target.title));
+      const nowMs = Date.parse(FIXTURE_NOW);
+      const verifiedAt = new Date(nowMs + seconds * 1000).toISOString();
+      const source: SnapshotSource = {
+        ...FIXTURE_SOURCE,
+        receipts: {
+          ...FIXTURE_SOURCE.receipts,
+          members: {
+            ...FIXTURE_SOURCE.receipts.members,
+            p5: {
+              verified_at: verifiedAt,
+              expires_at: new Date(
+                Date.parse(verifiedAt) + 8 * 60 * 60 * 1000,
+              ).toISOString(),
+            },
+          },
+        },
+      };
+      const entries = buildSitemap({ now: FIXTURE_NOW, source }).map(
+        (entry) => entry.url,
+      );
+      if (fresh) {
+        expect(entries).toContain(targetUrl);
+      } else {
+        expect(entries).not.toContain(targetUrl);
+        expect(entries).toHaveLength(3 + rows.length - 1);
+      }
+    },
+  );
 
   test('a data error fails closed to the static pages only', () => {
     for (const entries of [

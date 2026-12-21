@@ -12,8 +12,9 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getJob, type JobPayload } from '@/lib/data';
-import { FIXTURE_NOW } from '@/lib/data/fixture';
-import { canonicalJobPath, toJobFacts } from '@/lib/job-page';
+import { FIXTURE_NOW, FIXTURE_SOURCE } from '@/lib/data/fixture';
+import { canonicalJobPath, toJobFacts, unavailableTimestamp } from '@/lib/job-page';
+import UnavailableJobClient from './UnavailableJobClient';
 import JobPageClient from './JobPageClient';
 
 vi.mock('next/link', () => ({
@@ -271,4 +272,80 @@ describe('JobPageClient', () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe('W11-2 rendered facts page with a future verified_at', () => {
+  const OFFSETS = [
+    { label: '+4:59', seconds: 4 * 60 + 59, fresh: true },
+    { label: '+5:00', seconds: 5 * 60, fresh: true },
+    { label: '+5:01', seconds: 5 * 60 + 1, fresh: false },
+    { label: '+6 min', seconds: 6 * 60, fresh: false },
+    { label: '+1 day', seconds: 24 * 60 * 60, fresh: false },
+  ] as const;
+
+  function sourceWithFutureReceipt(verifiedAt: string) {
+    const source = structuredClone(FIXTURE_SOURCE);
+    source.receipts.members.p5 = {
+      verified_at: verifiedAt,
+      expires_at: new Date(
+        Date.parse(verifiedAt) + 8 * 60 * 60 * 1000,
+      ).toISOString(),
+    };
+    return source;
+  }
+
+  test.each(OFFSETS)(
+    'W11-2 rendered facts page $label: open with fresh dot and 1 min up to +5:00; unavailable with no time, no fresh dot, no "1 min" beyond',
+    ({ seconds, fresh }) => {
+      const nowMs = Date.parse(FIXTURE_NOW);
+      const verifiedAt = new Date(nowMs + seconds * 1000).toISOString();
+      const result = getJob('p5', {
+        now: FIXTURE_NOW,
+        source: sourceWithFutureReceipt(verifiedAt),
+      });
+      if (fresh) {
+        expect(result.status).toBe('ok');
+        if (result.status !== 'ok') return;
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(FIXTURE_NOW));
+        const facts = toJobFacts(result.data);
+        const { container, unmount } = render(
+          <JobPageClient
+            facts={facts}
+            serverNow={FIXTURE_NOW}
+            verifiedAt={result.data.receipt.verified_at}
+            allRolesHref="/"
+            canonicalPath={canonicalJobPath('p5', facts.title)}
+          />,
+        );
+        const receipt = container.querySelector(
+          '[data-receipt="open"]',
+        ) as HTMLElement;
+        expect(receipt.textContent).toContain('1 min ago');
+        expect(receipt.querySelector('[data-mark-status="fresh"]')).not.toBeNull();
+        expect(container.querySelector('a[href^="/out/"]')).not.toBeNull();
+        unmount();
+        vi.useRealTimers();
+      } else {
+        expect(result.status).toBe('unavailable');
+        if (result.status !== 'unavailable') return;
+        const { container } = render(
+          <UnavailableJobClient
+            serverNow={FIXTURE_NOW}
+            timestamp={unavailableTimestamp(result)}
+          />,
+        );
+        expect(
+          screen.getByRole('heading', {
+            name: "We can't confirm this role is still open",
+          }),
+        ).toBeTruthy();
+        expect(container.querySelector('[data-mark-status="fresh"]')).toBeNull();
+        expect(container.textContent).not.toContain('1 min');
+        expect(container.textContent).not.toContain('Open posting');
+        expect(container.querySelector('a[href^="/out/"]')).toBeNull();
+        expect(container.textContent).toContain('Last checked time not stated.');
+      }
+    },
+  );
 });

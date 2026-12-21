@@ -16,6 +16,7 @@ import {
   unavailableTimestamp,
 } from './status';
 import {
+  ageMinutesSince,
   formatAgeMinutes,
   unavailableLastCheckedLine,
   UNAVAILABLE_TITLE,
@@ -141,5 +142,18 @@ describe('job page status selection', () => {
     expect(formatAgeMinutes(60)).toBe('1 h');
     expect(formatAgeMinutes(8 * 60)).toBe('8 h');
     expect(formatAgeMinutes(72 * 60)).toBe('3 d');
+  });
+
+  test('W11-2 ageMinutesSince is 0 up to +5:00 and null beyond (+5:01, +6 min, +1 day)', () => {
+    const nowMs = Date.parse(FIXTURE_NOW);
+    const at = (seconds: number) =>
+      new Date(nowMs + seconds * 1000).toISOString();
+    expect(ageMinutesSince(at(4 * 60 + 59), nowMs)).toBe(0);
+    expect(ageMinutesSince(at(5 * 60), nowMs)).toBe(0);
+    expect(ageMinutesSince(at(5 * 60 + 1), nowMs)).toBeNull();
+    expect(ageMinutesSince(at(6 * 60), nowMs)).toBeNull();
+    expect(ageMinutesSince(at(24 * 60 * 60), nowMs)).toBeNull();
+    expect(ageMinutesSince('not-a-time', nowMs)).toBeNull();
+    expect(ageMinutesSince(at(0), 'nope')).toBeNull();
   });
 });

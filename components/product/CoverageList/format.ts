@@ -1,3 +1,4 @@
+import { isVerifiedAhead } from '../../../lib/freshness';
 import { formatFuseAge } from '../Fuse';
 import type { CompanyStatus, CoverageCompany } from './types';
 import {
@@ -50,10 +51,17 @@ export function coverageAgeHours(
   ) {
     const checkedMs = Date.parse(company.checkedAt);
     if (Number.isFinite(checkedMs)) {
+      // Backlog 124: more than five minutes ahead reads as not stated.
+      if (isVerifiedAhead(company.checkedAt, nowMs)) return null;
       return Math.max(0, (nowMs - checkedMs) / 3_600_000);
     }
   }
   return validAge(company.checkedAgeHours) ? company.checkedAgeHours : null;
+}
+
+/** Polite count helper for the Companies live region ("1 company", "4 companies"). */
+export function formatCompanyCount(count: number): string {
+  return `${count} ${count === 1 ? 'company' : 'companies'}`;
 }
 
 /**

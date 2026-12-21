@@ -9,6 +9,7 @@
  * no approved board is fresh for more than/equal 8 h); cadence is text only
  * and the parked cadence-aware status is not implemented.
  */
+import { clampedAgeMs, isVerifiedAhead } from '../freshness';
 import { canonicalJobPath } from '../job-page/slug';
 import type {
   CompanyStatus,
@@ -111,7 +112,11 @@ function boardVerifiedMs(
 ): number | null {
   if (typeof board.verified_at === 'string' && board.verified_at.trim() !== '') {
     const ms = Date.parse(board.verified_at);
-    if (Number.isFinite(ms)) return ms;
+    if (Number.isFinite(ms)) {
+      // Backlog 124: more than five minutes ahead is not stated.
+      if (isVerifiedAhead(board.verified_at, nowMs)) return null;
+      return ms;
+    }
   }
   if (isValidAge(board.checked_age_hours) && Number.isFinite(nowMs)) {
     return nowMs - board.checked_age_hours * HOUR_MS;
@@ -129,7 +134,8 @@ function boardFresh(
     const expiresMs = Date.parse(board.expires_at);
     if (Number.isFinite(expiresMs)) return nowMs < expiresMs;
   }
-  return nowMs - verifiedMs < WINDOW_MS;
+  const age = clampedAgeMs(new Date(verifiedMs).toISOString(), nowMs);
+  return age !== null && age < WINDOW_MS;
 }
 
 export interface CoverageDerivation {
@@ -159,12 +165,18 @@ export function deriveCoverageFromBoards(
   if (boards.length === 0) {
     // Defensive fallback for entries without boards (never the fixture path):
     // keep an age/status pair mutually consistent.
-    const fallbackMs =
+    const rawFallbackMs =
       typeof company.checked_at === 'string'
         ? Date.parse(company.checked_at)
         : isValidAge(company.checked_age_hours) && Number.isFinite(nowMs)
           ? nowMs - company.checked_age_hours * HOUR_MS
           : NaN;
+    const fallbackMs =
+      Number.isFinite(rawFallbackMs) &&
+      typeof company.checked_at === 'string' &&
+      isVerifiedAhead(company.checked_at, nowMs)
+        ? NaN
+        : rawFallbackMs;
     const age =
       Number.isFinite(fallbackMs) && Number.isFinite(nowMs)
         ? Math.max(0, (nowMs - fallbackMs) / HOUR_MS)
@@ -184,7 +196,9 @@ export function deriveCoverageFromBoards(
     return {
       status,
       checkedAt:
-        typeof company.checked_at === 'string' && company.checked_at !== ''
+        typeof company.checked_at === 'string' &&
+        company.checked_at !== '' &&
+        Number.isFinite(fallbackMs)
           ? company.checked_at
           : Number.isFinite(fallbackMs)
             ? new Date(fallbackMs).toISOString()

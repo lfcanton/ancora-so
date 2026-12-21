@@ -24,6 +24,7 @@ import {
   resolveOut,
   type DataResult,
 } from './index';
+import { ageHours, ageMinutes } from './query';
 
 const NOW_MS = Date.parse(FIXTURE_NOW);
 const MINUTE_MS = 60 * 1000;
@@ -46,6 +47,190 @@ function facetCount(
   if (!option) throw new Error(`Missing facet option ${value}`);
   return option.count;
 }
+
+describe('W11-2 / backlog 124: verified_at future skew', () => {
+  const nowMs = Date.parse(FIXTURE_NOW);
+  const HOUR_MS = 60 * 60 * 1000;
+  const atSeconds = (seconds: number) =>
+    new Date(nowMs + seconds * 1000).toISOString();
+  const OFFSETS = [
+    { label: '+4:59', seconds: 4 * 60 + 59, fresh: true },
+    { label: '+5:00', seconds: 5 * 60, fresh: true },
+    { label: '+5:01', seconds: 5 * 60 + 1, fresh: false },
+    { label: '+6 min', seconds: 6 * 60, fresh: false },
+    { label: '+1 day', seconds: 24 * 60 * 60, fresh: false },
+  ] as const;
+
+  function sourceWithBoardReceipt(verifiedAt: string) {
+    const source = structuredClone(FIXTURE_SOURCE);
+    source.receipts.boards['c2:ashby'] = {
+      verified_at: verifiedAt,
+      expires_at: new Date(Date.parse(verifiedAt) + 8 * HOUR_MS).toISOString(),
+    };
+    return source;
+  }
+
+  /** A member receipt verified at `verifiedAt`, still inside its 8 h window. */
+  function sourceWithMemberReceipt(id: string, verifiedAt: string) {
+    const source = structuredClone(FIXTURE_SOURCE);
+    source.receipts.members[id] = {
+      verified_at: verifiedAt,
+      expires_at: new Date(Date.parse(verifiedAt) + 8 * HOUR_MS).toISOString(),
+    };
+    return source;
+  }
+
+  /** The same member expired at FIXTURE_NOW (verified at now - 8 h). */
+  function sourceWithExpiredMember(id: string) {
+    const source = structuredClone(FIXTURE_SOURCE);
+    source.receipts.members[id] = {
+      verified_at: new Date(nowMs - 8 * HOUR_MS).toISOString(),
+      expires_at: FIXTURE_NOW,
+    };
+    return source;
+  }
+
+  const baselineResults = expectOk(getResults({}, { now: FIXTURE_NOW }));
+  const baselineCompanies = expectOk(getCompanies({ now: FIXTURE_NOW }));
+  const baselineCompany = baselineCompanies.companies.find((c) => c.id === 'c5');
+
+  it.each(OFFSETS)(
+    'age helpers at $label: +5:00 or less is 0, beyond is null/NaN',
+    ({ seconds, fresh }) => {
+      const verifiedAt = atSeconds(seconds);
+      if (fresh) {
+        expect(ageMinutes(verifiedAt, nowMs)).toBe(0);
+        expect(ageHours(verifiedAt, nowMs)).toBe(0);
+      } else {
+        expect(ageMinutes(verifiedAt, nowMs)).toBeNull();
+        expect(ageHours(verifiedAt, nowMs)).toBeNaN();
+      }
+    },
+  );
+
+  it.each(OFFSETS)(
+    'getResults $label: fresh rows stay with age 0, beyond hides the row exactly like an expired member',
+    ({ seconds, fresh }) => {
+      const source = sourceWithMemberReceipt('p5', atSeconds(seconds));
+      const result = expectOk(getResults({}, { now: FIXTURE_NOW, source }));
+      const p5 = result.rows.find((row) => row.id === 'p5');
+      if (fresh) {
+        expect(p5).toBeDefined();
+        expect(p5?.checked_age_minutes).toBe(0);
+        expect(result.rows).toHaveLength(baselineResults.rows.length);
+        expect(result.facets.total).toBe(baselineResults.facets.total);
+        expect(result.facets.cities.map((o) => o.value)).toContain('Rotterdam');
+      } else {
+        expect(p5).toBeUndefined();
+        expect(result.rows).toHaveLength(baselineResults.rows.length - 1);
+        expect(result.facets.total).toBe(baselineResults.facets.total - 1);
+        const expired = expectOk(
+          getResults(
+            {},
+            {
+              now: FIXTURE_NOW,
+              source: sourceWithExpiredMember('p5'),
+            },
+          ),
+        );
+        expect(result).toEqual(expired);
+      }
+    },
+  );
+
+  it.each(OFFSETS)(
+    'getJob $label: open with age 0 up to +5:00, unavailable with no time beyond, never ok',
+    ({ seconds, fresh }) => {
+      const source = sourceWithMemberReceipt('p5', atSeconds(seconds));
+      const result = getJob('p5', { now: FIXTURE_NOW, source });
+      if (fresh) {
+        expect(result.status).toBe('ok');
+        if (result.status !== 'ok') return;
+        expect(result.data.receipt.checked_age_minutes).toBe(0);
+      } else {
+        expect(result.status).toBe('unavailable');
+        if (result.status !== 'unavailable') return;
+        expect(result.reason).toBe('expired');
+        expect(result.last_checked_at).toBeNull();
+        expect(result.verified_at).toBeNull();
+        expect(result.expires_at).toBeNull();
+        expect(result.checked_age_minutes).toBeNull();
+        expect(result.title).toBe('Senior UX Researcher');
+      }
+    },
+  );
+
+  it.each(OFFSETS)(
+    'resolveOut $label: ok up to +5:00, unavailable without a URL beyond',
+    ({ seconds, fresh }) => {
+      const source = sourceWithMemberReceipt('p5', atSeconds(seconds));
+      const result = resolveOut('p5', 1, { now: FIXTURE_NOW, source });
+      if (fresh) {
+        expect(result.status).toBe('ok');
+      } else {
+        expect(result.status).toBe('unavailable');
+        if (result.status !== 'unavailable') return;
+        expect(result.reason).toBe('expired');
+        expect(result.last_checked_at).toBeNull();
+        expect(result.verified_at).toBeNull();
+        expect(result.expires_at).toBeNull();
+        expect(result.checked_age_minutes).toBeNull();
+        expect(JSON.stringify(result)).not.toContain('https://');
+        // Out-of-range still wins over an ahead receipt.
+        expect(
+          resolveOut('p5', 3, { now: FIXTURE_NOW, source }).status,
+        ).toBe('notFound');
+      }
+    },
+  );
+
+  it.each(OFFSETS)(
+    'getCompanies $label: board healthy up to +5:00, not stated beyond; member row hidden beyond',
+    ({ seconds, fresh }) => {
+      const verifiedAt = atSeconds(seconds);
+      const boards = getCompanies({
+        now: FIXTURE_NOW,
+        source: sourceWithBoardReceipt(verifiedAt),
+      });
+      expect(boards.status).toBe('ok');
+      if (boards.status === 'ok') {
+        const c2 = boards.data.companies.find((item) => item.id === 'c2');
+        if (fresh) {
+          expect(c2?.status).toBe('active');
+          expect(c2?.checked_age_hours).toBe(0);
+          expect(c2?.checked_at).toBe(verifiedAt);
+          expect(c2?.boards[0].verified_at).toBe(verifiedAt);
+          expect(c2?.boards[0].checked_age_hours).toBe(0);
+        } else {
+          expect(c2?.status).toBe('unreachable');
+          expect(c2?.checked_age_hours).toBeNull();
+          expect(c2?.checked_at).toBeNull();
+          expect(c2?.verified_at).toBeNull();
+          expect(c2?.boards[0].verified_at).toBeNull();
+          expect(c2?.boards[0].expires_at).toBeNull();
+          expect(c2?.boards[0].checked_age_hours).toBeNull();
+        }
+      }
+
+      const members = expectOk(
+        getCompanies({
+          now: FIXTURE_NOW,
+          source: sourceWithMemberReceipt('p5', verifiedAt),
+        }),
+      );
+      const c5 = members.companies.find((item) => item.id === 'c5');
+      expect(baselineCompany?.open_roles).toBe(1);
+      if (fresh) {
+        expect(c5?.open_roles).toBe(1);
+        expect(c5?.roles.map((role) => role.id)).toEqual(['p5']);
+        expect(c5?.roles[0].checked_age_minutes).toBe(0);
+      } else {
+        expect(c5?.open_roles).toBe(0);
+        expect(c5?.roles).toEqual([]);
+      }
+    },
+  );
+});
 
 describe('getResults', () => {
   it('returns open rows with receipts and facets, excluding expired members', () => {
@@ -113,6 +298,22 @@ describe('expiry boundary: expired at >= expires_at', () => {
   it('isExpired fails closed for a missing receipt or invalid now', () => {
     expect(isExpired(null, FIXTURE_NOW)).toBe(true);
     expect(isExpired(receipt, 'not-a-date')).toBe(true);
+  });
+
+  it('isExpired treats a verified_at more than 5 minutes ahead as expired, while +5:00 stays valid', () => {
+    const nowMs = Date.parse(FIXTURE_NOW);
+    const ahead = (seconds: number) => {
+      const verified = new Date(nowMs + seconds * 1000).toISOString();
+      return {
+        verified_at: verified,
+        expires_at: new Date(nowMs + (seconds + 8 * 3600) * 1000).toISOString(),
+      };
+    };
+    expect(isExpired(ahead(4 * 60 + 59), FIXTURE_NOW)).toBe(false);
+    expect(isExpired(ahead(5 * 60), FIXTURE_NOW)).toBe(false);
+    expect(isExpired(ahead(5 * 60 + 1), FIXTURE_NOW)).toBe(true);
+    expect(isExpired(ahead(6 * 60), FIXTURE_NOW)).toBe(true);
+    expect(isExpired(ahead(24 * 60 * 60), FIXTURE_NOW)).toBe(true);
   });
 
   it('getJob is ok one minute before expiry and unavailable at exactly 8 h (>=)', () => {

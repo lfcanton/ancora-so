@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { getCompanies, getResults } from '../data';
 import { FIXTURE_NOW } from '../data/fixture';
-import { formatCoverageChecked } from '../../components/product/CoverageList/format';
+import {
+  coverageAgeHours,
+  deriveCoverageStatus,
+  formatCoverageChecked,
+} from '../../components/product/CoverageList/format';
 import {
   deriveCoverageFromBoards,
   toCoverage,
@@ -148,6 +152,55 @@ describe('toCoverage status and age (C7, 8 h boundary)', () => {
     expect(mapped.status).toBe('unreachable');
     expect(mapped.checkedAgeHours).toBeNull();
     expect(mapped.checkedAt).toBeNull();
+  });
+
+  test('backlog 124: verified_at up to +5 min stays fresh with age 0; +6 min and +1 day read as not stated', () => {
+    const nowMs = Date.parse('2026-12-20T12:00:00.000Z');
+    const at = (minutes: number) =>
+      new Date(nowMs + minutes * 60 * 1000).toISOString();
+    const board = (minutes: number) =>
+      company({
+        boards: [
+          {
+            ats: 'Greenhouse',
+            tier: 'active',
+            cadence: '15 min',
+            verified_at: at(minutes),
+          },
+        ],
+      });
+
+    const four = toCoverageCompany(board(4), { now: nowMs });
+    expect(four.status).toBe('active');
+    expect(four.checkedAgeHours).toBe(0);
+    expect(deriveCoverageFromBoards(board(4), nowMs).status).toBe('active');
+
+    for (const minutes of [6, 24 * 60]) {
+      const mapped = toCoverageCompany(board(minutes), { now: nowMs });
+      expect(mapped.status, `+${minutes} min`).toBe('unreachable');
+      expect(mapped.checkedAgeHours, `+${minutes} min`).toBeNull();
+      expect(mapped.checkedAt, `+${minutes} min`).toBeNull();
+      expect(deriveCoverageFromBoards(board(minutes), nowMs).status).toBe(
+        'unreachable',
+      );
+      expect(formatCoverageChecked(mapped)).not.toMatch(/1 min/);
+    }
+
+    const baseCompany = {
+      id: 'future',
+      name: 'Future Co',
+      status: 'active' as const,
+      checkedAgeHours: 0,
+    };
+    const sixUi = {
+      ...baseCompany,
+      checkedAt: at(6),
+    };
+    expect(coverageAgeHours(sixUi, nowMs)).toBeNull();
+    expect(deriveCoverageStatus(sixUi, nowMs)).toBe('unreachable');
+    const fourUi = { ...baseCompany, checkedAt: at(4) };
+    expect(coverageAgeHours(fourUi, nowMs)).toBe(0);
+    expect(deriveCoverageStatus(fourUi, nowMs)).toBe('active');
   });
 
   test('cadence is shown as text only ("checked {age} ago · every {cadence}")', () => {

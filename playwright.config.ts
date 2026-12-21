@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { DESKTOP_CHROME_USER_AGENT } from './e2e/journeys/userAgent';
 
 const port = 3100;
 const baseURL = `http://localhost:${port}`;
+const journeyPort = 3101;
+const journeyURL = `http://localhost:${journeyPort}`;
 const storybookPort = 6007;
 const storybookURL = `http://localhost:${storybookPort}`;
 
@@ -19,7 +22,27 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: 'journeys/**',
       use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'journeys',
+      testMatch: 'journeys/**/*.spec.ts',
+      // A retried journey would run against the same server with the same
+      // visible state and fail again for the wrong reason.
+      retries: 0,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: journeyURL,
+        userAgent: DESKTOP_CHROME_USER_AGENT,
+        launchOptions: {
+          // Journey tests never contact a real external host: the reserved
+          // Apply target resolves to loopback, where nothing listens.
+          args: [
+            '--host-resolver-rules=MAP careers.lumenhealth.example 127.0.0.1',
+          ],
+        },
+      },
     },
   ],
   webServer: [
@@ -33,6 +56,15 @@ export default defineConfig({
       command: 'node scripts/serve-storybook.mjs',
       url: `${storybookURL}/iframe.html`,
       reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      // The production build is made once inside the wrapper by `npm run e2e`
+      // before Playwright starts; this only serves it on 3101 with the seam on.
+      command: `npm run start -- --port ${journeyPort}`,
+      url: journeyURL,
+      reuseExistingServer: false,
+      env: { JB_E2E: '1' },
       timeout: 120_000,
     },
   ],

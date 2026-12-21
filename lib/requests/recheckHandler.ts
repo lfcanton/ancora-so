@@ -13,6 +13,7 @@
  * echoes input and never carries a raw IP.
  */
 import { getJob, requestNow } from '../data';
+import { recordSeamRejection } from '../e2e/seam';
 import { isKnownBot } from '../metrics';
 import {
   MAX_REQUEST_BODY_BYTES,
@@ -63,33 +64,47 @@ export async function handleReportClosedRequest(
       ...overrides,
     };
     const parsed = await readJsonObject(request, MAX_REQUEST_BODY_BYTES);
-    if (!parsed.ok) return statusResponse(400, 'error');
+    if (!parsed.ok) {
+      recordSeamRejection('recheck');
+      return statusResponse(400, 'error');
+    }
     const keys = Object.keys(parsed.value);
     if (keys.length !== 1 || keys[0] !== 'id') {
+      recordSeamRejection('recheck');
       return statusResponse(400, 'error');
     }
     const id = parsed.value.id;
-    if (!isValidJobId(id)) return statusResponse(400, 'error');
+    if (!isValidJobId(id)) {
+      recordSeamRejection('recheck');
+      return statusResponse(400, 'error');
+    }
 
     const now = deps.now();
     const day = utcDay(now);
-    if (day === null) return statusResponse(500, 'error');
+    if (day === null) {
+      recordSeamRejection('recheck');
+      return statusResponse(500, 'error');
+    }
 
     // Known bots get the neutral answer and never reach the store or limiter.
     if (deps.isBot(request.headers.get('user-agent'))) {
+      recordSeamRejection('recheck');
       return statusResponse(200, 'ignored');
     }
 
     const job = deps.getJob(id, { now });
     if (job.status === 'closed' || job.status === 'notFound') {
+      recordSeamRejection('recheck');
       return statusResponse(200, 'ignored');
     }
     if (job.status !== 'ok' && job.status !== 'unavailable') {
+      recordSeamRejection('recheck');
       return statusResponse(500, 'error');
     }
 
     const sink = deps.sink;
     if (!recheckSinkIsAvailable(sink)) {
+      recordSeamRejection('recheck');
       return statusResponse(503, 'unavailable');
     }
     const ipHash = deps.hashIp(deps.clientIp(request), now);
@@ -98,13 +113,16 @@ export async function handleReportClosedRequest(
       return statusResponse(200, 'sent');
     }
     if (outcome === 'limited') {
+      recordSeamRejection('recheck');
       return statusResponse(429, 'limited', {
         'Retry-After': retryAfterSeconds(now),
       });
     }
+    recordSeamRejection('recheck');
     return statusResponse(500, 'error');
   } catch {
     // Never echo input or leak an error: answer the small neutral JSON shape.
+    recordSeamRejection('recheck');
     return statusResponse(500, 'error');
   }
 }

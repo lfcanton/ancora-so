@@ -165,7 +165,7 @@ describe('CompaniesPageClient search and live region (backlog 84)', () => {
     expect(screen.queryByRole('button', { name: 'Fjordpay' })).toBeNull();
     expect(screen.getByRole('heading', { name: /Companies\s*1/ })).toBeTruthy();
     await waitFor(
-      () => expect(liveRegion().textContent).toBe('1 companies'),
+      () => expect(liveRegion().textContent).toBe('1 company'),
       { timeout: COMPANIES_ANNOUNCE_DELAY_MS + 700 },
     );
 
@@ -213,7 +213,11 @@ describe('CompaniesPageClient company panel URL and focus', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('complementary', { name: 'Lumen Health' })).toBeNull();
-    expect(new URL(window.location.href).searchParams.has('company')).toBe(false);
+    await waitFor(() =>
+      expect(new URL(window.location.href).searchParams.has('company')).toBe(
+        false,
+      ),
+    );
     await waitFor(() => expect(document.activeElement).toBe(lumen));
   });
 

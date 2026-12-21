@@ -8,6 +8,7 @@
  * against the serverNow-anchored clock).
  */
 import type { Salary } from '../data/schema';
+import { clampedAgeMs } from '../freshness';
 import type { FactsWorkMode } from '../../components/product/FactsBody';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -107,10 +108,10 @@ export function ageMinutesSince(
   verifiedAt: string,
   now: string | number | Date,
 ): number | null {
-  const verifiedMs = toMillis(verifiedAt);
   const nowMs = toMillis(now);
-  if (verifiedMs === null || nowMs === null) return null;
-  return Math.max(0, (nowMs - verifiedMs) / 60000);
+  if (nowMs === null) return null;
+  const age = clampedAgeMs(verifiedAt, nowMs);
+  return age === null ? null : age / 60000;
 }
 
 /** Relative age label matching Fuse's copy, for example "10 min", "3 h", "2 d". */

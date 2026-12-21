@@ -1,7 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
+import { randomBytes } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const STORYBOOK_URL = `http://localhost:${process.env.STORYBOOK_PORT ?? '6007'}`;
+
+function randomIp(): string {
+  return `2001:db8:${randomBytes(2).toString('hex')}:${randomBytes(2).toString('hex')}::1`;
+}
+
+function randomToken(): string {
+  return randomBytes(6).toString('hex');
+}
 
 async function openStory(page: Page, id: string) {
   await page.goto(`${STORYBOOK_URL}/iframe.html?id=${id}&viewMode=story`);
@@ -685,11 +694,36 @@ async function nextFrames(page: Page) {
   );
 }
 
+async function expectListUrl(page: Page) {
+  await expect
+    .poll(() => {
+      const url = new URL(page.url());
+      return `${url.pathname}${url.search}`;
+    })
+    .toBe('/companies');
+}
+
 async function waitCompaniesPage(page: Page) {
   await expect(page.locator('[data-coverage-list] [data-row]').first()).toBeVisible({
     timeout: 20_000,
   });
   await expect(page.getByRole('heading', { name: /Companies\s*20/ })).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const node = document.querySelector(
+            '[data-coverage-list] [data-row] button[data-row-button]',
+          );
+          if (!node) return false;
+          return Object.keys(node).some(
+            (key) =>
+              key.startsWith('__reactProps$') || key.startsWith('__reactFiber$'),
+          );
+        }),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
 }
 
 test.describe('companies page (W8)', () => {
@@ -704,7 +738,7 @@ test.describe('companies page (W8)', () => {
     }) => {
       test.setTimeout(60_000);
       await page.setViewportSize(viewport);
-      await page.setExtraHTTPHeaders({ 'x-forwarded-for': `203.0.113.${201 + viewport.width % 50}` });
+      await page.setExtraHTTPHeaders({ 'x-forwarded-for': randomIp() });
       const response = await page.goto('/companies');
       expect(response?.status()).toBe(200);
       expect(response?.headers()['set-cookie']).toBeUndefined();
@@ -760,7 +794,7 @@ test.describe('companies page (W8)', () => {
       ).toBeVisible();
       await expect(pageCompanyButton(page, 'Fjordpay')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: /Companies\s*1/ })).toBeVisible();
-      await expect(live).toHaveText('1 companies', { timeout: 3_000 });
+      await expect(live).toHaveText('1 company', { timeout: 3_000 });
       await search.fill('no-such-company');
       await expect(live).toHaveText('No company matches “no-such-company”', {
         timeout: 3_000,
@@ -783,7 +817,7 @@ test.describe('companies page (W8)', () => {
       expect((await context.cookies()).length).toBe(0);
       expect(await pageOverflowOf(page)).toBeLessThanOrEqual(0);
       console.log(
-        `[companies] page @${viewport.width}: groups=Unreachable 2/Checking 1/Checked 17 companies=20 search live="1 companies" no-match live="No company matches “no-such-company”" canonical=https://ancora.so/companies robots="${robots}" storage=${JSON.stringify(storage)} overflow=0`,
+        `[companies] page @${viewport.width}: groups=Unreachable 2/Checking 1/Checked 17 companies=20 search live="1 company" no-match live="No company matches “no-such-company”" canonical=https://ancora.so/companies robots="${robots}" storage=${JSON.stringify(storage)} overflow=0`,
       );
     });
   }
@@ -830,7 +864,9 @@ test.describe('companies page (W8)', () => {
 
       await panel.getByRole('button', { name: 'Close' }).click();
       await expect(panel).toHaveCount(0);
-      expect(new URL(page.url()).searchParams.has('company')).toBe(false);
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has('company'))
+        .toBe(false);
       await expect
         .poll(() => lumenButton.evaluate((node) => document.activeElement === node))
         .toBe(true);
@@ -841,6 +877,9 @@ test.describe('companies page (W8)', () => {
       await page.keyboard.press('Escape');
       await expect(panel).toHaveCount(0);
       await expect
+        .poll(() => new URL(page.url()).searchParams.has('company'))
+        .toBe(false);
+      await expect
         .poll(() => lumenButton.evaluate((node) => document.activeElement === node))
         .toBe(true);
 
@@ -849,7 +888,9 @@ test.describe('companies page (W8)', () => {
       await expect(panel).toBeVisible();
       await page.goBack();
       await expect(panel).toHaveCount(0);
-      expect(new URL(page.url()).searchParams.has('company')).toBe(false);
+      await expect
+        .poll(() => new URL(page.url()).searchParams.has('company'))
+        .toBe(false);
       await expect
         .poll(() => lumenButton.evaluate((node) => document.activeElement === node))
         .toBe(true);
@@ -866,7 +907,7 @@ test.describe('companies page (W8)', () => {
       await page.goto('/companies?company=not-a-company');
       await waitCompaniesPage(page);
       await expect(panel).toHaveCount(0);
-      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
       await expect(page.getByRole('searchbox', { name: 'Search companies' })).toBeVisible();
       console.log(
         `[companies] panel @${viewport.width}: click/keyboard/deep-link/open, Back+Close+Esc focus back on row, roleLinks=${roleCount}, externalLinks=2 rel="noopener noreferrer", unknown ?company ignored`,
@@ -997,17 +1038,17 @@ test.describe('companies page (W8)', () => {
   }
 
   for (const viewport of [
-    { width: 1280, height: 900, ip: '203.0.113.211' },
-    { width: 1000, height: 900, ip: '203.0.113.212' },
-    { width: 390, height: 844, ip: '203.0.113.213' },
+    { width: 1280, height: 900 },
+    { width: 1000, height: 900 },
+    { width: 390, height: 844 },
   ] as const) {
     test(`suggest happy path against the dev sink at ${viewport.width}: done copy, focus, reset and close`, async ({
       page,
     }) => {
       test.setTimeout(60_000);
-      const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const runId = randomToken();
       await page.setViewportSize(viewport);
-      await page.setExtraHTTPHeaders({ 'x-forwarded-for': viewport.ip });
+      await page.setExtraHTTPHeaders({ 'x-forwarded-for': randomIp() });
       await page.goto('/companies');
       await waitCompaniesPage(page);
       const ctaAction = page.locator('[data-alert-card="cta"] [data-alert-action]').first();
@@ -1093,9 +1134,9 @@ test.describe('companies page (W8)', () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const runId = randomToken();
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.setExtraHTTPHeaders({ 'x-forwarded-for': '203.0.113.221' });
+    await page.setExtraHTTPHeaders({ 'x-forwarded-for': randomIp() });
     await page.goto('/companies');
     await waitCompaniesPage(page);
     await page.locator('[data-alert-card="cta"] [data-alert-action]').first().click();
@@ -1145,8 +1186,8 @@ test.describe('companies page (W8)', () => {
     request,
   }) => {
     test.setTimeout(60_000);
-    const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    const ip = '203.0.113.222';
+    const runId = randomToken();
+    const ip = randomIp();
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.setExtraHTTPHeaders({ 'x-forwarded-for': ip });
     await page.goto('/companies');
@@ -1274,9 +1315,194 @@ test.describe('companies page (W8)', () => {
       };
     });
     // AC-K5: below 360 the list area may scroll inside its card; the page itself
-    // must never scroll sideways.
+    // must never scroll sideways. The card widths are asserted, not just logged.
+    expect(measured.listClientWidth).toBe(288);
+    expect(measured.cardClientWidth).toBe(288);
+    expect(measured.rowWidth).toBe(288);
+    expect(measured.cardScrollWidth).toBeGreaterThanOrEqual(
+      measured.cardClientWidth as number,
+    );
     console.log(
-      `[companies] 320 px: pageOverflow=${pageOverflow} measured=${JSON.stringify(measured)}`,
+      `[companies] 320 px: pageOverflow=${pageOverflow} measured=${JSON.stringify(measured)} listWidth/cardWidth/rowWidth=288 asserted`,
+    );
+  });
+
+  test('list hides below the shared 900 px breakpoint while a panel is open: 899 hidden, 900 and 901 visible', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    for (const width of [899, 900, 901] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/companies?company=c1');
+      await expect(page.locator('[data-company-panel]')).toBeVisible();
+      const main = page.locator('[data-page]');
+      if (width < 900) {
+        await expect(main).toBeHidden();
+      } else {
+        await expect(main).toBeVisible();
+      }
+    }
+    console.log(
+      '[companies] breakpoint: 899 panel=list hidden; 900 panel=list visible; 901 panel=list visible',
+    );
+  });
+
+  test('Close after an open pushed the entry returns to the list entry, so the first Back leaves for the previous page', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/about');
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Companies' })
+      .click();
+    await waitCompaniesPage(page);
+    await pageCompanyButton(page, 'Lumen Health').click();
+    const panel = page.locator('[data-company-panel]');
+    await expect(panel).toBeVisible();
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.has('company'))
+      .toBe(false);
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/about');
+    console.log(
+      '[companies] back after Close: /about -> /companies -> panel -> Close -> Back lands on /about',
+    );
+  });
+
+  test('W11-1 two-panel Close and Esc: open A, open B, Close -> list no panel; open A, open B, Esc -> list', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/companies');
+    await waitCompaniesPage(page);
+    const panel = page.locator('[data-company-panel]');
+    const lumen = pageCompanyButton(page, 'Lumen Health');
+    const fjordpay = pageCompanyButton(page, 'Fjordpay');
+
+    await lumen.click();
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('aria-label', 'Lumen Health');
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c1');
+    await fjordpay.click();
+    await expect(panel).toHaveAttribute('aria-label', 'Fjordpay');
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c2');
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(panel).toHaveCount(0);
+    await expectListUrl(page);
+    await expect(page.getByRole('searchbox', { name: 'Search companies' })).toBeVisible();
+
+    await lumen.click();
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('aria-label', 'Lumen Health');
+    await fjordpay.click();
+    await expect(panel).toHaveAttribute('aria-label', 'Fjordpay');
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c2');
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expectListUrl(page);
+    await expect(page.getByRole('searchbox', { name: 'Search companies' })).toBeVisible();
+    console.log(
+      '[companies] W11-1 two-panel: open c1 -> open c2 -> Close => /companies list no panel; open c1 -> open c2 -> Esc => /companies list no panel',
+    );
+  });
+
+  test('W11-1 deep link ?company=c1 then Close stays on the site and shows the list (never leaves the origin)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/companies?company=c1');
+    const panel = page.locator('[data-company-panel]');
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('aria-label', 'Lumen Health');
+    const origin = await page.evaluate(() => window.location.origin);
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(panel).toHaveCount(0);
+    await expect
+      .poll(() => {
+        const url = new URL(page.url());
+        return `${url.origin}${url.pathname}${url.search}`;
+      })
+      .toBe(`${origin}/companies`);
+    expect(await page.evaluate(() => window.location.origin)).toBe(origin);
+    await waitCompaniesPage(page);
+    await expect(pageCompanyButton(page, 'Lumen Health')).toBeVisible();
+    console.log(
+      `[companies] W11-1 deep link: /companies?company=c1 -> Close => ${origin}/companies list visible, panel=0, same origin`,
+    );
+  });
+
+  test('W11-1 open/Back/Forward/Close: one history entry per panel session and Back after Close reaches the previous page', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/about');
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Companies' })
+      .click();
+    await waitCompaniesPage(page);
+    expect(new URL(page.url()).pathname).toBe('/companies');
+    const panel = page.locator('[data-company-panel]');
+    const lumen = pageCompanyButton(page, 'Lumen Health');
+
+    await lumen.click();
+    await expect(panel).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c1');
+
+    await page.goBack();
+    await expect(panel).toHaveCount(0);
+    await expectListUrl(page);
+
+    await page.goForward();
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute('aria-label', 'Lumen Health');
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c1');
+
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await expect(panel).toHaveCount(0);
+    await expectListUrl(page);
+
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/about');
+    console.log(
+      '[companies] W11-1 open/Back/Forward/Close: /about -> /companies -> open c1 -> Back list -> Forward c1 -> Close list -> Back /about',
+    );
+  });
+
+  test('W11-1 open A, Suggest, Back: Suggest closes the panel through Close so Back lands on the previous page', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/about');
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Companies' })
+      .click();
+    await waitCompaniesPage(page);
+    const panel = page.locator('[data-company-panel]');
+    const form = page.locator('[data-suggest-form]');
+    await pageCompanyButton(page, 'Lumen Health').click();
+    await expect(panel).toBeVisible();
+    expect(new URL(page.url()).searchParams.get('company')).toBe('c1');
+    await page
+      .locator('[data-alert-card="cta"] [data-alert-action]')
+      .first()
+      .click();
+    await expect(form).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expectListUrl(page);
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/about');
+    console.log(
+      '[companies] W11-1 open A, Suggest, Back: /about -> /companies -> open c1 -> Suggest (panel closed, URL /companies) -> Back /about',
     );
   });
 

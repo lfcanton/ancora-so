@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ReportClosed } from '../../components/product/FactsBody/ReportClosed';
 import { useReportClosed } from './useReportClosed';
 
 afterEach(() => {
@@ -105,5 +114,40 @@ describe('useReportClosed glue (W7-1)', () => {
       await flush();
     });
     expect(result.current.reportState).toBe('limited');
+  });
+
+  test('a real 503 unavailable answer renders the unavailable line via the real hook and a fetch stub, never sent', async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({
+        json: async () => ({ status: 'unavailable' }),
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    function Harness() {
+      const { reportState, onReportClosed } = useReportClosed('p-unavailable-ui');
+      return (
+        <ReportClosed
+          companyName="Example Co"
+          state={reportState}
+          onReport={onReportClosed}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Report as closed' }));
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('status')
+          .getAttribute('data-report-status'),
+      ).toBe('unavailable');
+    });
+    expect(
+      screen.getByRole('status').textContent,
+    ).toBe(
+      "Reporting a closed job is coming soon. We haven't saved anything.",
+    );
+    expect(screen.queryByText("Thanks. We'll recheck this role.")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

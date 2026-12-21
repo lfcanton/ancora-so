@@ -11,6 +11,7 @@
  * production limiter never lets a write through on its own.
  */
 import type { RateLimiter, RateLimitInput } from '../metrics';
+import { isE2eEnabled, type SeamEnv } from '../e2e/seam';
 
 export type { RateLimiter, RateLimitInput };
 
@@ -119,7 +120,9 @@ export class DenyAllRateLimiter implements RateLimiter {
 export function createDefaultDailyRateLimiter(
   limit: number,
   nodeEnv: string | undefined = process.env.NODE_ENV,
+  env: SeamEnv = process.env,
 ): RateLimiter {
+  if (isE2eEnabled(env)) return new InMemoryDailyRateLimiter(limit);
   return nodeEnv === 'production'
     ? new DenyAllRateLimiter()
     : new InMemoryDailyRateLimiter(limit);

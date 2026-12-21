@@ -28,6 +28,7 @@ import {
   liveFields,
   type Taxonomy,
 } from '../taxonomy';
+import { clampedAgeMs, isVerifiedAhead } from '../freshness';
 import type { ResultRow } from './schema';
 
 const NOT_STATED = 'Not stated';
@@ -771,16 +772,19 @@ export function activeRowsAt(
     const boardReceipt = boardId ? receipts.boards[boardId] : undefined;
     const receipt = memberReceipt ?? boardReceipt;
     if (!receipt) return false;
+    if (isVerifiedAhead(receipt.verified_at, nowMs)) return false;
     return nowMs < Date.parse(receipt.expires_at);
   });
 }
 
-export function ageMinutes(isoTime: string, nowMs: number): number {
-  return Math.max(0, (nowMs - Date.parse(isoTime)) / MINUTE_MS);
+export function ageMinutes(isoTime: string, nowMs: number): number | null {
+  const age = clampedAgeMs(isoTime, nowMs);
+  return age === null ? null : age / MINUTE_MS;
 }
 
 export function ageHours(isoTime: string, nowMs: number): number {
-  return Math.max(0, (nowMs - Date.parse(isoTime)) / HOUR_MS);
+  const age = clampedAgeMs(isoTime, nowMs);
+  return age === null ? Number.NaN : age / HOUR_MS;
 }
 
 export { HOUR_MS, MINUTE_MS, NOT_STATED };

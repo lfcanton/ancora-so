@@ -7,9 +7,13 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { AppShell } from '@/components/product/AppShell';
+import {
+  AppShell,
+  RAIL_SHEET_MEDIA_QUERY,
+} from '@/components/product/AppShell';
 import { CompanyPanel } from '@/components/product/CompanyPanel';
 import {
   CompaniesBar,
@@ -17,6 +21,7 @@ import {
   CoverageList,
   COMPANY_PANEL_ID,
   filterCoverageCompanies,
+  formatCompanyCount,
 } from '@/components/product/CoverageList';
 import type { CoverageCompany } from '@/components/product/CoverageList/types';
 import { SiteHeader } from '@/components/product/SiteHeader';
@@ -41,6 +46,35 @@ export interface CompaniesPageClientProps {
   initialCompanyId?: string | null;
   /** Test seam: suggestion transport; defaults to `suggestCompany`. */
   send?: UseSuggestOptions['send'];
+}
+
+/** Marks the history entry this page pushed when a company panel opened. */
+const PANEL_PUSHED_STATE = 'jbCompaniesPanelPushed';
+
+function panelEntryWasPushedHere(): boolean {
+  if (typeof window === 'undefined') return false;
+  const state = window.history.state as Record<string, unknown> | null;
+  return state?.[PANEL_PUSHED_STATE] === true;
+}
+
+function subscribePhone(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const query = window.matchMedia(RAIL_SHEET_MEDIA_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+function getPhoneSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(RAIL_SHEET_MEDIA_QUERY).matches;
+}
+
+function getServerPhoneSnapshot() {
+  return false;
 }
 
 function connectedFocus(
@@ -93,7 +127,13 @@ export function CompaniesPageClient({
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [showCompact, setShowCompact] = useState(false);
   const [liveText, setLiveText] = useState('');
+  const isPhone = useSyncExternalStore(
+    subscribePhone,
+    getPhoneSnapshot,
+    getServerPhoneSnapshot,
+  );
   const popFocusRef = useRef(false);
+  const historyBackPendingRef = useRef(false);
   const previousSelectedRef = useRef<string | null>(selectedId);
   const firstQueryRef = useRef(true);
 
@@ -127,14 +167,21 @@ export function CompaniesPageClient({
     return `${url.pathname}${url.search}`;
   }, []);
 
-  const navigate = useCallback((url: string, intent: 'push' | 'replace') => {
-    if (typeof window === 'undefined') return;
-    if (intent === 'replace') {
-      window.history.replaceState(null, '', url);
-    } else {
-      window.history.pushState(null, '', url);
-    }
-  }, []);
+  const navigate = useCallback(
+    (
+      url: string,
+      intent: 'push' | 'replace',
+      state: Record<string, unknown> | null = null,
+    ) => {
+      if (typeof window === 'undefined') return;
+      if (intent === 'replace') {
+        window.history.replaceState(state, '', url);
+      } else {
+        window.history.pushState(state, '', url);
+      }
+    },
+    [],
+  );
 
   const openCompany = useCallback(
     (company: CoverageCompany, event: ReactMouseEvent<HTMLElement>) => {
@@ -143,11 +190,48 @@ export function CompaniesPageClient({
         setSuggestOpen(false);
         resetSuggestion();
       }
-      navigate(companyUrl(company.id), 'push');
+      const url = companyUrl(company.id);
+      if (selectedId !== null) {
+        // W11-1/W11-10: one history entry per panel session. Switching
+        // companies replaces the current entry and keeps its marker only if
+        // this page pushed it (a deep link entry stays unmarked).
+        navigate(
+          url,
+          'replace',
+          panelEntryWasPushedHere() ? { [PANEL_PUSHED_STATE]: true } : null,
+        );
+      } else {
+        // Backlog 128: mark the entry as pushed in this page so Close can use
+        // history.back() and the first browser Back goes to the previous page.
+        navigate(url, 'push', { [PANEL_PUSHED_STATE]: true });
+      }
       setSelectedId(company.id);
     },
-    [companyUrl, navigate, resetSuggestion, suggestOpen],
+    [companyUrl, navigate, resetSuggestion, selectedId, suggestOpen],
   );
+
+  const closeSide = useCallback(() => {
+    setSuggestOpen(false);
+    setSelectedId(null);
+    resetSuggestion();
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('company')) return;
+    if (panelEntryWasPushedHere()) {
+      // Backlog 128: closing returns to the list entry the push came from, so
+      // the next Back leaves the page instead of changing nothing. The marker
+      // is removed with the panel state, so a second Close while the async
+      // traversal is pending never calls history.back() twice.
+      if (!historyBackPendingRef.current) {
+        historyBackPendingRef.current = true;
+        window.history.back();
+      }
+    } else {
+      // Deep link (or any entry not pushed here): replace the URL in place so
+      // Close always closes and never leaves the origin.
+      navigate(listUrl(), 'replace');
+    }
+  }, [listUrl, navigate, resetSuggestion]);
 
   const openSuggest = useCallback(
     (trigger?: HTMLElement | null) => {
@@ -163,28 +247,21 @@ export function CompaniesPageClient({
           : active;
       if (target) returnFocusRef.current = target;
       if (selectedId !== null) {
-        setSelectedId(null);
-        navigate(listUrl(), 'replace');
+        // W11-1/W11-10: close the open panel through the same Close routine
+        // first, so no orphan unmarked entry is left and the first Back
+        // afterwards behaves like Back after Close.
+        closeSide();
       }
       resetSuggestion();
       setSuggestOpen(true);
     },
-    [listUrl, navigate, resetSuggestion, selectedId],
+    [closeSide, resetSuggestion, selectedId],
   );
-
-  const closeSide = useCallback(() => {
-    setSuggestOpen(false);
-    setSelectedId(null);
-    resetSuggestion();
-    if (typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      if (url.searchParams.has('company')) navigate(listUrl(), 'replace');
-    }
-  }, [listUrl, navigate, resetSuggestion]);
 
   // Back/Forward: the URL is the source of truth for the open company panel.
   useEffect(() => {
     const onPopState = () => {
+      historyBackPendingRef.current = false;
       const url = new URL(window.location.href);
       const raw = url.searchParams.get('company');
       const next =
@@ -268,7 +345,7 @@ export function CompaniesPageClient({
       setLiveText(
         count === 0 && trimmed.length > 0
           ? `No company matches “${trimmed}”`
-          : `${count} companies`,
+          : formatCompanyCount(count),
       );
     }, COMPANIES_ANNOUNCE_DELAY_MS);
     return () => window.clearTimeout(timer);
@@ -345,7 +422,8 @@ export function CompaniesPageClient({
       >
         <Page
           aria-labelledby="companies-page-title"
-          className={sideOpen ? 'jb:max-[900px]:hidden' : undefined}
+          data-companies-side-open={sideOpen ? 'true' : 'false'}
+          hidden={sideOpen && isPhone}
         >
           <h1 id="companies-page-title" className="jb:sr-only">
             Companies we check

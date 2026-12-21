@@ -13,6 +13,7 @@ import { Button } from '../../primitives/Button';
 import { Field } from '../../primitives/Field';
 import { Surface } from '../../primitives/Surface';
 import { validateCareersUrl } from '../../../lib/requests/careersUrl';
+import { SUGGEST_DAILY_LIMIT } from '../../../lib/requests/rateLimit';
 
 export {
   SUGGEST_URL_INVALID,
@@ -64,7 +65,7 @@ export const SUGGEST_DISCLOSURE_COPY =
   "We keep the address and your note until we've handled it, and a salted hash of your IP for 7 days to limit abuse. No email, no account.";
 export const SUGGEST_NOTE_MAX_LENGTH = 500;
 export const SUGGEST_RATE_LIMITED_COPY =
-  "You've reached today's limit of 5 suggestions. Try again tomorrow.";
+  `You've reached today's limit of ${SUGGEST_DAILY_LIMIT} suggestions. Try again tomorrow.`;
 export const SUGGEST_ERROR_COPY =
   "We couldn't send that just now. Please try again in a moment.";
 export const SUGGEST_UNAVAILABLE_COPY =
@@ -431,6 +432,14 @@ export function SuggestForm({
             {SUGGEST_RATE_LIMITED_COPY}
           </p>
         ) : null}
+        <span
+          role="status"
+          aria-live="polite"
+          data-suggest-sending=""
+          className="jb:sr-only"
+        >
+          {status === 'sending' ? 'Sending…' : ''}
+        </span>
         <div className={ACTIONS_CLASSES}>
           <Button
             variant="secondary"

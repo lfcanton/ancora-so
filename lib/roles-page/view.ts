@@ -17,6 +17,7 @@ import {
   type Region,
 } from '../filters';
 import { regionFromBucketSlug } from '../region';
+import { clampedAgeMs } from '../freshness';
 import type { Scope } from '../scope';
 import type { Taxonomy } from '../taxonomy';
 import type { DropSuggestionView } from './drop';
@@ -197,10 +198,10 @@ export function ageMinutesAt(
   verifiedAt: string,
   now: TimeInput,
 ): number | null {
-  const verifiedMs = Date.parse(verifiedAt);
   const nowMs = toMillis(now);
-  if (!Number.isFinite(verifiedMs) || !Number.isFinite(nowMs)) return null;
-  return Math.max(0, (nowMs - verifiedMs) / 60000);
+  if (!Number.isFinite(nowMs)) return null;
+  const age = clampedAgeMs(verifiedAt, nowMs);
+  return age === null ? null : age / 60000;
 }
 
 /** Deterministic absolute fallback label for an SSR freshness cell ("Dec 20, 10:42 UTC"). */
