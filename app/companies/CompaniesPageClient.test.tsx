@@ -92,7 +92,7 @@ afterEach(() => {
 
 describe('CompaniesPageClient route shell', () => {
   test('metadata is indexable with an absolute canonical and the page has one main, one h1 and the Companies tab current', () => {
-    expect(COMPANIES_TITLE).toBe('Companies we check · Job Board');
+    expect(COMPANIES_TITLE).toBe('Companies we check · ancora');
     expect(COMPANIES_DESCRIPTION).toBe(
       'Every company we follow, where its roles come from and when we last read them.',
     );

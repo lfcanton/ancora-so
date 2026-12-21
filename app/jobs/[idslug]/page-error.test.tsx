@@ -42,7 +42,7 @@ describe('job page transient error (W4b-10)', () => {
     const metadata = await generateMetadata({
       params: Promise.resolve({ idslug: 'p1-senior-product-designer' }),
     });
-    expect(metadata.title).toBe('Role unavailable · Job Board');
+    expect(metadata.title).toBe('Role unavailable · ancora');
     expect(metadata.robots).toEqual({ index: false });
   });
 });

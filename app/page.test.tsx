@@ -158,7 +158,7 @@ describe('roles page server renderer', () => {
       pathname: '/',
       now: FIXTURE_NOW,
     });
-    expect(root.title).toBe('Design roles · Job Board');
+    expect(root.title).toBe('Design roles · ancora');
     expect(root.robots).toBeUndefined();
     const bucket = rolesMetadata({
       searchParams: { roles: 'research' },
@@ -166,7 +166,7 @@ describe('roles page server renderer', () => {
       regionBucket: 'europe',
       now: FIXTURE_NOW,
     });
-    expect(bucket.title).toBe('UX research roles · Job Board');
+    expect(bucket.title).toBe('UX research roles · ancora');
     expect(bucket.robots).toBeUndefined();
     expect(bucketRegionFromSlug('europe')).toBe('Europe');
     expect(bucketRegionFromSlug('mars')).toBeNull();

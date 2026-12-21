@@ -75,7 +75,7 @@ export const NoRailToggle = meta.story({
 });
 
 export const LongName = meta.story({
-  render: () => <HeaderDemo current="roles" name="Job Board Europe" />,
+  render: () => <HeaderDemo current="roles" name="Northstar Studio" />,
 });
 
 export const RailOpen = meta.story({
@@ -93,9 +93,19 @@ export const ScrolledHairline = meta.story({
 export const Narrow320 = meta.story({
   render: () => (
     <div className="jb:w-[calc(320*1px)] jb:max-w-full">
-      <HeaderDemo current="roles" name="Job Board Europe" />
+      <HeaderDemo current="roles" name="Northstar Studio" />
     </div>
   ),
+});
+
+export const BrandLockupLight = meta.story({
+  globals: { theme: 'light' },
+  render: () => <HeaderDemo current="roles" hasRail={false} />,
+});
+
+export const BrandLockupDark = meta.story({
+  globals: { theme: 'dark' },
+  render: () => <HeaderDemo current="roles" hasRail={false} />,
 });
 
 export const Dark = meta.story({

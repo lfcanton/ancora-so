@@ -6,6 +6,7 @@
  * narrowed roles name themselves in config order.
  */
 import { normaliseScope, type Scope } from '../scope';
+import { SITE_NAME } from '../site';
 import {
   TAXONOMY,
   liveFields,
@@ -27,7 +28,7 @@ export interface ScopeCopy {
 
 function notCoveredCopy(): ScopeCopy {
   return {
-    title: 'Not covered yet · Job Board',
+    title: `Not covered yet · ${SITE_NAME}`,
     h1: 'Not covered yet',
     subline: 'This field is not covered yet. Try another field.',
     emptyTitle: 'Not covered yet',
@@ -114,7 +115,7 @@ export function scopeCopy(
   ]);
 
   return {
-    title: `${h1} · Job Board`,
+    title: `${h1} · ${SITE_NAME}`,
     h1,
     subline: `Every ${descriptor} role from the companies we follow, checked at the source in the last 8 hours.`,
     emptyTitle: 'No roles match',

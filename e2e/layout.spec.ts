@@ -378,7 +378,7 @@ test('SiteHeader is 44 px, sticky, never wraps at 320 px with a 16-character nam
   expect(headerStyle.borderColor[2]).toBe('rgba(0, 0, 0, 0)');
 
   const toggle = page.getByRole('button', { name: 'Show filters' });
-  const name = page.getByRole('link', { name: 'Job Board Europe' });
+  const name = page.getByRole('link', { name: 'Northstar Studio' });
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(toggle).toBeVisible();
   await expect(name).toBeVisible();

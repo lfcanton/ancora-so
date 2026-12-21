@@ -11,7 +11,7 @@ describe('job page metadata', () => {
       idslug: 'p1-senior-product-designer',
       now: FIXTURE_NOW,
     });
-    const title = 'Senior Product Designer at Lumen Health · Job Board';
+    const title = 'Senior Product Designer at Lumen Health · ancora';
     expect(metadata.title).toBe(title);
     expect(metadata.alternates).toEqual({
       canonical: 'https://ancora.so/jobs/p1-senior-product-designer',
@@ -26,7 +26,7 @@ describe('job page metadata', () => {
     expect(description).toContain('Salary: €75k–90k / year');
     // No copied description and not the model summary.
     expect(description).not.toContain('booking and results flows');
-    expect(description).not.toContain('Summary by Job Board');
+    expect(description).not.toContain('Summary by ancora');
 
     expect(metadata.openGraph).toMatchObject({
       title,
@@ -44,7 +44,7 @@ describe('job page metadata', () => {
     const facts = toJobFacts(result.data);
     const description = jobMetaDescription(facts);
     expect(description).toBe(
-      'Packaging & Product Designer at Saltmarsh Foods in Milan. Employment: Full-time. Facts checked at the source on Job Board.',
+      'Packaging & Product Designer at Saltmarsh Foods in Milan. Employment: Full-time. Facts checked at the source on ancora.',
     );
   });
 
@@ -61,7 +61,7 @@ describe('job page metadata', () => {
   test('unknown id and malformed path return noindex not-found metadata', () => {
     for (const idslug of ['p-unknown-role', 'just-a-malformed', 'p404-missing']) {
       const metadata = jobMetadata({ idslug, now: FIXTURE_NOW });
-      expect(metadata.title).toBe('Not found · Job Board');
+      expect(metadata.title).toBe('Not found · ancora');
       expect(metadata.robots).toEqual({ index: false });
     }
   });
@@ -72,7 +72,7 @@ describe('job page metadata', () => {
       now: FIXTURE_NOW,
     });
     expect(closed.title).toBe(
-      'Senior Product Designer, Checkout at Pantry & Co · Job Board',
+      'Senior Product Designer, Checkout at Pantry & Co · ancora',
     );
     expect(closed.robots).toEqual({ index: false });
     expect(closed.alternates).toBeUndefined();
@@ -82,7 +82,7 @@ describe('job page metadata', () => {
       'p98-anything',
     ]) {
       const metadata = jobMetadata({ idslug, now: FIXTURE_NOW });
-      expect(metadata.title).toBe('Role unavailable · Job Board');
+      expect(metadata.title).toBe('Role unavailable · ancora');
       expect(metadata.robots).toEqual({ index: false });
       expect(metadata.alternates).toBeUndefined();
     }
@@ -92,7 +92,7 @@ describe('job page metadata', () => {
       idslug: 'p1-senior-product-designer',
       now: 'not-a-date',
     });
-    expect(errored.title).toBe('Role unavailable · Job Board');
+    expect(errored.title).toBe('Role unavailable · ancora');
     expect(errored.robots).toEqual({ index: false });
   });
 
@@ -102,7 +102,7 @@ describe('job page metadata', () => {
       now: FIXTURE_NOW,
     });
     expect(metadata.title).toBe(
-      'Senior Product Designer at Lumen Health · Job Board',
+      'Senior Product Designer at Lumen Health · ancora',
     );
     expect(metadata.alternates).toEqual({
       canonical: 'https://ancora.so/jobs/p1-senior-product-designer',

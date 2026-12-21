@@ -1,10 +1,11 @@
+import { PRODUCT_NAME } from '../../lib/brand';
 import { tokens } from './tokens';
 
 const TYPE_STYLES = [
   { token: 'text-2xs', className: 'jb:text-2xs', sample: 'Meta and table headers' },
   { token: 'text-xs', className: 'jb:text-xs', sample: 'Checked 3 h ago · Posted 60+ days ago' },
   { token: 'text-button-label', className: 'jb:text-button-label', sample: 'Open posting' },
-  { token: 'text-header-title', className: 'jb:text-header-title', sample: 'Job Board' },
+  { token: 'text-header-title', className: 'jb:text-header-title', sample: PRODUCT_NAME },
   { token: 'text-ui', className: 'jb:text-ui', sample: 'Product designer at Northstar Studio' },
   { token: 'text-section', className: 'jb:text-section', sample: 'Roles 27' },
   { token: 'text-page-title', className: 'jb:text-page-title', sample: 'Roles in Spain' },

@@ -60,7 +60,7 @@ describe('FactsBody open job', () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.getByText('Summary by Job Board, from the posting.'),
+      screen.getByText('Summary by ancora, from the posting.'),
     ).toBeTruthy();
     const tags = container.querySelector('[data-focus-tags]') as HTMLElement;
     for (const tag of ['Mobile', 'Health', 'B2C']) {
@@ -121,7 +121,7 @@ describe('FactsBody open job', () => {
     );
     expect(screen.queryByText(/booking and results flows/)).toBeNull();
     expect(
-      screen.queryByText('Summary by Job Board, from the posting.'),
+      screen.queryByText('Summary by ancora, from the posting.'),
     ).toBeNull();
 
     rerender(<FactsBody job={NOT_CONFIDENT_JOB} />);
@@ -130,7 +130,7 @@ describe('FactsBody open job', () => {
     rerender(<FactsBody job={FULL_JOB} />);
     expect(screen.getByText(/booking and results flows/)).toBeTruthy();
     expect(
-      screen.getByText('Summary by Job Board, from the posting.'),
+      screen.getByText('Summary by ancora, from the posting.'),
     ).toBeTruthy();
   });
 
@@ -167,7 +167,7 @@ describe('FactsBody open job', () => {
     expect(
       screen.getByText('No other open design roles here right now.'),
     ).toBeTruthy();
-    expect(screen.queryByText(/Summary by Job Board/)).toBeNull();
+    expect(screen.queryByText(/Summary by ancora/)).toBeNull();
     expect(screen.queryByText(/Incomplete/)).toBeNull();
   });
 

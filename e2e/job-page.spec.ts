@@ -38,7 +38,7 @@ test('open job renders every fact, actions, company links, breadcrumb and metada
     "Design the patient app's booking and results flows with a PM and four engineers.",
   );
   await expect(page.locator('[data-summary-note]')).toHaveText(
-    'Summary by Job Board, from the posting.',
+    'Summary by ancora, from the posting.',
   );
   const tags = page.locator('[data-focus-tags] [data-chip="tag"]');
   await expect(tags).toHaveCount(3);
@@ -120,7 +120,7 @@ test('open job renders every fact, actions, company links, breadcrumb and metada
   await expect(report).not.toHaveAttribute('aria-describedby');
 
   expect(await page.title()).toBe(
-    'Senior Product Designer at Lumen Health · Job Board',
+    'Senior Product Designer at Lumen Health · ancora',
   );
   const description = await page
     .locator('meta[name="description"]')
@@ -144,7 +144,7 @@ test('open job renders every fact, actions, company links, breadcrumb and metada
   expect(robots).not.toContain('noindex');
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
     'content',
-    'Senior Product Designer at Lumen Health · Job Board',
+    'Senior Product Designer at Lumen Health · ancora',
   );
   await expect(page.locator('meta[property="og:description"]')).toHaveAttribute(
     'content',
@@ -324,7 +324,7 @@ test('keyboard path: header, breadcrumb, primary, report and company links are r
     if (info.text === 'Open posting') primaryRing = info.ring;
     if (info.text.includes('Reviews on Glassdoor')) break;
   }
-  expect(seen.some((text) => text === 'Job Board')).toBe(true);
+  expect(seen.some((text) => text === 'ancora')).toBe(true);
   expect(seen.some((text) => text === 'Roles')).toBe(true);
   expect(seen.some((text) => text === 'Open posting')).toBe(true);
   expect(seen.some((text) => text.includes('lumenhealth.example'))).toBe(true);

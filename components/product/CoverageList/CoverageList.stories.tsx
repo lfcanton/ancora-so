@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import preview from '../../../.storybook/preview';
 import type { MouseEvent as ReactMouseEvent } from 'react';
+import { PRODUCT_NAME } from '../../../lib/brand';
 import { CompanyPanel } from '../CompanyPanel';
 import { SuggestForm, type SuggestFormStatus } from '../SuggestForm';
 import { CoverageList } from './CoverageList';
@@ -198,7 +199,7 @@ function CompaniesPageDemo() {
         data-companies-demo-header=""
         className="jb:sticky jb:top-[0px] jb:z-(--jb-z-index-sticky) jb:flex jb:h-(--jb-header-height) jb:items-center jb:bg-surface-shell jb:px-16 jb:text-header-title jb:font-medium"
       >
-        Job Board
+        {PRODUCT_NAME}
       </header>
       <div className="jb:mx-auto jb:w-full jb:max-w-[calc(1280*1px)] jb:px-16 jb:pb-32 jb:pt-16">
         <h1 className="jb:sr-only">Companies we check</h1>

@@ -202,7 +202,7 @@ test.describe('SiteHeader', () => {
         window.scrollTo(0, 0);
       });
       const nav = page.getByRole('navigation', { name: 'Main' });
-      const name = page.getByRole('link', { name: 'Job Board' });
+      const name = page.getByRole('link', { name: 'ancora' });
       const steps: Array<{ label: string; locator: Locator }> = [];
       if (width >= 900) {
         steps.push({
@@ -240,7 +240,7 @@ test.describe('SiteHeader', () => {
       await page.setViewportSize({ width, height: 720 });
       await openStory(page, 'product-siteheader--rail-open');
       const toggle = page.getByRole('button', { name: 'Hide filters' });
-      const name = page.getByRole('link', { name: 'Job Board' });
+      const name = page.getByRole('link', { name: 'ancora' });
       if (width < 900) {
         await expect(toggle).toBeHidden();
       } else {
@@ -281,7 +281,7 @@ test.describe('SiteHeader', () => {
         });
         const closedInitialBox = (await closedInitialToggle.boundingBox())!;
         const closedInitialName = await page
-          .getByRole('link', { name: 'Job Board' })
+          .getByRole('link', { name: 'ancora' })
           .boundingBox();
         await expect(closedInitialToggle).toHaveAttribute('aria-pressed', 'false');
         const closedControls =
@@ -304,7 +304,7 @@ test.describe('SiteHeader', () => {
 
       await openStory(page, 'product-siteheader--no-rail-toggle');
       const spacerName = await page
-        .getByRole('link', { name: 'Job Board' })
+        .getByRole('link', { name: 'ancora' })
         .boundingBox();
       expect(
         Math.abs(spacerName!.x - openNameBox.x),
@@ -420,7 +420,7 @@ test.describe('SiteHeader', () => {
     expect(Math.round(metrics.headerWidth)).toBe(320);
     expect(metrics.headerOverflow).toBeLessThanOrEqual(0);
     expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
-    expect(metrics.nameText.trim()).toBe('Job Board');
+    expect(metrics.nameText.trim()).toBe('ancora');
     expect(metrics.navPaddingLeft).toBe('8px');
     expect(metrics.nameOverflowX).toBe('visible');
     expect(metrics.nameTextScrollWidth).toBeLessThanOrEqual(
@@ -435,6 +435,91 @@ test.describe('SiteHeader', () => {
       `[geometry] SiteHeader @320 default name: text="${metrics.nameText.trim()}" width=${metrics.nameTextScrollWidth}/${metrics.nameTextClientWidth} truncated=${metrics.nameTextScrollWidth > metrics.nameTextClientWidth} nav-padding=${metrics.navPaddingLeft} header-overflow=${metrics.headerOverflow} page-overflow=${metrics.pageOverflow} nav-right=${Math.round(metrics.navRight)}<=320`,
     );
   });
+
+  for (const width of [1280, 390] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`brand lockup is the Laguna logomark and Montserrat 700 wordmark at ${width} ${theme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 720 });
+        await openStory(page, `product-siteheader--brand-lockup-${theme}`);
+        await page.evaluate(() => document.fonts.ready);
+        await expect
+          .poll(() =>
+            page.evaluate(() => document.fonts.check('700 28px Montserrat')),
+          )
+          .toBe(true);
+        const metrics = await page.evaluate(() => {
+          const header = document.querySelector<HTMLElement>('[data-site-header]')!;
+          const link = document.querySelector<HTMLElement>('[data-site-header-name]')!;
+          const mark = document.querySelector<SVGElement>('[data-site-header-mark]')!;
+          const text = document.querySelector<HTMLElement>(
+            '[data-site-header-name-text]',
+          )!;
+          const headerStyle = getComputedStyle(header);
+          const markStyle = getComputedStyle(mark);
+          const textStyle = getComputedStyle(text);
+          const linkRect = link.getBoundingClientRect();
+          const markRect = mark.getBoundingClientRect();
+          return {
+            background: headerStyle.backgroundColor,
+            fill: markStyle.fill,
+            markHeight: markRect.height,
+            markWidth: markRect.width,
+            linkHeight: linkRect.height,
+            fontFamily: textStyle.fontFamily,
+            fontWeight: textStyle.fontWeight,
+            fontSize: textStyle.fontSize,
+            letterSpacing: textStyle.letterSpacing,
+            textColor: textStyle.color,
+            ariaHidden: mark.getAttribute('aria-hidden'),
+            viewBox: mark.getAttribute('viewBox'),
+          };
+        });
+        const rgb = (value: string) => {
+          const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+          expect(match, value).not.toBeNull();
+          return [Number(match![1]), Number(match![2]), Number(match![3])] as const;
+        };
+        const luminance = (channels: readonly [number, number, number]) => {
+          const [r, g, b] = channels.map((channel) => {
+            const value = channel / 255;
+            return value <= 0.04045
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (foreground: string, background: string) => {
+          const [lighter, darker] = [luminance(rgb(foreground)), luminance(rgb(background))].sort(
+            (a, b) => b - a,
+          );
+          return (lighter + 0.05) / (darker + 0.05);
+        };
+        const capHeight = Number.parseFloat(metrics.fontSize) * 0.7;
+        expect(metrics.viewBox).toBe('0 0 340 340');
+        expect(metrics.ariaHidden).toBe('true');
+        expect(metrics.fontFamily).toContain('Montserrat');
+        expect(metrics.fontWeight).toBe('700');
+        expect(metrics.fontSize).toBe('28px');
+        expect(metrics.letterSpacing).toBe('-0.28px');
+        expect(Math.abs(metrics.markHeight - capHeight)).toBeLessThan(0.1);
+        expect(metrics.markWidth).toBeCloseTo(metrics.markHeight, 1);
+        expect(metrics.linkHeight).toBeGreaterThanOrEqual(metrics.markHeight);
+        expect(metrics.linkHeight).toBeLessThanOrEqual(24);
+        const markContrast = contrast(metrics.fill, metrics.background);
+        expect(markContrast).toBeGreaterThanOrEqual(3);
+        if (theme === 'light') {
+          expect(metrics.textColor).toBe('rgb(35, 38, 43)');
+        } else {
+          expect(metrics.textColor).toBe('rgb(230, 231, 233)');
+        }
+        console.log(
+          `[geometry] Brand lockup @${width} ${theme}: symbol=${metrics.markWidth.toFixed(1)}x${metrics.markHeight.toFixed(1)} cap=${capHeight.toFixed(1)} link=${metrics.linkHeight.toFixed(1)} wordmark=${metrics.fontFamily.split(',')[0].replaceAll('"', '')} ${metrics.fontWeight} ${metrics.fontSize} tracking=${metrics.letterSpacing} fill=${metrics.fill} on ${metrics.background} contrast=${markContrast.toFixed(2)}:1`,
+        );
+      });
+    }
+  }
 
   test('dark theme uses the dark shell surface and hairline', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });

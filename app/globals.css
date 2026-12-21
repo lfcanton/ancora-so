@@ -693,6 +693,16 @@
   }
 }
 
+/* Brand lockup on the smallest phones: the full 28 px wordmark (with its
+   cap-height 20 px symbol) plus the nav does not fit 320 px, so the lockup
+   steps down to the section size and the symbol follows via 0.7em. */
+@container site-header (max-width: 379px) {
+  [data-site-header-name] {
+    font-size: var(--jb-text-section);
+    line-height: var(--jb-text-section--line-height);
+  }
+}
+
 /* AppShell (J52, J64, R19): header on top; rail, list and peek in a grid on
    the ground. Rail and peek stick under the header with their own scroll;
    only the content scrolls. Below 900 px (viewport width: the same 900

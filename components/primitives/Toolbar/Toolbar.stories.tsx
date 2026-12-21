@@ -66,7 +66,7 @@ function SiteHeaderDemo() {
               FOCUS_VISIBLE_RING,
             ].join(' ')}
           >
-            Job Board Europe
+            Northstar Studio
           </a>
         </ToolbarGroup>
         <Tabs

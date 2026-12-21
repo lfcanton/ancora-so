@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState, type ElementType, type ReactNode } from 'react';
+import { PRODUCT_NAME } from '../../../lib/brand';
 import { Tabs } from '../../primitives/Tabs';
 import { ToolbarGroup, ToolbarIconButton } from '../../primitives/Toolbar';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 
-/** Single source for the placeholder product name (J18). */
-export const PRODUCT_NAME = 'Job Board';
+export { PRODUCT_NAME } from '../../../lib/brand';
 
 export const SITE_HEADER_SECTIONS = ['roles', 'companies', 'about'] as const;
 export type SiteHeaderSection = (typeof SITE_HEADER_SECTIONS)[number];
@@ -105,12 +105,28 @@ export function SiteHeader({
           href="/"
           data-site-header-name=""
           className={[
-            'jb:relative jb:min-w-[0px] jb:whitespace-nowrap',
-            'jb:mr-16 jb:text-section jb:font-medium jb:text-text-primary jb:no-underline',
+            'jb:relative jb:inline-flex jb:min-w-[0px] jb:items-center jb:gap-(--jb-inline-icon) jb:whitespace-nowrap',
+            'jb:mr-16 jb:text-brand jb:font-brand jb:font-bold jb:tracking-brand jb:text-text-primary jb:no-underline',
             FOCUS_VISIBLE_RING,
           ].join(' ')}
         >
-          <span data-site-header-name-text="" className="jb:block jb:truncate">
+          <svg
+            data-site-header-mark=""
+            viewBox="0 0 340 340"
+            aria-hidden="true"
+            focusable="false"
+            fill="var(--jb-color-brand-mark)"
+            className="jb:h-(--jb-brand-mark-height) jb:w-auto jb:shrink-0"
+          >
+            <path d="M1,170 A169,169 0 0 0 170,339 L170,281 A111,111 0 0 1 59,170 Z" />
+            <path d="M170,281 A169,169 0 0 0 339,112 L281,112 A111,111 0 0 1 170,223 Z" />
+            <polygon points="196,0 254,0 199,250 141,250" />
+            <polygon points="96,98 128,52 240,52 208,98" />
+          </svg>
+          <span
+            data-site-header-name-text=""
+            className="jb:block jb:min-w-[0px] jb:truncate"
+          >
             {name}
           </span>
         </NameLink>

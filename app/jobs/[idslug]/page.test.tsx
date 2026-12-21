@@ -100,7 +100,7 @@ describe('job facts page route', () => {
       params: Promise.resolve({ idslug: 'p1-senior-product-designer' }),
     });
     expect(metadata.title).toBe(
-      'Senior Product Designer at Lumen Health · Job Board',
+      'Senior Product Designer at Lumen Health · ancora',
     );
     expect(metadata.alternates).toEqual({
       canonical: 'https://ancora.so/jobs/p1-senior-product-designer',

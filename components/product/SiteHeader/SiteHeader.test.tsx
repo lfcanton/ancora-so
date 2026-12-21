@@ -26,8 +26,8 @@ function setScrollY(value: number) {
 describe('SiteHeader', () => {
   test('shows the product name as a link home and the right-hand nav with aria-current', () => {
     const { rerender } = render(<SiteHeader current="roles" />);
-    expect(PRODUCT_NAME).toBe('Job Board');
-    const name = screen.getByRole('link', { name: 'Job Board' });
+    expect(PRODUCT_NAME).toBe('ancora');
+    const name = screen.getByRole('link', { name: 'ancora' });
     expect(name.getAttribute('href')).toBe('/');
 
     const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -67,6 +67,24 @@ describe('SiteHeader', () => {
         within(nav).getByRole('link', { name: label }).getAttribute('aria-current'),
       ).toBeNull();
     }
+  });
+
+  test('brand lockup is the Laguna logomark plus the Montserrat wordmark, named ancora', () => {
+    render(<SiteHeader current="roles" />);
+    const name = screen.getByRole('link', { name: 'ancora' });
+    const mark = name.querySelector('[data-site-header-mark]');
+    expect(mark).not.toBeNull();
+    expect(mark?.getAttribute('viewBox')).toBe('0 0 340 340');
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark?.getAttribute('fill')).toBe('var(--jb-color-brand-mark)');
+    expect(mark?.querySelectorAll('path')).toHaveLength(2);
+    expect(mark?.querySelectorAll('polygon')).toHaveLength(2);
+    const wordmark = name.querySelector('[data-site-header-name-text]');
+    expect(wordmark?.textContent).toBe('ancora');
+    expect(name.className).toContain('jb:font-brand');
+    expect(name.className).toContain('jb:font-bold');
+    expect(name.className).toContain('jb:tracking-brand');
+    expect(name.className).toContain('jb:text-text-primary');
   });
 
   test('rail toggle keeps its place, names its state, controls the rail and fires onToggle', async () => {
@@ -121,7 +139,7 @@ describe('SiteHeader', () => {
     );
     const expected = [
       screen.getByRole('button', { name: 'Hide filters' }),
-      screen.getByRole('link', { name: 'Job Board' }),
+      screen.getByRole('link', { name: 'ancora' }),
       screen.getByRole('link', { name: 'Roles' }),
       screen.getByRole('link', { name: 'Companies' }),
       screen.getByRole('link', { name: 'About' }),
@@ -160,12 +178,12 @@ describe('SiteHeader', () => {
     render(
       <SiteHeader
         current="roles"
-        name="Job Board Europe"
+        name="Northstar Studio"
         LinkComponent={CustomLink}
       />,
     );
-    const name = screen.getByRole('link', { name: 'Job Board Europe' });
-    expect(name.textContent).toBe('Job Board Europe');
+    const name = screen.getByRole('link', { name: 'Northstar Studio' });
+    expect(name.textContent).toBe('Northstar Studio');
     expect(name.getAttribute('data-custom-link')).not.toBeNull();
     expect(document.querySelectorAll('[data-custom-link]')).toHaveLength(4);
   });

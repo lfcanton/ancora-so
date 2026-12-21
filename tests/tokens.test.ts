@@ -39,6 +39,7 @@ const COLOUR_VALUES: Record<string, { light: string; dark: string }> = {
   'accent-moment-subtle': { light: '#f2effd', dark: '#25213d' },
   'accent-moment-foreground': { light: '#6246d6', dark: '#a99bff' },
   link: { light: '#23262b', dark: '#e6e7e9' },
+  'brand-mark': { light: '#0A9396', dark: '#0A9396' },
   'status-green': { light: '#1f7a4a', dark: '#5cc08a' },
   'status-amber': { light: '#9a5b00', dark: '#e0a24a' },
   'status-neutral': { light: '#9aa0a8', dark: '#6c717a' },
@@ -128,6 +129,7 @@ const COLOUR_ROLES = [
   'accent-moment-subtle',
   'accent-moment-foreground',
   'link',
+  'brand-mark',
   'status-green',
   'status-amber',
   'status-neutral',
@@ -281,6 +283,10 @@ describe('tokens.css', () => {
     expect(tokens.base['font-weight-regular']).toBe('400');
     expect(tokens.base['font-weight-medium']).toBe('500');
     expect(tokens.base['font-sans']).toContain('Inter');
+    expect(tokens.base['font-brand']).toBe('"Montserrat", var(--jb-font-sans)');
+    expect(tokens.base['font-weight-bold']).toBe('700');
+    expect(tokens.base['tracking-brand']).toBe('-0.01em');
+    expect(tokens.base['color-brand-mark']).toBe('#0A9396');
   });
 
   test('reserved roles are TODO comments, not invented values', () => {

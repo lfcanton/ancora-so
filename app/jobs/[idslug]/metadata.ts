@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { PRODUCT_NAME } from '@/lib/brand';
 import { getJob, requestNow, type ReadOptions } from '@/lib/data';
 import {
   canonicalJobPath,
@@ -31,7 +32,7 @@ export function jobMetadata({
 }: JobMetadataInput): Metadata {
   const parsed = parseJobIdSlug(idslug);
   if (!parsed) {
-    return { title: 'Not found · Job Board', robots: { index: false } };
+    return { title: `Not found · ${PRODUCT_NAME}`, robots: { index: false } };
   }
   const result = getJob(parsed.id, {
     now: now ?? requestNow().toISOString(),
@@ -46,12 +47,12 @@ export function jobMetadata({
   }
   if (result.status === 'unavailable' || result.status === 'error') {
     return {
-      title: 'Role unavailable · Job Board',
+      title: `Role unavailable · ${PRODUCT_NAME}`,
       robots: { index: false },
     };
   }
   if (result.status !== 'ok') {
-    return { title: 'Not found · Job Board', robots: { index: false } };
+    return { title: `Not found · ${PRODUCT_NAME}`, robots: { index: false } };
   }
   const facts = toJobFacts(result.data);
   const title = jobMetaTitle(facts);

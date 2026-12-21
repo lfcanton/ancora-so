@@ -34,7 +34,7 @@ describe('scopeCopy', () => {
     const fieldRoles = rolesOfField(field.key, TAXONOMY);
     const copy = scopeCopy({ fields: [], roles: [] });
     expect(copy.h1).toBe(`${field.label} roles`);
-    expect(copy.title).toBe(`${field.label} roles · Job Board`);
+    expect(copy.title).toBe(`${field.label} roles · ancora`);
     expect(copy.alertLabel).toBe(field.copy.noun);
     expect(copy.subline).toContain(field.label.toLowerCase());
     expect(copy.emptyTitle).toBe('No roles match');
@@ -61,7 +61,7 @@ describe('scopeCopy', () => {
     const role = rolesOfField(field.key, TAXONOMY)[0];
     const copy = scopeCopy({ fields: [field.key], roles: [role.key] });
     expect(copy.h1).toBe(`${role.label} roles`);
-    expect(copy.title).toBe(`${role.label} roles · Job Board`);
+    expect(copy.title).toBe(`${role.label} roles · ancora`);
     expect(copy.alertLabel).toBe(field.copy.noun);
     expect(copy.subline).toContain(role.label.toLowerCase());
     expect(copy.emptyDescription).toContain(role.label.toLowerCase());
@@ -73,7 +73,7 @@ describe('scopeCopy', () => {
     const fields = taxonomy.fields;
     const all = scopeCopy({ fields: [], roles: [] }, taxonomy);
     expect(all.h1).toBe('All tech roles');
-    expect(all.title).toBe('All tech roles · Job Board');
+    expect(all.title).toBe('All tech roles · ancora');
     expect(all.alertLabel).toBe('tech');
     expect(all.subline).toContain('tech');
     expect(all.emptyDescription).toContain('tech');
@@ -87,7 +87,7 @@ describe('scopeCopy', () => {
     );
     expect(pair.h1).toBe(`${fields[0].label} + ${fields[1].label} roles`);
     expect(pair.title).toBe(
-      `${fields[0].label} + ${fields[1].label} roles · Job Board`,
+      `${fields[0].label} + ${fields[1].label} roles · ancora`,
     );
     expect(pair.alertLabel).toBe(
       `${fields[0].copy.noun} and ${fields[1].copy.noun}`,
@@ -135,7 +135,7 @@ describe('scopeCopy', () => {
       onlyLater,
     );
     expect(laterCopy.h1).toBe('Not covered yet');
-    expect(laterCopy.title).toBe('Not covered yet · Job Board');
+    expect(laterCopy.title).toBe('Not covered yet · ancora');
     expect(laterCopy.h1).not.toContain(' roles');
     expect(laterCopy.subline).not.toMatch(/\broles\b/);
     expect(laterCopy.emptyDescription).not.toMatch(/\broles\b/);
@@ -149,7 +149,7 @@ describe('scopeCopy', () => {
       onlyWithdrawn,
     );
     expect(withdrawnCopy.h1).toBe('Not covered yet');
-    expect(withdrawnCopy.title).toBe('Not covered yet · Job Board');
+    expect(withdrawnCopy.title).toBe('Not covered yet · ancora');
 
     const noneLive = withFieldStatuses(THREE_FIELD_TAXONOMY, {
       [firstField.key]: 'withdrawn',
@@ -158,7 +158,7 @@ describe('scopeCopy', () => {
     });
     const emptyCopy = scopeCopy({ fields: [], roles: [] }, noneLive);
     expect(emptyCopy.h1).toBe('Not covered yet');
-    expect(emptyCopy.title).toBe('Not covered yet · Job Board');
+    expect(emptyCopy.title).toBe('Not covered yet · ancora');
   });
 
   test('grep: no taxonomy key or label appears as a literal in lib/roles-page', () => {

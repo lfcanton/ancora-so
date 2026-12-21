@@ -5,6 +5,7 @@
  * BreadcrumbList matching the visible trail (no JobPosting in R1).
  */
 import type { JobFacts } from '../../components/product/FactsBody';
+import { PRODUCT_NAME } from '../brand';
 import { absoluteUrl } from '../site';
 import { workModeLabel } from './format';
 
@@ -19,8 +20,8 @@ export function jobMetaTitle(
 ): string {
   const company = knownCompanyName(job.company);
   return company
-    ? `${job.title} at ${company} · Job Board`
-    : `${job.title} · Job Board`;
+    ? `${job.title} at ${company} · ${PRODUCT_NAME}`
+    : `${job.title} · ${PRODUCT_NAME}`;
 }
 
 export function jobMetaDescription(job: JobFacts): string {
@@ -48,7 +49,7 @@ export function jobMetaDescription(job: JobFacts): string {
   }
 
   const secondSentence = facts.length > 0 ? ` ${facts.join(' · ')}.` : '';
-  return `${firstSentence}${secondSentence} Facts checked at the source on Job Board.`;
+  return `${firstSentence}${secondSentence} Facts checked at the source on ${PRODUCT_NAME}.`;
 }
 
 export interface BreadcrumbJsonLd {

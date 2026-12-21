@@ -5,6 +5,7 @@ import { Line } from '@/components/primitives/Line';
 import { Page } from '@/components/primitives/Page';
 import { Section } from '@/components/primitives/Section';
 import { TextLink } from '@/components/primitives/TextLink';
+import { PRODUCT_NAME } from '@/lib/brand';
 import {
   RECHECK_DAILY_LIMIT,
   SUGGEST_DAILY_LIMIT,
@@ -14,18 +15,15 @@ import {
   CONTROLLER_DETAILS,
   CONTROLLER_DETAILS_MISSING_LINE,
   DATA_IS_SAMPLE,
-  SITE_NAME,
   absoluteUrl,
   type ControllerDetails,
 } from '@/lib/site';
 
-export const ABOUT_TITLE = 'About · ancora';
-export const ABOUT_DESCRIPTION =
-  'How ancora works: where the roles come from, how we check them, what we do not do and how we handle your data.';
+export const ABOUT_TITLE = `About · ${PRODUCT_NAME}`;
+export const ABOUT_DESCRIPTION = `How ${PRODUCT_NAME} works: where the roles come from, how we check them, what we do not do and how we handle your data.`;
 export const ABOUT_CANONICAL = '/about';
 export const PRIVACY_DRAFT_LINE = 'This notice is a draft pending legal review.';
-export const SAMPLE_DATA_SENTENCE =
-  'ancora is in development, and the roles shown today are sample data.';
+export const SAMPLE_DATA_SENTENCE = `${PRODUCT_NAME} is in development, and the roles shown today are sample data.`;
 
 export function aboutMetadata(): Metadata {
   const canonical = absoluteUrl(ABOUT_CANONICAL);
@@ -77,8 +75,8 @@ export function AboutPage({
         >
           <Section
             level="page"
-            title="About ancora"
-            description="ancora is a free job search for product design and UX roles, worldwide with a Europe focus. We show extracted facts and link you to the original posting."
+            title={`About ${PRODUCT_NAME}`}
+            description={`${PRODUCT_NAME} is a free job search for product design and UX roles, worldwide with a Europe focus. We show extracted facts and link you to the original posting.`}
           />
 
           {dataIsSample ? (
@@ -99,7 +97,7 @@ export function AboutPage({
             <div className={SUB} data-about-sources="">
               <h3 className={H3_CLASS}>Sources</h3>
               <p className={`${P_CLASS} jb:text-ui jb:text-text-primary`}>
-                ancora is built to read only the public job feeds that
+                {PRODUCT_NAME} is built to read only the public job feeds that
                 companies publish through their applicant tracking systems, to
                 respect each site&rsquo;s robots.txt and to fetch at polite
                 rates. This is not running yet. We never use LinkedIn, ever. We
@@ -151,7 +149,7 @@ export function AboutPage({
               data-about-credits-note=""
               className={`${P_CLASS} jb:text-ui jb:text-text-primary`}
             >
-              ancora is built to use GeoNames place names (CC BY 4.0) and
+              {PRODUCT_NAME} is built to use GeoNames place names (CC BY 4.0) and
               Wikidata company facts (CC0).{' '}
               {dataIsSample
                 ? 'Neither is in use yet: the companies and roles shown today are sample data.'
@@ -188,7 +186,7 @@ export function AboutPage({
               {PRIVACY_DRAFT_LINE}
             </Line>
             <p className={`${P_CLASS} jb:text-ui jb:text-text-primary`}>
-              This notice covers {SITE_NAME}. Some processing described below is
+              This notice covers {PRODUCT_NAME}. Some processing described below is
               not live yet: today the report and suggest forms are not
               connected to storage (they answer that nothing has been saved),
               and the counters record nothing. Items marked &ldquo;Not live

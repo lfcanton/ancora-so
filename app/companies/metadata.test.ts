@@ -6,7 +6,7 @@ import { companiesMetadata } from './metadata';
 describe('Companies page metadata and loader', () => {
   test('metadata is indexable with title, description and an absolute canonical', () => {
     const metadata = companiesMetadata();
-    expect(metadata.title).toBe('Companies we check · Job Board');
+    expect(metadata.title).toBe('Companies we check · ancora');
     expect(metadata.description).toBe(
       'Every company we follow, where its roles come from and when we last read them.',
     );

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import preview from '../../../.storybook/preview';
+import { PRODUCT_NAME } from '../../../lib/brand';
 import {
   defaultFilters,
   type FilterState,
@@ -112,7 +113,7 @@ function DemoStickyBar({
         data-sticky-demo-header=""
         className="jb:sticky jb:top-[0px] jb:z-(--jb-z-index-sticky) jb:flex jb:h-(--jb-header-height) jb:items-center jb:bg-surface-shell jb:px-16 jb:text-header-title jb:font-medium"
       >
-        Job Board
+        {PRODUCT_NAME}
       </header>
       <div
         className={[

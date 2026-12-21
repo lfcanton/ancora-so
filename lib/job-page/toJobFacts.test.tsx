@@ -277,13 +277,13 @@ describe('toJobFacts', () => {
     const payload = okPayload(getJob('p1', { now: FIXTURE_NOW }));
     const facts = toJobFacts({ ...payload, company: null });
     expect(facts.company.name).toBe('Not stated');
-    expect(jobMetaTitle(facts)).toBe('Senior Product Designer · Job Board');
+    expect(jobMetaTitle(facts)).toBe('Senior Product Designer · ancora');
     expect(jobMetaDescription(facts)).toContain(
       'Senior Product Designer in Berlin.',
     );
     expect(jobMetaDescription(facts)).not.toContain('at Not stated');
     expect(jobMetaTitle(toJobFacts(payload))).toBe(
-      'Senior Product Designer at Lumen Health · Job Board',
+      'Senior Product Designer at Lumen Health · ancora',
     );
   });
 });

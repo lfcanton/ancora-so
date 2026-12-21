@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
+import { PRODUCT_NAME } from '@/lib/brand';
 import { absoluteUrl } from '@/lib/site';
 
 /** Companies page metadata (row W8, spec §Indexing: `/companies` is indexable). */
-export const COMPANIES_TITLE = 'Companies we check · Job Board';
+export const COMPANIES_TITLE = `Companies we check · ${PRODUCT_NAME}`;
 export const COMPANIES_DESCRIPTION =
   'Every company we follow, where its roles come from and when we last read them.';
 export const COMPANIES_CANONICAL = '/companies';

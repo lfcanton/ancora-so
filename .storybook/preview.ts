@@ -1,6 +1,7 @@
 import { definePreview } from '@storybook/nextjs-vite';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
+import '@fontsource/montserrat/latin-700.css';
 import '../app/globals.css';
 
 type Theme = 'light' | 'dark' | 'system';

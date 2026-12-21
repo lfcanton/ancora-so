@@ -744,7 +744,7 @@ test.describe('companies page (W8)', () => {
       expect(response?.headers()['set-cookie']).toBeUndefined();
       await waitCompaniesPage(page);
 
-      expect(await page.title()).toBe('Companies we check · Job Board');
+      expect(await page.title()).toBe('Companies we check · ancora');
       expect(
         await page.locator('meta[name="description"]').getAttribute('content'),
       ).toBe(

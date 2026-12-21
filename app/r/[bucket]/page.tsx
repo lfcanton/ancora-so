@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import RolesPage from '../../(roles)/RolesPage';
 import { rolesMetadata } from '../../(roles)/metadata';
 import type { RolesSearchParams } from '../../(roles)/routeState';
+import { PRODUCT_NAME } from '@/lib/brand';
 import { regionFromBucketSlug } from '@/lib/region';
 
 // Never cached or prerendered: the page renders request-time data and must
@@ -21,7 +22,7 @@ export async function generateMetadata({
 }: BucketPageProps): Promise<Metadata> {
   const { bucket } = await params;
   if (!regionFromBucketSlug(bucket)) {
-    return { title: 'Not found · Job Board', robots: { index: false } };
+    return { title: `Not found · ${PRODUCT_NAME}`, robots: { index: false } };
   }
   // Internal proxy rewrites of `/` keep the public root indexable; any
   // direct bucket response stays noindex (and the proxy also 404s it).

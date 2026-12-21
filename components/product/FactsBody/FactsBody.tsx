@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
+import { PRODUCT_NAME } from '../../../lib/brand';
 import { Chip } from '../../primitives/Chip';
 import { Mark } from '../../primitives/Mark';
 import { Fuse } from '../Fuse';
@@ -249,7 +250,7 @@ export function FactsBody({
             data-summary-note=""
             className={['jb:m-[0px] jb:mt-(--jb-inline-pair)', NOTE_CLASSES].join(' ')}
           >
-            Summary by Job Board, from the posting.
+            {`Summary by ${PRODUCT_NAME}, from the posting.`}
           </p>
         </>
       ) : null}
