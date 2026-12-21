@@ -1,28 +1,30 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 import { NOTE_CLASSES } from './format';
 import type { ReportState } from './types';
 
-export const REPORT_CLOSED_UNAVAILABLE_NOTE =
-  "Reporting a closed job is coming soon. We haven't saved anything.";
-
 export const REPORT_CLOSED_COPY: Record<Exclude<ReportState, 'idle'>, string> = {
-  sent: "Thanks, we'll check it at the source within a few hours.",
-  limited:
-    "You've reached today's limit of 10 reports, so this one wasn't sent. We recheck roles at their source regularly.",
-  error: "We couldn't send that just now. Please try again in a moment.",
+  sending: 'Sending…',
+  sent: "Thanks. We'll recheck this role.",
+  limited: "You've reported a lot today. Try again tomorrow.",
+  error: "That didn't go through. We haven't saved anything. Try again.",
+  unavailable: "Reporting a closed job is coming soon. We haven't saved anything.",
 };
+
+export const REPORT_CLOSED_UNAVAILABLE_NOTE = REPORT_CLOSED_COPY.unavailable;
 
 const QUIET_LINK_CLASSES = [
   'jb:relative jb:inline jb:cursor-pointer jb:border-0 jb:bg-transparent jb:p-[0px]',
   FOCUS_VISIBLE_RING,
 ].join(' ');
 
+const LINE_CLASSES =
+  'jb:m-[0px] jb:mt-(--jb-stack-related) jb:text-button-label jb:text-text-secondary';
+
 const STATUS_CLASSES = [
-  'jb:relative jb:m-[0px] jb:mt-(--jb-stack-related) jb:rounded-row',
-  'jb:text-button-label jb:text-text-secondary',
+  'jb:relative jb:inline jb:rounded-row',
   FOCUS_VISIBLE_RING,
 ].join(' ');
 
@@ -46,8 +48,9 @@ export function ReportClosed({
   onReport,
   className,
 }: ReportClosedProps) {
-  const statusRef = useRef<HTMLParagraphElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
   const pressedRef = useRef(false);
+  const noteId = `report-note-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   useEffect(() => {
     if (state !== 'idle' && pressedRef.current) {
@@ -61,14 +64,34 @@ export function ReportClosed({
   if (state !== 'idle') {
     return (
       <p
-        ref={statusRef}
-        role="status"
-        tabIndex={-1}
-        data-report-status={state}
         data-report-line=""
-        className={[STATUS_CLASSES, className].filter(Boolean).join(' ')}
+        className={[LINE_CLASSES, className].filter(Boolean).join(' ')}
       >
-        {REPORT_CLOSED_COPY[state]}
+        <span
+          ref={statusRef}
+          role="status"
+          tabIndex={-1}
+          data-report-status={state}
+          className={STATUS_CLASSES}
+        >
+          {REPORT_CLOSED_COPY[state]}
+        </span>
+        {state === 'error' && onReport ? (
+          <>
+            <span aria-hidden="true"> · </span>
+            <button
+              type="button"
+              data-report-trigger=""
+              className={QUIET_LINK_CLASSES}
+              onClick={() => {
+                pressedRef.current = true;
+                onReport();
+              }}
+            >
+              Report as closed
+            </button>
+          </>
+        ) : null}
       </p>
     );
   }
@@ -76,12 +99,7 @@ export function ReportClosed({
   return (
     <p
       data-report-line=""
-      className={[
-        'jb:m-[0px] jb:mt-(--jb-stack-related) jb:text-button-label jb:text-text-secondary',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      className={[LINE_CLASSES, className].filter(Boolean).join(' ')}
     >
       The full description is on {companyName}&apos;s site ·{' '}
       <button
@@ -94,6 +112,7 @@ export function ReportClosed({
           .filter(Boolean)
           .join(' ')}
         disabled={onReport === undefined}
+        aria-describedby={onReport === undefined ? noteId : undefined}
         onClick={() => {
           if (onReport === undefined) return;
           pressedRef.current = true;
@@ -104,8 +123,9 @@ export function ReportClosed({
       </button>
       {onReport === undefined ? (
         <>
-          {' '}
+          <span aria-hidden="true"> · </span>
           <span
+            id={noteId}
             data-report-note=""
             className={['jb:inline', NOTE_CLASSES].join(' ')}
           >

@@ -4,7 +4,11 @@ export { FactList } from './FactList';
 export type { FactItem, FactListProps } from './FactList';
 export { ActionsRow, orderLocationsWithIndex } from './ActionsRow';
 export type { ActionsRowProps } from './ActionsRow';
-export { ReportClosed, REPORT_CLOSED_COPY } from './ReportClosed';
+export {
+  ReportClosed,
+  REPORT_CLOSED_COPY,
+  REPORT_CLOSED_UNAVAILABLE_NOTE,
+} from './ReportClosed';
 export type { ReportClosedProps } from './ReportClosed';
 export { Closed } from './Closed';
 export type { ClosedProps } from './Closed';

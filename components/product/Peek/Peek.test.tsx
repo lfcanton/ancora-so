@@ -37,7 +37,7 @@ function Harness({
   initialOpen?: boolean;
   initialIndex?: number;
   jobs?: JobFacts[];
-  reportState?: 'idle' | 'sent' | 'limited' | 'error';
+  reportState?: 'idle' | 'sending' | 'sent' | 'limited' | 'error' | 'unavailable';
   onCloseSpy?: () => void;
   onReportClosed?: () => void;
   showTypingTargets?: boolean;
@@ -239,9 +239,7 @@ describe('Peek shell and nav row', () => {
     const statuses = screen
       .getAllByRole('status')
       .map((node) => node.textContent);
-    expect(statuses).toContain(
-      "Thanks, we'll check it at the source within a few hours.",
-    );
+    expect(statuses).toContain("Thanks. We'll recheck this role.");
   });
 
   test('announces the role position politely on index change, not on mount', async () => {

@@ -8,6 +8,7 @@ import {
   ageMinutesSince,
   unavailableLastCheckedLine,
 } from '@/lib/job-page/format';
+import { useReportClosed } from '@/lib/requests/useReportClosed';
 import { usePeekBridge } from '../../../peekBridge';
 import { useAnchoredNow } from '../../../jobs/[idslug]/useAnchoredNow';
 
@@ -44,6 +45,7 @@ export function PeekRouteClient({
   const list = usePeekBridge();
   const fallbackFocusRef = useRef<HTMLElement | null>(null);
   const anchoredNowMs = useAnchoredNow(serverNow);
+  const { reportState, onReportClosed } = useReportClosed(jobId);
 
   const displayJob = useMemo<JobFacts | null>(() => {
     if (!job) return null;
@@ -102,7 +104,14 @@ export function PeekRouteClient({
     positionHidden: !inList,
   };
   if (displayJob) {
-    return <Peek job={displayJob} {...shared} />;
+    return (
+      <Peek
+        job={displayJob}
+        {...shared}
+        reportState={reportState}
+        onReportClosed={onReportClosed}
+      />
+    );
   }
   return (
     <Peek

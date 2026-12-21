@@ -8,6 +8,7 @@ import { FactsBody, type JobFacts } from '@/components/product/FactsBody';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { ageMinutesSince } from '@/lib/job-page/format';
 import { breadcrumbJsonLd } from '@/lib/job-page/seo';
+import { useReportClosed } from '@/lib/requests/useReportClosed';
 import { useAnchoredNow } from './useAnchoredNow';
 
 export interface JobPageClientProps {
@@ -40,6 +41,7 @@ export function JobPageClient({
   canonicalPath,
 }: JobPageClientProps) {
   const anchoredNowMs = useAnchoredNow(serverNow);
+  const { reportState, onReportClosed } = useReportClosed(facts.id);
 
   const displayJob = useMemo<JobFacts>(
     () => ({
@@ -87,7 +89,13 @@ export function JobPageClient({
             {facts.title}
           </span>
         </nav>
-        <FactsBody job={displayJob} headingLevel="h1" allRolesHref={allRolesHref} />
+        <FactsBody
+          job={displayJob}
+          headingLevel="h1"
+          allRolesHref={allRolesHref}
+          reportState={reportState}
+          onReportClosed={onReportClosed}
+        />
       </Page>
       <script
         type="application/ld+json"

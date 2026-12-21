@@ -23,14 +23,18 @@ function DemoPeek({
   jobs = DEMO_JOBS,
   initialIndex = 1,
   scrollTop,
+  initialReportState = 'idle',
 }: {
   jobs?: JobFacts[];
   initialIndex?: number;
   scrollTop?: number;
+  initialReportState?: ReportState;
 }) {
   const [open, setOpen] = useState(true);
   const [index, setIndex] = useState(initialIndex);
-  const [reportState, setReportState] = useState<ReportState>('idle');
+  const [reportState, setReportState] = useState<ReportState>(
+    initialReportState,
+  );
   const [counts, setCounts] = useState({
     prev: 0,
     next: 0,
@@ -160,6 +164,14 @@ export const LastRole = meta.story({
 
 export const ClosedJob = meta.story({
   render: () => <DemoPeek jobs={[CLOSED_JOB]} initialIndex={0} />,
+});
+
+export const ReportSending = meta.story({
+  render: () => <DemoPeek initialReportState="sending" />,
+});
+
+export const ReportUnavailable = meta.story({
+  render: () => <DemoPeek initialReportState="unavailable" />,
 });
 
 export const Unavailable = meta.story({

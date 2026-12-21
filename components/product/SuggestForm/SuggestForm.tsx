@@ -11,6 +11,13 @@ import {
 import { Button } from '../../primitives/Button';
 import { Field } from '../../primitives/Field';
 import { Surface } from '../../primitives/Surface';
+import { validateCareersUrl } from '../../../lib/requests/careersUrl';
+
+export {
+  SUGGEST_URL_INVALID,
+  SUGGEST_URL_REQUIRED,
+  validateCareersUrl,
+} from '../../../lib/requests/careersUrl';
 
 export const SUGGEST_FORM_STATUSES = [
   'idle',
@@ -48,37 +55,15 @@ export interface SuggestFormProps {
   className?: string;
 }
 
-export const SUGGEST_URL_REQUIRED = 'Paste the careers page address first.';
-export const SUGGEST_URL_INVALID =
-  "That doesn't look like a web address. Check it starts with https:// and try again.";
 export const SUGGEST_THANKS_COPY =
-  "We'll check it at the next run. If it posts roles we cover, they will appear on Roles. Nothing else about you is stored.";
+  'Thanks. We keep a salted hash of your IP for 7 days to limit abuse, and your note until we\'ve handled it.';
+export const SUGGEST_DISCLOSURE_COPY =
+  "We keep the address and your note until we've handled it, and a salted hash of your IP for 7 days to limit abuse. No email, no account.";
+export const SUGGEST_NOTE_MAX_LENGTH = 500;
 export const SUGGEST_RATE_LIMITED_COPY =
   "You've reached today's limit of 5 suggestions. Try again tomorrow.";
 export const SUGGEST_ERROR_COPY =
   "We couldn't send that just now. Please try again in a moment.";
-
-/** Validates the required careers URL: URL shape and https only. */
-export function validateCareersUrl(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return SUGGEST_URL_REQUIRED;
-  if (/\s/.test(trimmed)) return SUGGEST_URL_INVALID;
-  if (!/^https:\/\//i.test(trimmed)) return SUGGEST_URL_INVALID;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:') return SUGGEST_URL_INVALID;
-    if (
-      !parsed.hostname.includes('.') ||
-      parsed.hostname.startsWith('.') ||
-      parsed.hostname.endsWith('.')
-    ) {
-      return SUGGEST_URL_INVALID;
-    }
-    return null;
-  } catch {
-    return SUGGEST_URL_INVALID;
-  }
-}
 
 const ROOT_CLASSES = [
   'jb:relative jb:box-border jb:w-full jb:overflow-auto jb:overscroll-contain',
@@ -368,6 +353,7 @@ export function SuggestForm({
           name="note"
           label="Note (optional)"
           placeholder="e.g. they hire product designers in Lisbon…"
+          maxLength={SUGGEST_NOTE_MAX_LENGTH}
           disabled={status === 'sending'}
           defaultValue={resetDefaults ? '' : initialNote}
         />
@@ -414,8 +400,7 @@ export function SuggestForm({
           </Button>
         </div>
         <p data-suggest-note="" className={NOTE_CLASSES}>
-          We keep the address and your note until we&apos;ve handled it. No
-          email, no account.
+          {SUGGEST_DISCLOSURE_COPY}
         </p>
       </form>
     </Surface>

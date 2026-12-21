@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getJob, type JobPayload } from '@/lib/data';
 import { FIXTURE_NOW } from '@/lib/data/fixture';
@@ -28,6 +36,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function payloadFor(id: string): JobPayload {
@@ -158,19 +167,108 @@ describe('JobPageClient', () => {
     expect(companyLinks[0].getAttribute('href')).toBe('https://fjordpay.example');
     expect(companyLinks[1].getAttribute('href')).toContain('glassdoor.com');
 
-    const report = screen.getByRole('button', { name: 'Report as closed' });
-    expect((report as HTMLButtonElement).disabled).toBe(true);
-    const note = container.querySelector('[data-report-note]') as HTMLElement;
-    expect(note.textContent).toBe(
-      "Reporting a closed job is coming soon. We haven't saved anything.",
-    );
-    fireEvent.click(report);
-    expect(screen.queryByRole('status')).toBeNull();
-    expect(container.textContent).not.toContain(
-      "Thanks, we'll check it at the source within a few hours.",
-    );
+    expect(container.querySelector('[data-report-note]')).toBeNull();
     expect(container.textContent).not.toContain(
       'No other open design roles here right now.',
     );
+  });
+
+  test('wires Report as closed: sends {id} with credentials omit, shows sending then the API answer, keeps focus on the status', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ status: 'sent' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderJob('p22');
+
+    const report = screen.getByRole('button', { name: 'Report as closed' });
+    expect((report as HTMLButtonElement).disabled).toBe(false);
+    expect(report.getAttribute('aria-describedby')).toBeNull();
+    fireEvent.click(report);
+
+    const sending = screen.getByRole('status');
+    expect(sending.textContent).toBe('Sending…');
+    expect(document.activeElement).toBe(sending);
+    expect(screen.queryByRole('button', { name: 'Report as closed' })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/report-closed');
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.credentials).toBe('omit');
+    expect(init.referrerPolicy).toBe('no-referrer');
+    expect(JSON.parse(String(init.body))).toEqual({ id: 'p22' });
+
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        "Thanks. We'll recheck this role.",
+      ),
+    );
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+  });
+
+  test('only the API answer sent shows sent; limited, unavailable, ignored, error and network failure show their honest copy', async () => {
+    const cases: Array<{
+      label: string;
+      mock: () => Promise<unknown>;
+      expected: string;
+    }> = [
+      {
+        label: 'limited',
+        mock: async () => ({ json: async () => ({ status: 'limited' }) }),
+        expected: "You've reported a lot today. Try again tomorrow.",
+      },
+      {
+        label: 'unavailable',
+        mock: async () => ({ json: async () => ({ status: 'unavailable' }) }),
+        expected:
+          "Reporting a closed job is coming soon. We haven't saved anything.",
+      },
+      {
+        label: 'ignored',
+        mock: async () => ({ json: async () => ({ status: 'ignored' }) }),
+        expected:
+          "That didn't go through. We haven't saved anything. Try again.",
+      },
+      {
+        label: 'error body',
+        mock: async () => ({ json: async () => ({ status: 'error' }) }),
+        expected:
+          "That didn't go through. We haven't saved anything. Try again.",
+      },
+      {
+        label: 'aborted network',
+        mock: async () => {
+          throw new TypeError('Failed to fetch');
+        },
+        expected:
+          "That didn't go through. We haven't saved anything. Try again.",
+      },
+      {
+        label: 'unreadable body',
+        mock: async () => ({
+          json: async () => {
+            throw new SyntaxError('bad json');
+          },
+        }),
+        expected:
+          "That didn't go through. We haven't saved anything. Try again.",
+      },
+    ];
+    for (const item of cases) {
+      vi.stubGlobal('fetch', vi.fn(item.mock));
+      const { container, unmount } = renderJob('p1');
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Report as closed' }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('status').textContent, item.label).toBe(
+          item.expected,
+        ),
+      );
+      expect(container.textContent, item.label).not.toContain(
+        "Thanks. We'll recheck this role.",
+      );
+      unmount();
+      vi.unstubAllGlobals();
+    }
   });
 });

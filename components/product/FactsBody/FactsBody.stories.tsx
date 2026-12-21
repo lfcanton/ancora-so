@@ -168,6 +168,14 @@ export const ReportUnavailable = meta.story({
   ),
 });
 
+export const ReportSending = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={FULL_JOB} reportState="sending" />
+    </PageFrame>
+  ),
+});
+
 export const ReportSent = meta.story({
   render: () => (
     <PageFrame>
@@ -187,7 +195,19 @@ export const ReportLimited = meta.story({
 export const ReportError = meta.story({
   render: () => (
     <PageFrame>
-      <FactsBody job={FULL_JOB} reportState="error" />
+      <FactsBody
+        job={FULL_JOB}
+        reportState="error"
+        onReportClosed={() => {}}
+      />
+    </PageFrame>
+  ),
+});
+
+export const ReportUnavailableState = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={FULL_JOB} reportState="unavailable" />
     </PageFrame>
   ),
 });

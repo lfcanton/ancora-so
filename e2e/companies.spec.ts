@@ -472,6 +472,10 @@ for (const viewport of [
       ),
     ).toHaveCount(0);
     await note.fill('They hire product designers in Lisbon.');
+    await expect(note).toHaveAttribute('maxlength', '500');
+    await expect(form.locator('[data-suggest-note]')).toHaveText(
+      "We keep the address and your note until we've handled it, and a salted hash of your IP for 7 days to limit abuse. No email, no account.",
+    );
 
     const honeypot = form.locator('[data-suggest-honeypot]');
     expect(await honeypot.getAttribute('tabindex')).toBe('-1');
@@ -495,7 +499,9 @@ for (const viewport of [
       form.getByRole('heading', { level: 2, name: 'Thanks' }),
     ).toBeVisible();
     await expect(
-      form.getByText(/We'll check it at the next run\./),
+      form.getByText(
+        "Thanks. We keep a salted hash of your IP for 7 days to limit abuse, and your note until we've handled it.",
+      ),
     ).toBeVisible();
     expect(
       await form

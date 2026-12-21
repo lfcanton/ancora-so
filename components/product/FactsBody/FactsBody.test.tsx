@@ -276,9 +276,7 @@ describe('ActionsRow and ReportClosed', () => {
     fireEvent.click(trigger);
     expect(onReport).toHaveBeenCalledTimes(1);
     const status = screen.getByRole('status');
-    expect(status.textContent).toBe(
-      "Thanks, we'll check it at the source within a few hours.",
-    );
+    expect(status.textContent).toBe("Thanks. We'll recheck this role.");
     expect(document.activeElement).toBe(status);
     expect(status.getAttribute('tabindex')).toBe('-1');
     expect(screen.queryByRole('button', { name: 'Report as closed' })).toBeNull();
@@ -316,7 +314,7 @@ describe('ActionsRow and ReportClosed', () => {
     fireEvent.click(trigger);
     expect(screen.queryByRole('status')).toBeNull();
     expect(container.textContent).not.toContain(
-      "Thanks, we'll check it at the source within a few hours.",
+      "Thanks. We'll recheck this role.",
     );
     expect(container.textContent).not.toContain('queued');
   });
@@ -362,22 +360,33 @@ describe('ActionsRow and ReportClosed', () => {
       <FactsBody job={FULL_JOB} reportState="limited" />,
     );
     const limited = screen.getByRole('status');
-    expect(limited.textContent).toContain("today's limit of 10 reports");
-    expect(limited.textContent).toContain("wasn't sent");
+    expect(limited.textContent).toBe(
+      "You've reported a lot today. Try again tomorrow.",
+    );
     expect(document.activeElement).not.toBe(limited);
 
     rerender(<FactsBody job={FULL_JOB} reportState="error" />);
     const error = screen.getByRole('status');
     expect(error.textContent).toBe(
-      "We couldn't send that just now. Please try again in a moment.",
+      "That didn't go through. We haven't saved anything. Try again.",
     );
     expect(document.activeElement).not.toBe(error);
 
+    rerender(<FactsBody job={FULL_JOB} reportState="sending" />);
+    const sending = screen.getByRole('status');
+    expect(sending.textContent).toBe('Sending…');
+    expect(document.activeElement).not.toBe(sending);
+
+    rerender(<FactsBody job={FULL_JOB} reportState="unavailable" />);
+    const unavailable = screen.getByRole('status');
+    expect(unavailable.textContent).toBe(
+      "Reporting a closed job is coming soon. We haven't saved anything.",
+    );
+    expect(document.activeElement).not.toBe(unavailable);
+
     rerender(<FactsBody job={FULL_JOB} reportState="sent" />);
     const sent = screen.getByRole('status');
-    expect(sent.textContent).toBe(
-      "Thanks, we'll check it at the source within a few hours.",
-    );
+    expect(sent.textContent).toBe("Thanks. We'll recheck this role.");
     expect(document.activeElement).not.toBe(sent);
   });
 
@@ -560,8 +569,14 @@ describe('FactList and AboutCompany', () => {
 });
 
 describe('FactsBody controlled props', () => {
-  test('accepts all three ReportState values without changing the rest of the body', () => {
-    for (const state of ['sent', 'limited', 'error'] as const) {
+  test('accepts every ReportState value without changing the rest of the body', () => {
+    for (const state of [
+      'sending',
+      'sent',
+      'limited',
+      'error',
+      'unavailable',
+    ] as const) {
       const job: JobFacts = FULL_JOB;
       const { unmount } = render(
         <FactsBody job={job} reportState={state} />,
@@ -570,5 +585,96 @@ describe('FactsBody controlled props', () => {
       expect(screen.getByRole('link', { name: 'Open posting' })).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe('ReportClosed W7 copy, focus and disabled note', () => {
+  test('fresh press moves focus to the status text in every state and never to body', () => {
+    const states = [
+      ['sending', 'Sending…'],
+      ['sent', "Thanks. We'll recheck this role."],
+      ['limited', "You've reported a lot today. Try again tomorrow."],
+      ['error', "That didn't go through. We haven't saved anything. Try again."],
+      [
+        'unavailable',
+        "Reporting a closed job is coming soon. We haven't saved anything.",
+      ],
+    ] as const;
+    for (const [state, copy] of states) {
+      const { rerender } = render(
+        <FactsBody job={FULL_JOB} reportState="idle" onReportClosed={() => {}} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Report as closed' }));
+      rerender(
+        <FactsBody
+          job={FULL_JOB}
+          reportState={state}
+          onReportClosed={() => {}}
+        />,
+      );
+      const status = screen.getByRole('status');
+      expect(status.textContent, state).toBe(copy);
+      expect(document.activeElement, state).toBe(status);
+      expect(document.activeElement, state).not.toBe(document.body);
+      cleanup();
+    }
+  });
+
+  test('after error the quiet Report as closed button returns beside the status text as the next tab stop', async () => {
+    const user = userEvent.setup();
+    const onReportClosed = vi.fn();
+    const { container, rerender } = render(
+      <FactsBody job={FULL_JOB} reportState="idle" onReportClosed={onReportClosed} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Report as closed' }));
+    expect(onReportClosed).toHaveBeenCalledTimes(1);
+    rerender(
+      <FactsBody job={FULL_JOB} reportState="error" onReportClosed={onReportClosed} />,
+    );
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe(
+      "That didn't go through. We haven't saved anything. Try again.",
+    );
+    expect(document.activeElement).toBe(status);
+    const retry = screen.getByRole('button', { name: 'Report as closed' });
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+    expect(retry.getAttribute('tabindex')).toBeNull();
+    const line = container.querySelector('[data-report-line]') as HTMLElement;
+    expect(line.contains(status)).toBe(true);
+    expect(line.contains(retry)).toBe(true);
+    expect(line.textContent).toContain('Try again. · Report as closed');
+
+    await user.tab();
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    expect(onReportClosed).toHaveBeenCalledTimes(2);
+  });
+
+  test('after sent, limited, sending and unavailable the retry button stays gone', () => {
+    for (const state of ['sent', 'limited', 'sending', 'unavailable'] as const) {
+      const { unmount } = render(
+        <FactsBody job={FULL_JOB} reportState={state} onReportClosed={() => {}} />,
+      );
+      expect(screen.getByRole('status'), state).toBeTruthy();
+      expect(
+        screen.queryByRole('button', { name: 'Report as closed' }),
+        state,
+      ).toBeNull();
+      unmount();
+    }
+  });
+
+  test('disabled note has a separator and is referenced by aria-describedby', () => {
+    const { container } = render(<FactsBody job={FULL_JOB} />);
+    const trigger = screen.getByRole('button', { name: 'Report as closed' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(true);
+    const note = container.querySelector('[data-report-note]') as HTMLElement;
+    expect(note.id).toBeTruthy();
+    expect(trigger.getAttribute('aria-describedby')).toBe(note.id);
+    const line = container.querySelector('[data-report-line]') as HTMLElement;
+    expect(line.textContent).toContain('Report as closed · ');
+    expect(line.textContent).toContain(
+      "Reporting a closed job is coming soon. We haven't saved anything.",
+    );
   });
 });

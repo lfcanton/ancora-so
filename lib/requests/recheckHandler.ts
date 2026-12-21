@@ -1,0 +1,110 @@
+/**
+ * `/api/report-closed` route logic (W7, AC-D4), kept out of `next/*`.
+ *
+ * Accepts only `{ "id": string }` as JSON, at most 1 KB. A report is accepted
+ * only for an id the current snapshot knows as open or unavailable; closed
+ * and unknown ids answer `{ status: 'ignored' }` and store nothing. Known bots
+ * are not stored and answer `ignored` too. Duplicates for the same id within
+ * one hour are merged and answer `sent`; the daily limit answers `limited`
+ * (HTTP 429 with `Retry-After`). With the production no-store default the
+ * answer is `{ status: 'unavailable' }` (HTTP 503), never `sent`.
+ *
+ * Every response is small JSON `{ status }`, `Cache-Control: no-store`, never
+ * echoes input and never carries a raw IP.
+ */
+import { getJob, requestNow } from '../data';
+import { isKnownBot } from '../metrics';
+import {
+  MAX_REQUEST_BODY_BYTES,
+  isValidJobId,
+  methodNotAllowedResponse,
+  readJsonObject,
+  retryAfterSeconds,
+  statusResponse,
+  utcDay,
+} from './http';
+import { hashIp, clientIpFromRequest } from './ipHash';
+import {
+  getRecheckSink,
+  recheckSinkIsAvailable,
+  type RecheckSink,
+} from './recheck';
+
+export { methodNotAllowedResponse };
+
+export interface ReportClosedDeps {
+  now?: () => Date;
+  getJob?: typeof getJob;
+  sink?: RecheckSink;
+  isBot?: (userAgent: string | null) => boolean;
+  hashIp?: (ip: string, now: Date) => string;
+  clientIp?: (request: Request) => string;
+}
+
+function defaultDeps(): Required<ReportClosedDeps> {
+  return {
+    now: requestNow,
+    getJob,
+    sink: getRecheckSink(),
+    isBot: isKnownBot,
+    hashIp,
+    clientIp: clientIpFromRequest,
+  };
+}
+
+export async function handleReportClosedRequest(
+  request: Request,
+  overrides?: ReportClosedDeps,
+): Promise<Response> {
+  if (request.method !== 'POST') return methodNotAllowedResponse();
+  try {
+    const deps: Required<ReportClosedDeps> = {
+      ...defaultDeps(),
+      ...overrides,
+    };
+    const parsed = await readJsonObject(request, MAX_REQUEST_BODY_BYTES);
+    if (!parsed.ok) return statusResponse(400, 'error');
+    const keys = Object.keys(parsed.value);
+    if (keys.length !== 1 || keys[0] !== 'id') {
+      return statusResponse(400, 'error');
+    }
+    const id = parsed.value.id;
+    if (!isValidJobId(id)) return statusResponse(400, 'error');
+
+    const now = deps.now();
+    const day = utcDay(now);
+    if (day === null) return statusResponse(500, 'error');
+
+    // Known bots get the neutral answer and never reach the store or limiter.
+    if (deps.isBot(request.headers.get('user-agent'))) {
+      return statusResponse(200, 'ignored');
+    }
+
+    const job = deps.getJob(id, { now });
+    if (job.status === 'closed' || job.status === 'notFound') {
+      return statusResponse(200, 'ignored');
+    }
+    if (job.status !== 'ok' && job.status !== 'unavailable') {
+      return statusResponse(500, 'error');
+    }
+
+    const sink = deps.sink;
+    if (!recheckSinkIsAvailable(sink)) {
+      return statusResponse(503, 'unavailable');
+    }
+    const ipHash = deps.hashIp(deps.clientIp(request), now);
+    const outcome = await sink.recordRecheck({ day, posting: id, ipHash });
+    if (outcome === 'created' || outcome === 'merged') {
+      return statusResponse(200, 'sent');
+    }
+    if (outcome === 'limited') {
+      return statusResponse(429, 'limited', {
+        'Retry-After': retryAfterSeconds(now),
+      });
+    }
+    return statusResponse(500, 'error');
+  } catch {
+    // Never echo input or leak an error: answer the small neutral JSON shape.
+    return statusResponse(500, 'error');
+  }
+}

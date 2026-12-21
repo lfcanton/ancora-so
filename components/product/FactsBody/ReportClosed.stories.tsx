@@ -42,6 +42,10 @@ export const Unavailable = meta.story({
   ),
 });
 
+export const Sending = meta.story({
+  render: () => <Demo initialState="sending" />,
+});
+
 export const Sent = meta.story({
   render: () => <Demo initialState="sent" />,
 });
@@ -52,6 +56,10 @@ export const Limited = meta.story({
 
 export const Error = meta.story({
   render: () => <Demo initialState="error" />,
+});
+
+export const UnavailableStatus = meta.story({
+  render: () => <Demo initialState="unavailable" />,
 });
 
 export const Dark = meta.story({

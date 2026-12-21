@@ -5,7 +5,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   SuggestForm,
+  SUGGEST_DISCLOSURE_COPY,
   SUGGEST_ERROR_COPY,
+  SUGGEST_NOTE_MAX_LENGTH,
   SUGGEST_RATE_LIMITED_COPY,
   SUGGEST_THANKS_COPY,
   SUGGEST_URL_INVALID,
@@ -71,9 +73,18 @@ describe('SuggestForm', () => {
       screen.getByRole('heading', { level: 2, name: 'Which company is missing?' }),
     ).toBeTruthy();
     expect(screen.getByLabelText('Careers page')).toBeTruthy();
-    expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
+    const note = screen.getByLabelText('Note (optional)') as HTMLInputElement;
+    expect(note).toBeTruthy();
+    expect(note.maxLength).toBe(SUGGEST_NOTE_MAX_LENGTH);
+    expect(note.maxLength).toBe(500);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Suggest company' })).toBeTruthy();
+    expect(
+      (panel.querySelector('[data-suggest-note]') as HTMLElement).textContent,
+    ).toBe(SUGGEST_DISCLOSURE_COPY);
+    expect(SUGGEST_DISCLOSURE_COPY).toBe(
+      "We keep the address and your note until we've handled it, and a salted hash of your IP for 7 days to limit abuse. No email, no account.",
+    );
     const honeypot = panel.querySelector(
       '[data-suggest-honeypot]',
     ) as HTMLInputElement;

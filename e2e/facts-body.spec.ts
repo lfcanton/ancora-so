@@ -304,9 +304,7 @@ test('open posting first, report line focus after the press, and static reported
   await trigger.click();
   const status = page.locator('[data-report-status="sent"]');
   await expect(status).toBeVisible();
-  await expect(status).toHaveText(
-    "Thanks, we'll check it at the source within a few hours.",
-  );
+  await expect(status).toHaveText("Thanks. We'll recheck this role.");
   await expect(status).toHaveAttribute('role', 'status');
   await expect(status).toHaveAttribute('tabindex', '-1');
   expect(
@@ -318,22 +316,21 @@ test('open posting first, report line focus after the press, and static reported
 
   await openStory(page, 'product-factsbody--report-sent');
   const sent = page.locator('[data-report-status="sent"]');
-  await expect(sent).toHaveText(
-    "Thanks, we'll check it at the source within a few hours.",
-  );
+  await expect(sent).toHaveText("Thanks. We'll recheck this role.");
   expect(
     await sent.evaluate((node) => document.activeElement === node),
   ).toBe(false);
 
   await openStory(page, 'product-factsbody--report-limited');
   const limited = page.locator('[data-report-status="limited"]');
-  await expect(limited).toContainText("today's limit of 10 reports");
-  await expect(limited).toContainText("wasn't sent");
+  await expect(limited).toHaveText(
+    "You've reported a lot today. Try again tomorrow.",
+  );
 
   await openStory(page, 'product-factsbody--report-error');
   const error = page.locator('[data-report-status="error"]');
   await expect(error).toHaveText(
-    "We couldn't send that just now. Please try again in a moment.",
+    "That didn't go through. We haven't saved anything. Try again.",
   );
   console.log(
     '[geometry] FactsBody report: press focuses status=true; sent static focus=false; limited and error copy present',
@@ -590,9 +587,11 @@ test('axe reports 0 serious/critical across FactsBody and part stories at 1280 a
     'product-factsbody--multi-location-matched-first',
     'product-factsbody--closed-page',
     'product-factsbody--closed-peek',
+    'product-factsbody--report-sending',
     'product-factsbody--report-sent',
     'product-factsbody--report-limited',
     'product-factsbody--report-error',
+    'product-factsbody--report-unavailable-state',
     'product-factsbody--report-flow',
     'product-factsbody--long-title',
     'product-factsbody--dark',
@@ -601,7 +600,9 @@ test('axe reports 0 serious/critical across FactsBody and part stories at 1280 a
     'product-factsbody-factlist--with-not-stated',
     'product-factsbody-actionsrow--multi-location-matched-first',
     'product-factsbody-reportclosed--idle',
+    'product-factsbody-reportclosed--sending',
     'product-factsbody-reportclosed--sent',
+    'product-factsbody-reportclosed--unavailable-status',
     'product-factsbody-closed--page',
     'product-factsbody-closed--peek',
     'product-factsbody-fromposting--full',

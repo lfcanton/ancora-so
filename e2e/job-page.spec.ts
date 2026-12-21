@@ -115,10 +115,9 @@ test('open job renders every fact, actions, company links, breadcrumb and metada
   await expect(page.locator('a[href*="careers."]')).toHaveCount(0);
 
   const report = page.getByRole('button', { name: 'Report as closed' });
-  await expect(report).toBeDisabled();
-  await expect(page.locator('[data-report-note]')).toHaveText(
-    "Reporting a closed job is coming soon. We haven't saved anything.",
-  );
+  await expect(report).toBeEnabled();
+  await expect(page.locator('[data-report-note]')).toHaveCount(0);
+  await expect(report).not.toHaveAttribute('aria-describedby');
 
   expect(await page.title()).toBe(
     'Senior Product Designer at Lumen Health · Job Board',
@@ -301,7 +300,7 @@ test('unknown id and malformed path return the notFound() page (404)', async ({
   );
 });
 
-test('keyboard path: header, breadcrumb, primary and company links are reachable; disabled report is skipped; ring visible', async ({
+test('keyboard path: header, breadcrumb, primary, report and company links are reachable; ring visible', async ({
   page,
 }) => {
   await page.goto(OPEN_JOB_PATH);
@@ -330,7 +329,7 @@ test('keyboard path: header, breadcrumb, primary and company links are reachable
   expect(seen.some((text) => text === 'Open posting')).toBe(true);
   expect(seen.some((text) => text.includes('lumenhealth.example'))).toBe(true);
   expect(seen.some((text) => text.includes('Reviews on Glassdoor'))).toBe(true);
-  expect(seen.some((text) => text === 'Report as closed')).toBe(false);
+  expect(seen.some((text) => text === 'Report as closed')).toBe(true);
   expect(primaryRing).not.toBe('');
   expect(primaryRing).not.toBe('none');
 
@@ -344,7 +343,7 @@ test('keyboard path: header, breadcrumb, primary and company links are reachable
     'Design roles',
   );
   console.log(
-    `[job-page] keyboard: focused=${seen.length} entries; primaryRing="${primaryRing}"; reportDisabledSkipped=true; breadcrumbEnter->/`,
+    `[job-page] keyboard: focused=${seen.length} entries; primaryRing="${primaryRing}"; reportReachable=true; breadcrumbEnter->/`,
   );
 });
 

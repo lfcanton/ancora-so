@@ -2,7 +2,14 @@ export type FactsHeadingLevel = 'h1' | 'h2';
 
 export type FactsWorkMode = 'onsite' | 'hybrid' | 'remote';
 
-export const REPORT_STATES = ['idle', 'sent', 'limited', 'error'] as const;
+export const REPORT_STATES = [
+  'idle',
+  'sending',
+  'sent',
+  'limited',
+  'error',
+  'unavailable',
+] as const;
 export type ReportState = (typeof REPORT_STATES)[number];
 
 export interface JobLocation {
