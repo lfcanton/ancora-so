@@ -5,6 +5,7 @@
  * BreadcrumbList matching the visible trail (no JobPosting in R1).
  */
 import type { JobFacts } from '../../components/product/FactsBody';
+import { absoluteUrl } from '../site';
 import { workModeLabel } from './format';
 
 function knownCompanyName(company: JobFacts['company']): string | null {
@@ -78,13 +79,13 @@ export function breadcrumbJsonLd({
         '@type': 'ListItem',
         position: 1,
         name: 'Roles',
-        item: allRolesHref,
+        item: absoluteUrl(allRolesHref),
       },
       {
         '@type': 'ListItem',
         position: 2,
         name: title,
-        item: canonicalPath,
+        item: absoluteUrl(canonicalPath),
       },
     ],
   };

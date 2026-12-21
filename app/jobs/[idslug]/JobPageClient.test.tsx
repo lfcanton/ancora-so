@@ -94,12 +94,12 @@ describe('JobPageClient', () => {
     const jsonLd = JSON.parse(scripts[0].textContent ?? '{}');
     expect(jsonLd['@type']).toBe('BreadcrumbList');
     expect(jsonLd.itemListElement).toEqual([
-      { '@type': 'ListItem', position: 1, name: 'Roles', item: '/' },
+      { '@type': 'ListItem', position: 1, name: 'Roles', item: 'https://ancora.so/' },
       {
         '@type': 'ListItem',
         position: 2,
         name: facts.title,
-        item: canonicalPath,
+        item: `https://ancora.so${canonicalPath}`,
       },
     ]);
     expect(scripts[0].textContent).not.toContain('JobPosting');

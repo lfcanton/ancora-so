@@ -604,7 +604,7 @@ test('peek route direct load is the full job page and below 900 px the row opens
   );
   await expect(
     page.locator('link[rel="canonical"]'),
-  ).toHaveAttribute('href', OPEN_JOB_PATH);
+  ).toHaveAttribute('href', `https://ancora.so${OPEN_JOB_PATH}`);
   const robots = await robotMeta(page);
   expect(robots).toContain('index');
   expect(robots).not.toContain('noindex');

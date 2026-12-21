@@ -718,7 +718,7 @@ test.describe('companies page (W8)', () => {
       );
       expect(
         await page.locator('link[rel="canonical"]').getAttribute('href'),
-      ).toBe('/companies');
+      ).toBe('https://ancora.so/companies');
       const robots = await page
         .locator('meta[name="robots"]')
         .getAttribute('content');
@@ -783,7 +783,7 @@ test.describe('companies page (W8)', () => {
       expect((await context.cookies()).length).toBe(0);
       expect(await pageOverflowOf(page)).toBeLessThanOrEqual(0);
       console.log(
-        `[companies] page @${viewport.width}: groups=Unreachable 2/Checking 1/Checked 17 companies=20 search live="1 companies" no-match live="No company matches “no-such-company”" canonical=/companies robots="${robots}" storage=${JSON.stringify(storage)} overflow=0`,
+        `[companies] page @${viewport.width}: groups=Unreachable 2/Checking 1/Checked 17 companies=20 search live="1 companies" no-match live="No company matches “no-such-company”" canonical=https://ancora.so/companies robots="${robots}" storage=${JSON.stringify(storage)} overflow=0`,
       );
     });
   }

@@ -135,7 +135,7 @@ test('open job renders every fact, actions, company links, breadcrumb and metada
   const canonical = await page
     .locator('link[rel="canonical"]')
     .getAttribute('href');
-  expect(canonical).toBe('/jobs/p1-senior-product-designer');
+  expect(canonical).toBe('https://ancora.so/jobs/p1-senior-product-designer');
   const robots = await page
     .locator('meta[name="robots"]')
     .getAttribute('content');

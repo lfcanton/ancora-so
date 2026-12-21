@@ -8,6 +8,7 @@ import {
   toClosedJobFacts,
   toJobFacts,
 } from '@/lib/job-page';
+import { absoluteUrl } from '@/lib/site';
 
 export interface JobMetadataInput {
   idslug: string;
@@ -55,7 +56,9 @@ export function jobMetadata({
   const facts = toJobFacts(result.data);
   const title = jobMetaTitle(facts);
   const description = jobMetaDescription(facts);
-  const canonical = canonicalJobPath(result.data.job.id, result.data.job.title);
+  const canonical = absoluteUrl(
+    canonicalJobPath(result.data.job.id, result.data.job.title),
+  );
   return {
     title,
     description,

@@ -14,7 +14,7 @@ describe('job page metadata', () => {
     const title = 'Senior Product Designer at Lumen Health · Job Board';
     expect(metadata.title).toBe(title);
     expect(metadata.alternates).toEqual({
-      canonical: '/jobs/p1-senior-product-designer',
+      canonical: 'https://ancora.so/jobs/p1-senior-product-designer',
     });
     expect(metadata.robots).toEqual({ index: true, follow: true });
 
@@ -32,7 +32,7 @@ describe('job page metadata', () => {
       title,
       description,
       type: 'website',
-      url: '/jobs/p1-senior-product-designer',
+      url: 'https://ancora.so/jobs/p1-senior-product-designer',
     });
     expect(metadata.openGraph).not.toHaveProperty('images');
   });
@@ -54,7 +54,7 @@ describe('job page metadata', () => {
       now: FIXTURE_NOW,
     });
     expect(metadata.alternates).toEqual({
-      canonical: '/jobs/p11-ui-designer-freelance-6-months',
+      canonical: 'https://ancora.so/jobs/p11-ui-designer-freelance-6-months',
     });
   });
 
@@ -105,7 +105,7 @@ describe('job page metadata', () => {
       'Senior Product Designer at Lumen Health · Job Board',
     );
     expect(metadata.alternates).toEqual({
-      canonical: '/jobs/p1-senior-product-designer',
+      canonical: 'https://ancora.so/jobs/p1-senior-product-designer',
     });
   });
 });

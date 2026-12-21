@@ -124,3 +124,34 @@ describe('proxy W4b guards', () => {
     expect(target).not.toContain('%25');
   });
 });
+
+describe('proxy W9 public routes', () => {
+  test('/about, /robots.txt and /sitemap.xml are never rewritten, with or without a region header', () => {
+    for (const path of [
+      '/about',
+      '/about?ref=footer',
+      '/robots.txt',
+      '/sitemap.xml',
+    ]) {
+      const headerSets: Array<Record<string, string>> = [
+        {},
+        { 'x-vercel-ip-country': 'US' },
+        { 'x-vercel-ip-country': 'ES' },
+        { cookie: 'region=eu' },
+      ];
+      for (const headers of headerSets) {
+        const response = proxy(request(path, headers));
+        expect(response.headers.get('x-middleware-next'), path).toBe('1');
+        expect(response.headers.get('x-middleware-rewrite'), path).toBeNull();
+        expect(response.status, path).toBe(200);
+      }
+    }
+  });
+
+  test('/about, /robots.txt and /sitemap.xml never carry a region bucket header of their own', () => {
+    for (const path of ['/about', '/robots.txt', '/sitemap.xml']) {
+      const response = proxy(request(path, { 'x-vercel-ip-country': 'ES' }));
+      expect(response.headers.get('x-jb-region-bucket'), path).toBeNull();
+    }
+  });
+});

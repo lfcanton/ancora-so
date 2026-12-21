@@ -103,7 +103,7 @@ describe('job facts page route', () => {
       'Senior Product Designer at Lumen Health · Job Board',
     );
     expect(metadata.alternates).toEqual({
-      canonical: '/jobs/p1-senior-product-designer',
+      canonical: 'https://ancora.so/jobs/p1-senior-product-designer',
     });
     expect(metadata.robots).toEqual({ index: true, follow: true });
   });
