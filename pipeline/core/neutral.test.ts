@@ -63,7 +63,7 @@ const AREAS: Area[] = [
   { name: 'pipeline/claim', dir: CLAIM },
   { name: 'pipeline/adapters', dir: ADAPTERS },
 ];
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 8 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 15 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>

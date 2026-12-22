@@ -26,6 +26,7 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 - `inputHash.ts`: `postings.input_hash` (C6, plus the department).
 - `robots_cache` (migration 0004, `schema/robots.ts`): one row per host with its robots.txt body and 24 h expiry, read and written only by the robots gate (D3b).
 - `postings.ats_revision` (migration 0005, D7a): the feed's own change stamp, verbatim, of the revision whose content is stored (NULL when the feed has none). Not part of `input_hash`. It is what lets an index-then-detail adapter report an unchanged posting as presence only (`UnchangedPosting`), so the commit keeps its stored description; `loadKnownPostings` (`pipeline/commit`) reads it.
+- `postings.team_raw` (migration 0006, D8a, backlog 167): the feed's team text, verbatim (Lever `categories.team`; NULL when the feed has none, and the department is never copied into it). At most 500 characters (a CHECK). Part of `input_hash` from `INPUT_HASH_VERSION` 2 (`db/inputHash.ts`, right after `department_raw`), so a changed team reclassifies the posting. There is no deployed data: a row written before keeps its version 1 hash until its next full write.
 - `seed.ts`: reference data. `testing/`: helpers used by the `*.db.test.ts` files.
 
 ## Adding a migration

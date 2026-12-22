@@ -368,8 +368,13 @@ function classifyHttpError(
   if (Number.isInteger(status) && status >= 500 && status <= 599) {
     return failed('server_error', `server error ${status}`, board, policy);
   }
-  if (Number.isInteger(status) && status >= 200 && status <= 299) {
+  if (status === 200) {
     return failed('inconsistent_result', `an error result carries status ${status}`, board, policy);
+  }
+  // D8a-3: any other 2xx (206 Partial Content, 203, 204, 205...) is not a complete body, so it is no body at all:
+  // `guardedFetch` hands it back as an `http_error`. A failure of the unexpected-status kind, on the ladder.
+  if (Number.isInteger(status) && status >= 201 && status <= 299) {
+    return failed('unexpected_status', `unexpected status ${status}: not a complete body`, board, policy);
   }
   // 3xx that was not followed, 400, 401, 403, 408 ...: not in the C2 table, so never a not-found.
   return failed('unexpected_status', `unexpected status ${status}`, board, policy);

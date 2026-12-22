@@ -9,6 +9,22 @@ import { createHash } from 'node:crypto';
  * department must trigger reclassification (research-marketing §5.6, D1a check 5). The
  * Lead amends C6's list accordingly.
  *
+ * Version history. 1: title, location, workplace, employment, salary, department, description hash.
+ * 2 (D8a, backlog 167): `teamRaw` joins the list, right after `departmentRaw`, because Lever's
+ * `categories.team` is a field of its own (marketing rules may read it) and the department is not a
+ * stand-in for it. The field list changed, so the version changed: a hash computed at version 1
+ * never equals one computed at version 2, even for a posting with no team.
+ *
+ * What happens to existing rows (prelaunch: there is NO deployed data, local only until L1). Migration
+ * 0006 does not touch `input_hash`, so a row keeps its stored version 1 hash until its next FULL write
+ * (an inserted or content-updating commit). The first version 2 write of an existing posting therefore
+ * changes its `input_hash`, and `visible_postings` (which compares the stored posting hash with the stored
+ * classification hash) hides it until it is reclassified. That one-time refresh is intentional and costs
+ * nothing prelaunch. A stamp-only listing (Greenhouse's unchanged entries) writes no content, so it keeps
+ * its version 1 hash until a full write. This lazy transition is NOT how a change to a DEPLOYED hash is
+ * made: once data is live, a field-list or encoding change needs the staged rollout of C6 (a migration that
+ * rehashes, a classification version bump, and no posting hidden while it runs).
+ *
  * Rules:
  * - values are hashed exactly as stored (no trimming, no case or Unicode folding): the
  *   adapter owns normalisation, and an edit that only changes whitespace is a change;
@@ -16,9 +32,9 @@ import { createHash } from 'node:crypto';
  *   switches between null and empty does not trigger a reclassification;
  * - every field is length-prefixed in bytes, so ("ab", "c") never collides with ("a", "bc");
  * - the algorithm is versioned. Changing the field list or the encoding means a new
- *   `INPUT_HASH_VERSION`, a staged migration that rehashes, and a classification version bump.
+ *   `INPUT_HASH_VERSION`; for deployed data that also means the staged rollout of C6 (see above).
  */
-export const INPUT_HASH_VERSION = 1;
+export const INPUT_HASH_VERSION = 2;
 
 /** Names follow the `postings` columns, in hash order. */
 export const INPUT_HASH_FIELDS = [
@@ -28,6 +44,7 @@ export const INPUT_HASH_FIELDS = [
   'employmentTypeRaw',
   'salaryRaw',
   'departmentRaw',
+  'teamRaw',
   'descHash',
 ] as const;
 

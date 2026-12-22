@@ -135,13 +135,14 @@ describe('guardedFetch: the happy path', () => {
     expect(result).toMatchObject({ kind: 'response', finalUrl: 'https://boards.example.com/moved' });
   });
 
-  test('a null-body status (204, 304) is handed back without a body and without crashing', async () => {
-    for (const code of [204, 304]) {
-      const s = setup({ routes: { [URL_OF]: status(code) } });
-      const result = await s.run();
-      expect(result.kind === 'response' && result.response.status).toBe(code);
-      await expectBalanced(s);
-    }
+  test('a null-body status (304) is handed back without a body and without crashing; a 204 is an http_error (D8a-3)', async () => {
+    const s = setup({ routes: { [URL_OF]: status(304) } });
+    const result = await s.run();
+    expect(result.kind === 'response' && result.response.status).toBe(304);
+    await expectBalanced(s);
+    const empty = setup({ routes: { [URL_OF]: status(204) } });
+    expect(await empty.run()).toEqual({ kind: 'http_error', status: 204, retryAfterRaw: null, definitiveNotFound: false });
+    await expectBalanced(empty);
   });
 
   test('the body is read INSIDE the permit: a slow body keeps the slot until it is done', async () => {
@@ -1007,7 +1008,7 @@ describe('guardedFetch: the body is capped (backlog 169)', () => {
   });
 
   test('a null-body status and an empty body read as empty, not as an error', async () => {
-    for (const route of [status(204), status(304), { status: 200, body: '' }]) {
+    for (const route of [status(304), { status: 200, body: '' }]) {
       const s = setup({ routes: { [URL_OF]: route }, policy: { maxResponseBytes: 1 } });
       expect(await s.run()).toMatchObject({ kind: 'response' });
     }
@@ -1016,6 +1017,59 @@ describe('guardedFetch: the body is capped (backlog 169)', () => {
   test('the classifier reads body_too_large as failed on the ladder', () => {
     const result = classifyFetch(observe(fakeContext(), { kind: 'body_too_large', limitBytes: 5_242_880 }), fakeBoard({ host: HOST }));
     expect(result).toMatchObject({ outcome: 'failed', reason: 'body_too_large', retry: { kind: 'backoff', step: 1 } });
+  });
+});
+
+describe('guardedFetch: only a 200 is a complete body (D8a-3)', () => {
+  const PARTIAL = JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  const CASES: ReadonlyArray<readonly [string, FakeRoute, number]> = [
+    ['206 Partial Content with a Content-Range and a valid body', { status: 206, headers: { 'content-range': 'items 0-2/4', 'content-type': 'application/json' }, body: PARTIAL }, 206],
+    ['206 without a Content-Range', { status: 206, body: PARTIAL }, 206],
+    ['201 Created', { status: 201, body: PARTIAL }, 201],
+    ['202 Accepted', { status: 202, body: PARTIAL }, 202],
+    ['203 Non-Authoritative Information', { status: 203, body: PARTIAL }, 203],
+    ['204 No Content', { status: 204 }, 204],
+    ['205 Reset Content', { status: 205 }, 205],
+    ['207 Multi-Status', { status: 207, body: PARTIAL }, 207],
+    ['299', { status: 299, body: PARTIAL }, 299],
+  ];
+
+  test.each(CASES)('%s: an http_error result with the status, never a response, never retried, permit back', async (_name, route, code) => {
+    const s = setup({ routes: { [URL_OF]: route } });
+    const result = await s.run();
+    expect(result).toEqual({ kind: 'http_error', status: code, retryAfterRaw: null, definitiveNotFound: false });
+    expect(s.fetcher.calls).toEqual([URL_OF]);
+    await expectBalanced(s);
+  });
+
+  test.each(CASES)('%s: the classifier makes it failed / unexpected_status (no miss, no receipt), on the ladder', async (_name, route, code) => {
+    const s = setup({ routes: { [URL_OF]: route } });
+    const result = await s.run();
+    if (result.kind === 'response') throw new Error('expected a terminal result');
+    const classification = classifyFetch(observe(fakeContext(), result), fakeBoard({ host: HOST }));
+    expect(classification).toMatchObject({ outcome: 'failed', reason: 'unexpected_status', applyMisses: false, receiptAdvance: false, count: null, retry: { kind: 'backoff', step: 1 } });
+    expect(classification.detail).toContain(String(code));
+  });
+
+  test('a 200 is still a response and a 200 as an error is still an inconsistent result (an adapter bug, not a partial body)', async () => {
+    expect(await setup().run()).toMatchObject({ kind: 'response' });
+    const inconsistent = classifyFetch(observe(fakeContext(), { kind: 'http_error', status: 200, retryAfterRaw: null, definitiveNotFound: false }), fakeBoard({ host: HOST }));
+    expect(inconsistent).toMatchObject({ outcome: 'failed', reason: 'inconsistent_result' });
+  });
+
+  test('a 206 reached after a same-host redirect is an http_error too (the check is on the FINAL response)', async () => {
+    const moved = `${URL_OF}?x=1`;
+    const s = setup({ routes: { [URL_OF]: { status: 301, headers: { location: moved } }, [moved]: { status: 206, body: PARTIAL } } });
+    expect(await s.run()).toMatchObject({ kind: 'http_error', status: 206 });
+    expect(s.fetcher.calls).toEqual([URL_OF, moved]);
+    await expectBalanced(s);
+  });
+
+  test('the robots.txt request (skipRobots) keeps its own rule: a 2xx is a response whatever the code (D3b: 2xx is parsed)', async () => {
+    for (const code of [204, 206]) {
+      const s = setup({ routes: { [URL_OF]: { status: code, body: code === 204 ? '' : 'User-agent: *' } }, guard: { skipRobots: true } });
+      expect(await s.run()).toMatchObject({ kind: 'response' });
+    }
   });
 });
 

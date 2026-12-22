@@ -32,6 +32,15 @@ export const POSTED_PRECISIONS = ['exact', 'day', 'unknown'] as const;
 export const SALARY_PERIODS = ['year', 'month', 'week', 'day', 'hour'] as const;
 
 const MS_PER_DAY = 86_400_000;
+/**
+ * The instants `postedAt` may hold: 1970-01-01T00:00:00.000Z to 9999-12-31T23:59:59.999Z (D8a-4). The commit
+ * sends dates to Postgres as `toISOString()` text, and JavaScript prints a year above 9999 or below 0 in the
+ * extended form (`+010000-...`, `-000001-...`), which `timestamptz` does not read: such a value would roll the
+ * whole board's commit back. A posting dated before 1970 is not credible for a job feed either, so the lower
+ * bound is the epoch. A `day` or `exact` date outside this range is an invalid posting, never stored.
+ */
+export const POSTED_AT_MIN_MS = 0;
+export const POSTED_AT_MAX_MS = 253_402_300_799_999;
 
 /** Postgres text cannot hold NUL, and a lone surrogate does not survive UTF-8. */
 function isStorable(value: string): boolean {
@@ -74,6 +83,8 @@ export const postedAtSchema = z
     }
     if (postedAt.value === null) {
       ctx.addIssue({ code: 'custom', message: `${postedAt.precision} precision needs a date` });
+    } else if (postedAt.value.getTime() < POSTED_AT_MIN_MS || postedAt.value.getTime() > POSTED_AT_MAX_MS) {
+      ctx.addIssue({ code: 'custom', message: 'postedAt must be between 1970-01-01 and the end of year 9999' });
     } else if (postedAt.precision === 'day' && postedAt.value.getTime() % MS_PER_DAY !== 0) {
       ctx.addIssue({ code: 'custom', message: 'day precision must be 00:00:00.000 UTC' });
     }
@@ -111,8 +122,9 @@ export const rawPostingSchema = z.strictObject({
   employmentTypeRaw: text(LIMITS.text).nullable(),
   salaryRaw: text(LIMITS.text).nullable(),
   salary: salarySchema.nullable(),
-  /** Greenhouse `departments`, Lever `categories.team`, Personio `department`. Null when the feed lacks it. */
+  /** The feed's department (Greenhouse `departments`, Personio `department`, Lever `categories.department`). Null when the feed lacks it; never a team copied here. */
   departmentRaw: text(LIMITS.text).nullable(),
+  /** The feed's team, when it has one apart from the department (Lever `categories.team`). Null when the feed lacks it. */
   teamRaw: text(LIMITS.text).nullable(),
   descriptionText: text(LIMITS.description),
   postedAt: postedAtSchema,

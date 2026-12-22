@@ -29,6 +29,9 @@ export const ATS_REVISION_MAX = 256;
  */
 export const ATS_REVISION_BLANK_PATTERN = '^[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]*$';
 
+/** `team_raw` is the feed's team text, at most this long (D8a, backlog 167). */
+export const TEAM_RAW_MAX = 500;
+
 /** `desc_excerpt` holds the first 8,000 characters only (architecture §3). */
 export const DESC_EXCERPT_MAX = 8000;
 
@@ -50,6 +53,12 @@ export const postings = pgTable(
     salaryRaw: text('salary_raw'),
     /** Adapters fill it for every ATS; part of `input_hash` (research-marketing §5.6). */
     departmentRaw: text('department_raw'),
+    /**
+     * The feed's team text (Lever `categories.team`), verbatim; null when the feed has none. Part of
+     * `input_hash` since `INPUT_HASH_VERSION` 2 (D8a, backlog 167): marketing rules may read it, so a
+     * changed team must reclassify the posting.
+     */
+    teamRaw: text('team_raw'),
     /** Internal only, never shown, deleted when the posting closes (§3). */
     descExcerpt: text('desc_excerpt'),
     descHash: text('desc_hash'),
@@ -87,6 +96,7 @@ export const postings = pgTable(
       'postings_ats_revision_check',
       sql`${t.atsRevision} IS NULL OR (char_length(${t.atsRevision}) <= ${sql.raw(String(ATS_REVISION_MAX))} AND ${t.atsRevision} !~ '${sql.raw(ATS_REVISION_BLANK_PATTERN)}')`,
     ),
+    check('postings_team_raw_check', sql`${t.teamRaw} IS NULL OR char_length(${t.teamRaw}) <= ${sql.raw(String(TEAM_RAW_MAX))}`),
     check('postings_input_hash_check', sql`${t.inputHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );

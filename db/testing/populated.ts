@@ -30,6 +30,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0002_classification_current_from_pointer': { classifications: ['is_current'] },
   // 0005 adds postings.ats_revision (NULL everywhere); the digest of the rows before it has no such key.
   '0005_postings_ats_revision': { postings: ['ats_revision'] },
+  // 0006 adds postings.team_raw (NULL everywhere); the digest of the rows before it has no such key.
+  '0006_postings_team_raw': { postings: ['team_raw'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -142,6 +144,11 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
       `INSERT INTO robots_cache (host, fetched_at, expires_at, http_status, body)
        VALUES ('boards-api.greenhouse.io', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, E'User-agent: *\nDisallow: /embed/\n')`,
     );
+  },
+  // 0005 added the revision stamp: the same rows, with one stamp stored, so the next migration is shown to keep it.
+  '0005_postings_ats_revision': async (client) => {
+    await populate['0004_robots_cache'](client);
+    await client.query(`UPDATE postings SET ats_revision = '2026-12-20T09:00:00.000Z' WHERE id = 1`);
   },
 };
 
@@ -297,6 +304,31 @@ export const verify: Record<string, Verify> = {
     await stamp(null);
     // The check came in staged (NOT VALID, then VALIDATE): it is a validated constraint, not a loose one.
     const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_ats_revision_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
+  },
+
+  '0006_postings_team_raw': async ({ client, before, after }) => {
+    // 0006 adds one nullable column: with it excluded (CHANGED_COLUMNS) every table is byte-for-byte what it was
+    // (the stored `input_hash` included: nothing is rehashed, there is no deployed data), and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Both postings survive with every old value (the stamp of 0005 included), and the new column reads NULL for them.
+    const rows = await client.query(`SELECT id::text, external_id, lifecycle, desc_excerpt, desc_hash, input_hash, ats_revision, team_raw FROM postings ORDER BY id`);
+    expect(rows.rows).toEqual([
+      { id: '1', external_id: 'ext-1', lifecycle: 'open', desc_excerpt: 'We are looking for a designer…', desc_hash: 'abc123', input_hash: POPULATED_INPUT_HASH, ats_revision: '2026-12-20T09:00:00.000Z', team_raw: null },
+      { id: '2', external_id: 'ext-2', lifecycle: 'closed', desc_excerpt: null, desc_hash: null, input_hash: computeInputHash({ titleRaw: 'UX Researcher' }), ats_revision: null, team_raw: null },
+    ]);
+    // The rule is enforced from now on: a team may be 500 characters, never 501, and null is the default.
+    const team = (value: string | null) => client.query(`UPDATE postings SET team_raw = $1 WHERE id = 1`, [value]);
+    await team('Brand');
+    await team('t'.repeat(500));
+    await team('\u{1d11e}'.repeat(500)); // characters, not bytes
+    await team(null);
+    await expect(team('t'.repeat(501))).rejects.toMatchObject({ code: '23514', constraint: 'postings_team_raw_check' });
+    await expect(team('\u{1d11e}'.repeat(501))).rejects.toMatchObject({ code: '23514', constraint: 'postings_team_raw_check' });
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_team_raw_check'`);
     expect(validated.rows).toEqual([{ convalidated: true }]);
   },
 };

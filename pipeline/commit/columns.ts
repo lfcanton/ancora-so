@@ -61,6 +61,8 @@ export const POSTING_CONTENT_COLUMNS = {
   employmentTypeRaw: { column: 'employment_type_raw', type: 'text' },
   salaryRaw: { column: 'salary_raw', type: 'text' },
   departmentRaw: { column: 'department_raw', type: 'text' },
+  /** The feed's team text (migration 0006, D8a, backlog 167); part of `input_hash` from hash version 2. */
+  teamRaw: { column: 'team_raw', type: 'text' },
   atsPostedAt: { column: 'ats_posted_at', type: 'timestamptz' },
   /** The feed's change stamp (D7a, backlog 185). Written with the content, never part of `input_hash`. */
   atsRevision: { column: 'ats_revision', type: 'text' },

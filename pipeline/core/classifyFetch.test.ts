@@ -131,6 +131,10 @@ const cases: Case[] = [
   { id: 'R5-400', name: '400', result: httpError(400), expect: { ...FAILED, reason: 'unexpected_status' } },
   { id: 'R5-301', name: 'a redirect that was not followed', result: httpError(301), expect: { ...FAILED, reason: 'unexpected_status' } },
   { id: 'R5-2xx-as-error', name: 'an error result carrying 200', result: httpError(200), expect: { ...FAILED, reason: 'inconsistent_result' } },
+  { id: 'R5-206', name: 'an error result carrying 206 Partial Content (D8a-3): not a complete body, never a miss', board: { lastJobCount: 4 }, result: httpError(206), expect: { ...FAILED, reason: 'unexpected_status', applyMisses: false, receiptAdvance: false } },
+  { id: 'R5-203', name: 'an error result carrying 203', result: httpError(203), expect: { ...FAILED, reason: 'unexpected_status' } },
+  { id: 'R5-204', name: 'an error result carrying 204', result: httpError(204), expect: { ...FAILED, reason: 'unexpected_status' } },
+  { id: 'R5-205', name: 'an error result carrying 205', result: httpError(205), expect: { ...FAILED, reason: 'unexpected_status' } },
   { id: 'R5-unknown-kind', name: 'a result kind nobody knows', result: { kind: 'wat' } as unknown as FetchResult, expect: { ...FAILED, reason: 'inconsistent_result' } },
 
   // ---- Row 6: 404 / 410 ------------------------------------------------------------------

@@ -8,6 +8,7 @@ const BASE: InputHashInput = {
   employmentTypeRaw: 'Full-time',
   salaryRaw: '€75k–90k',
   departmentRaw: 'Design',
+  teamRaw: 'Brand',
   descHash: 'abc123',
 };
 
@@ -19,6 +20,7 @@ describe('computeInputHash', () => {
     // Property order of the input object does not matter.
     const reordered: InputHashInput = {
       descHash: BASE.descHash,
+      teamRaw: BASE.teamRaw,
       departmentRaw: BASE.departmentRaw,
       salaryRaw: BASE.salaryRaw,
       employmentTypeRaw: BASE.employmentTypeRaw,
@@ -29,9 +31,9 @@ describe('computeInputHash', () => {
     expect(computeInputHash(reordered)).toBe(hash);
   });
 
-  test('pins the encoding: a change to it must bump INPUT_HASH_VERSION', () => {
-    expect(INPUT_HASH_VERSION).toBe(1);
-    expect(computeInputHash(BASE)).toBe('7c5404444bf43b736454f2c9a124e4fe99d0005cf9a91ad5d375b23a530294a0');
+  test('pins the encoding: a change to it must bump INPUT_HASH_VERSION (the vector was recomputed outside the code for version 2)', () => {
+    expect(INPUT_HASH_VERSION).toBe(2);
+    expect(computeInputHash(BASE)).toBe('1a3d472c42b534c7a9b8a92d04410693d338be04ebc392c8b1fdb48557ffee9f');
   });
 
   test.each(INPUT_HASH_FIELDS)('a change to %s changes the hash', (field) => {
@@ -43,10 +45,20 @@ describe('computeInputHash', () => {
     expect(computeInputHash({ ...BASE, departmentRaw: 'Marketing' })).not.toBe(computeInputHash(BASE));
   });
 
+  test('the team is covered, right after the department (D8a, backlog 167): it is not the department and not nothing', () => {
+    expect(INPUT_HASH_FIELDS.indexOf('teamRaw')).toBe(INPUT_HASH_FIELDS.indexOf('departmentRaw') + 1);
+    expect(computeInputHash({ ...BASE, teamRaw: 'Growth' })).not.toBe(computeInputHash(BASE));
+    expect(computeInputHash({ ...BASE, teamRaw: null })).not.toBe(computeInputHash(BASE));
+    // A team text is not a department text: the same words in the other field hash differently.
+    expect(computeInputHash({ titleRaw: 'T', departmentRaw: 'Brand' })).not.toBe(computeInputHash({ titleRaw: 'T', teamRaw: 'Brand' }));
+    // The version is part of what is hashed: version 1 and version 2 never agree, even with no team.
+    expect(INPUT_HASH_FIELDS).toEqual(['titleRaw', 'locationRaw', 'workplaceRaw', 'employmentTypeRaw', 'salaryRaw', 'departmentRaw', 'teamRaw', 'descHash']);
+  });
+
   test('null, undefined and the empty string are the same "absent" value', () => {
     const absent = computeInputHash({ titleRaw: 'Designer' });
     expect(computeInputHash({ titleRaw: 'Designer', salaryRaw: null })).toBe(absent);
-    expect(computeInputHash({ titleRaw: 'Designer', salaryRaw: '', departmentRaw: '' })).toBe(absent);
+    expect(computeInputHash({ titleRaw: 'Designer', salaryRaw: '', departmentRaw: '', teamRaw: '' })).toBe(absent);
     expect(computeInputHash({ titleRaw: 'Designer', salaryRaw: ' ' })).not.toBe(absent);
   });
 

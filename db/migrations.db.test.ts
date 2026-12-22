@@ -14,7 +14,7 @@ import {
 import { CHANGED_COLUMNS, CURRENT_CLASSIFICATIONS, populate, verify } from './testing/populated.ts';
 import { createTestDatabase, failure, type TestDatabase } from './testing/testDatabase.ts';
 import { rawPostingSchema } from '../pipeline/core/rawPosting.ts';
-import { ATS_REVISION_BLANK_PATTERN } from './schema/postings.ts';
+import { ATS_REVISION_BLANK_PATTERN, TEAM_RAW_MAX } from './schema/postings.ts';
 import { readFileSync } from 'node:fs';
 
 const migrations = listMigrations();
@@ -417,6 +417,66 @@ describe('0005 ats_revision on a populated database (D7a, backlog 185)', () => {
     const check = await client.query(`SELECT convalidated, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'postings_ats_revision_check'`);
     expect(check.rows).toHaveLength(1);
     expect(check.rows[0].convalidated).toBe(true);
+  });
+});
+
+describe('0006 team_raw on a populated database (D8a, backlog 167)', () => {
+  const id6 = '0006_postings_team_raw';
+  const previous = '0005_postings_ats_revision';
+
+  test('down: the column and its check go, every other column of every row is untouched, and up again reads NULL', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id6);
+    await client.query(`UPDATE postings SET team_raw = 'Brand' WHERE id = 1`);
+    const withTeam = await tableDigests(client, { postings: ['team_raw'] });
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id6]);
+    const actual = await readActual(client);
+    expect(actual.tables.get('postings')?.columns.has('team_raw')).toBe(false);
+    expect(actual.tables.get('postings')?.checks.has('postings_team_raw_check')).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    // The rows survived the rollback byte for byte (the 0005 stamp and the hashes included).
+    expect(await tableDigests(client)).toEqual(withTeam);
+    expect(Number((await client.query(`SELECT count(*) FROM postings`)).rows[0].count)).toBe(2);
+    expect((await client.query(`SELECT ats_revision FROM postings ORDER BY id`)).rows).toEqual([{ ats_revision: '2026-12-20T09:00:00.000Z' }, { ats_revision: null }]);
+
+    // A team does not come back (the column is re-added as NULL).
+    await migrateTo(client, id6);
+    expect((await client.query(`SELECT team_raw FROM postings ORDER BY id`)).rows).toEqual([{ team_raw: null }, { team_raw: null }]);
+  });
+
+  test('up from empty: the column is nullable text without a default, and the check is validated and says 500 characters', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const column = await client.query(
+      `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'postings' AND column_name = 'team_raw'`,
+    );
+    expect(column.rows).toEqual([{ data_type: 'text', is_nullable: 'YES', column_default: null }]);
+    const check = await client.query(`SELECT convalidated, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'postings_team_raw_check'`);
+    expect(check.rows).toHaveLength(1);
+    expect(check.rows[0].convalidated).toBe(true);
+    expect(check.rows[0].def).toContain('char_length(team_raw) <= 500');
+    expect(TEAM_RAW_MAX).toBe(500);
+  });
+
+  test('the core and the database agree on the limit: a 500-character team is stored, 501 is refused by both', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (1, 'Acme', 'acme.example')`);
+    await client.query(`INSERT INTO boards (id, company_id, ats, slug, host) VALUES (1, 1, 'lever', 'acme', 'api.lever.co')`);
+    const insert = (value: string) =>
+      client.query(
+        `INSERT INTO postings (board_id, external_id, url, title_raw, input_hash, team_raw) VALUES (1, $1, 'https://jobs.lever.co/acme/1', 'T', $2, $3)`,
+        [`ext-${value.length}`, 'a'.repeat(64), value],
+      );
+    await insert('t'.repeat(500));
+    await expect(insert('t'.repeat(501))).rejects.toMatchObject({ code: '23514', constraint: 'postings_team_raw_check' });
+    expect(rawPostingSchema.shape.teamRaw.safeParse('t'.repeat(500)).success).toBe(true);
+    expect(rawPostingSchema.shape.teamRaw.safeParse('t'.repeat(501)).success).toBe(false);
   });
 });
 

@@ -70,6 +70,13 @@ describe('RawPosting schema: accepts and rejects', () => {
     expect(rawPostingSchema.safeParse(rich).success).toBe(true);
   });
 
+  test.each([
+    ['the epoch', 0],
+    ['the last millisecond of year 9999', 253_402_300_799_999],
+  ])('accepts an exact postedAt at %s (D8a-4 boundaries)', (_name, ms) => {
+    expect(rawPostingSchema.safeParse(base({ postedAt: { value: new Date(ms), precision: 'exact' } })).success).toBe(true);
+  });
+
   const rejects: [string, Record<string, unknown>, string][] = [
     ['an empty external id', { externalId: '' }, 'externalId'],
     ['a blank external id', { externalId: '   ' }, 'externalId'],
@@ -93,6 +100,13 @@ describe('RawPosting schema: accepts and rejects', () => {
     ['exact precision with no date', { postedAt: { value: null, precision: 'exact' } }, 'postedAt'],
     ['unknown precision with a date', { postedAt: { value: new Date(0), precision: 'unknown' } }, 'postedAt'],
     ['day precision with a time of day', { postedAt: { value: new Date('2026-12-01T10:00:00.000Z'), precision: 'day' } }, 'postedAt'],
+    // D8a-4: a date Postgres cannot store is invalid (1970-01-01 to 9999-12-31T23:59:59.999Z only).
+    ['an exact date in the first millisecond of year 10000', { postedAt: { value: new Date(253_402_300_800_000), precision: 'exact' } }, 'postedAt'],
+    ['an exact date at the largest JavaScript date', { postedAt: { value: new Date(8_640_000_000_000_000), precision: 'exact' } }, 'postedAt'],
+    ['an exact date one millisecond before the epoch', { postedAt: { value: new Date(-1), precision: 'exact' } }, 'postedAt'],
+    ['an exact date in year 1 BC (extended negative year)', { postedAt: { value: new Date('-000001-01-01T00:00:00.000Z'), precision: 'exact' } }, 'postedAt'],
+    ['a day date in year 10000', { postedAt: { value: new Date(253_402_300_800_000 - (253_402_300_800_000 % 86_400_000)), precision: 'day' } }, 'postedAt'],
+    ['a day date before the epoch', { postedAt: { value: new Date(-86_400_000), precision: 'day' } }, 'postedAt'],
     ['a salary with min above max', { salary: { min: 9, max: 1, currency: 'EUR', period: 'year' } }, 'salary'],
     ['a salary currency in lower case', { salary: { min: 1, max: 2, currency: 'eur', period: 'year' } }, 'salary.currency'],
     ['a negative salary', { salary: { min: -1, max: 2, currency: 'EUR', period: 'year' } }, 'salary.min'],

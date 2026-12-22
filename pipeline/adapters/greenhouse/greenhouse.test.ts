@@ -114,6 +114,9 @@ describe('the index failures (one fixture each): the result and the classificati
     { name: 'a 429 with Retry-After: 120', route: status(429, { 'retry-after': '120' }), result: { kind: 'http_error', status: 429, retryAfterRaw: '120' }, outcome: 'failed', reason: 'rate_limited' },
     { name: 'a 429 without Retry-After', route: status(429), result: { kind: 'http_error', status: 429, retryAfterRaw: null }, outcome: 'failed', reason: 'rate_limited_no_retry_after' },
     { name: 'a 403', route: status(403), result: { kind: 'http_error', status: 403, definitiveNotFound: false }, outcome: 'failed', reason: 'unexpected_status' },
+    // D8a-3, inherited from guardedFetch: a 2xx other than 200 is never a complete index, even with a valid body.
+    { name: 'a 206 Partial Content index with a valid body (D8a-3)', route: json(indexOf([indexJob(1)]), { status: 206, headers: { 'content-type': 'application/json', 'content-range': 'items 0-0/2' } }), result: { kind: 'http_error', status: 206, definitiveNotFound: false, retryAfterRaw: null }, outcome: 'failed', reason: 'unexpected_status' },
+    { name: 'a 204 index (D8a-3)', route: status(204), result: { kind: 'http_error', status: 204, definitiveNotFound: false }, outcome: 'failed', reason: 'unexpected_status' },
     { name: 'an HTML page served with a 200', route: text(fixture('synthetic-html-200.html'), { headers: { 'content-type': 'text/html' } }), result: { kind: 'ok', status: 200, body: { kind: 'malformed' } as never }, outcome: 'failed', reason: 'body_malformed' },
     { name: 'a truncated JSON body', route: text(fixture('synthetic-truncated-index.json')), result: { kind: 'ok', status: 200, body: { kind: 'malformed' } as never }, outcome: 'failed', reason: 'body_malformed' },
     { name: 'an empty 200', route: text(''), result: { kind: 'ok', status: 200, body: { kind: 'malformed' } as never }, outcome: 'failed', reason: 'body_malformed' },

@@ -10,8 +10,9 @@
  *   retry rules. A same-host `https` redirect is a new URL: the whole sequence
  *   again.
  *
- * It returns `{ kind: 'response' }` for ANY final HTTP status (the adapter keeps its own
- * `http_error` mapping, and its own 404 predicate), or a terminal `FetchResult`: `aborted`,
+ * It returns `{ kind: 'response' }` for any final HTTP status except a 2xx other than 200 (the adapter keeps
+ * its own `http_error` mapping, and its own 404 predicate; a 206, 203, 204... comes back as an `http_error`
+ * result, never as a body: see D8a-3 below), or a terminal `FetchResult`: `aborted`,
  * `host_unavailable` (parked or breaker open), `transport_error` (network or timeout),
  * `body_too_large`, `robots_blocked` and `robots_refresh_failed`. It never throws an
  * `AbortError`: an abort at any point (robots wait, permit wait, request and body read, retry
@@ -101,7 +102,7 @@ export type GuardedResult =
     }
   | Extract<
       FetchResult,
-      { kind: 'aborted' | 'host_unavailable' | 'transport_error' | 'body_too_large' | 'robots_blocked' | 'robots_refresh_failed' }
+      { kind: 'aborted' | 'host_unavailable' | 'transport_error' | 'body_too_large' | 'robots_blocked' | 'robots_refresh_failed' | 'http_error' }
     >;
 
 /** Statuses a `Response` cannot be built with a body for. */
@@ -343,7 +344,15 @@ export async function guardedFetch(
   let retries = 0;
   for (let hops = 0; ; hops += 1) {
     const result = await request(current, currentInit, retries);
-    if (result.kind !== 'response' || hops >= policy.maxRedirects) return result;
+    if (result.kind !== 'response') return result;
+    // D8a-3: only a 200 is a COMPLETE body. Every other 2xx (206 Partial Content above all, but also 201, 202, 203, 204,
+    // 205, 207...) is handed back as an `http_error` with its status and no body: the adapters never parse it and the
+    // classifier makes it `failed` / `unexpected_status`, so a partial array can never count as the whole board
+    // (no miss applied, no receipt advanced). The robots.txt request keeps its own rule (D3b: 2xx is parsed).
+    if (options.skipRobots !== true && result.response.status >= 200 && result.response.status <= 299 && result.response.status !== 200) {
+      return { kind: 'http_error', status: result.response.status, retryAfterRaw: null, definitiveNotFound: false };
+    }
+    if (hops >= policy.maxRedirects) return result;
     const next = followTarget(result.response, current, currentInit, host);
     if (next === null) return result;
     retries = result.retries;

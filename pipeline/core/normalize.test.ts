@@ -244,6 +244,7 @@ describe('normalizePosting and the input hash', () => {
     ['employment', { employmentTypeRaw: 'Part-time' }],
     ['salary text', { salaryRaw: '€70k' }],
     ['department', { departmentRaw: 'Sales' }],
+    ['team (D8a, backlog 167)', { teamRaw: 'Growth' }],
     ['description', { descriptionText: 'A different description.' }],
   ] as const)('a changed %s changes the input hash', (_name, change) => {
     expect(normalizePosting(makePosting(1, change)).inputHash).not.toBe(normalizePosting(makePosting(1)).inputHash);
@@ -254,9 +255,12 @@ describe('normalizePosting and the input hash', () => {
     expect(normalizePosting(makePosting(1, { descriptionText: 'a   b\r\nc ' })).inputHash).toBe(base.inputHash);
   });
 
-  test('team and structured pay alone do not move it, but pay without text is rendered into the text', () => {
+  test('structured pay alone does not move it, but pay without text is rendered into the text; the team does (D8a: it left the exemption)', () => {
     const base = normalizePosting(makePosting(1));
-    expect(normalizePosting(makePosting(1, { teamRaw: 'Growth' })).inputHash).toBe(base.inputHash);
+    expect(normalizePosting(makePosting(1, { teamRaw: 'Growth' })).inputHash).not.toBe(base.inputHash);
+    // A blank team is no team: it hashes like null.
+    expect(normalizePosting(makePosting(1, { teamRaw: '  ' })).inputHash).toBe(base.inputHash);
+    expect(normalizePosting(makePosting(1, { teamRaw: 'Growth' })).teamRaw).toBe('Growth');
     const withNumbers = normalizePosting(
       makePosting(1, { salary: { min: 60000, max: 80000, currency: 'EUR', period: 'year' } }),
     );
@@ -307,5 +311,75 @@ describe('the revision stamp (D7a, backlog 185)', () => {
   test('the stamp is not one of the fields the input hash covers', () => {
     expect(INPUT_HASH_FIELDS).not.toContain('revision');
     expect(INPUT_HASH_FIELDS).not.toContain('atsRevision');
+  });
+});
+
+describe('cleanTitle never runs on an unbounded string (D8a-5)', () => {
+  /** Wall-clock bounds are generous (a loaded Mac, a cold JIT): they catch a quadratic scan, not a slow machine. */
+  const timed = <T>(run: () => T): { value: T; ms: number } => {
+    const start = performance.now();
+    const value = run();
+    return { value, ms: performance.now() - start };
+  };
+  const runs: [string, (n: number) => string][] = [
+    ['a run of dashes in the middle', (n) => `A${'-'.repeat(n)}B`],
+    ['spaced dashes', (n) => `A${' - '.repeat(Math.floor(n / 3))}B`],
+    ['commas', (n) => `A${','.repeat(n)}B`],
+    ['mixed separators', (n) => `A${'|/\\;:,–—- '.repeat(Math.ceil(n / 11)).slice(0, n)}B`],
+  ];
+
+  test.each(runs)('%s: 500 characters (the limit) are cleaned in a few milliseconds and 100 runs stay linear', (_name, make) => {
+    const title = make(500).slice(0, 500);
+    expect(title.length).toBeLessThanOrEqual(500);
+    const { ms } = timed(() => cleanTitle(title, ['Berlin, Germany']));
+    expect(ms).toBeLessThan(50);
+    const total = timed(() => {
+      for (let i = 0; i < 100; i += 1) cleanTitle(title, ['Berlin, Germany']);
+    });
+    expect(total.ms).toBeLessThan(500);
+  });
+
+  test.each(runs)('%s: 32,000 characters are handed back untouched (validation fails them) in under 50 ms', (_name, make) => {
+    const title = make(32_000);
+    const { value, ms } = timed(() => cleanTitle(title, ['Berlin, Germany']));
+    expect(value).toBe(title);
+    expect(ms).toBeLessThan(50);
+    const raw = timed(() => buildRawPosting(postingInput(1, { titleRaw: title })));
+    expect(raw.ms).toBeLessThan(50);
+    const result = validatePostings([raw.value], { source: 'toy' });
+    expect(result.ok).toBe(false);
+    expect(result.issues[0]).toMatchObject({ code: 'invalid_posting' });
+  });
+
+  test('a 1,000,000-character title and a 1,000,000-character location are skipped and fail validation in under 1 s', () => {
+    const huge = `A${'-'.repeat(1_000_000)}B`;
+    const long = timed(() => buildRawPosting(postingInput(1, { titleRaw: huge })));
+    expect(long.ms).toBeLessThan(1_000);
+    expect(validatePostings([long.value], { source: 'toy' }).ok).toBe(false);
+    const place = timed(() => buildRawPosting(postingInput(2, { titleRaw: 'Designer - Berlin', locationRaw: `Berlin${' '.repeat(1_000_000)}` })));
+    expect(place.ms).toBeLessThan(1_000);
+    expect(place.value.titleClean).toBe('Designer - Berlin');
+    expect(validatePostings([place.value], { source: 'toy' }).ok).toBe(false);
+  });
+
+  test.each([
+    ['a listed location over the text limit', { locationsRaw: ['Berlin', 'x'.repeat(501)] }],
+    ['more listed locations than the core accepts (101)', { locationsRaw: Array.from({ length: 101 }, (_, i) => `City ${i}`) }],
+  ])('%s: the title is not cleaned and the posting fails validation', (_name, override) => {
+    const posting = buildRawPosting(postingInput(1, { titleRaw: 'Designer - City 1', ...override }));
+    expect(posting.titleClean).toBe('Designer - City 1');
+    expect(validatePostings([posting], { source: 'toy' }).ok).toBe(false);
+  });
+
+  test('inputs AT the limits are still cleaned: a 500-character title and a 500-character location', () => {
+    const place = 'Berlin'.padEnd(500, 'x');
+    expect(cleanTitle(`Designer - ${place}`.slice(0, 500), place)).toBe(`Designer - ${place}`.slice(0, 500));
+    expect(cleanTitle('Designer (m/f/d)', place)).toBe('Designer');
+  });
+
+  test('the dangling-separator trim keeps its meaning', () => {
+    expect(cleanTitle(' - , Designer ;: / ')).toBe('Designer');
+    expect(cleanTitle('Designer – –')).toBe('Designer');
+    expect(cleanTitle('---')).toBe('---');
   });
 });

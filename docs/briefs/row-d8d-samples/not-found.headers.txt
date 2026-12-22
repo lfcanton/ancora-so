@@ -1,0 +1,18 @@
+HTTP/2 404 
+content-type: text/html; charset=utf-8
+x-powered-by: Express
+access-control-allow-origin: *
+cache-control: public, max-age=86400, s-maxage=86400
+content-security-policy: report-uri /csp-reports; report-to csp-endpoint; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: https://*.personio.de https://*.personio.com https://fonts.gstatic.com https://*.googleapis.com https://*.userlane.com https://cdn.pendo.io https://js-agent.newrelic.com https://bam.nr-data.net https://data.pendo.io https://player.vimeo.com https://*.cdn.pendo.io https://*.stripe.com https://api.gohiring.com https://tracking.gohiring.com https://stackpath.bootstrapcdn.com https://personio.zendesk.com https://app.pendo.io https://www.youtube.com https://www.youtube-nocookie.com https://challenges.cloudflare.com; img-src * data:; frame-ancestors *;
+report-to: {"group":"csp-endpoint","max_age":31536000,"endpoints":[{"url":"/csp-reports"}],"include_subdomains":true}
+strict-transport-security: max-age=31536000
+x-content-type-options: nosniff
+x-frame-options: ALLOWALL
+date: Tue, 22 Dec 2026 18:24:22 GMT
+referrer-policy: strict-origin-when-cross-origin
+vary: Accept-Encoding
+x-cache: Error from cloudfront
+via: 1.1 5651c5fca8afe79cc5570a66b1d1d9e0.cloudfront.net (CloudFront)
+x-amz-cf-pop: MAD53-P4
+x-amz-cf-id: VDGhPnOaAj8HS93gAkI-jcI0ZOp7RjDm6gx3ntoKFOTciGBahimv9A==
+

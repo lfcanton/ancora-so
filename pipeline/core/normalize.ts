@@ -9,7 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import { computeInputHash } from '../../db/inputHash.ts';
-import type { RawPosting, Salary } from './rawPosting.ts';
+import { LIMITS, type RawPosting, type Salary } from './rawPosting.ts';
 
 /** `postings.desc_excerpt` holds the first 8,000 characters (db/schema/postings.ts, architecture §3). */
 export const DESC_EXCERPT_MAX = 8000;
@@ -22,8 +22,8 @@ export const DESC_HASH_VERSION = 1;
 
 /** Soft hyphen, zero-width space, word joiner and BOM carry no meaning in a title. */
 const INVISIBLE = /[\u00AD\u200B\u2060\uFEFF]/g;
-const DANGLING_END = /[\s,;:|/\\\-–—]+$/u;
-const DANGLING_START = /^[\s,;:|/\\\-–—]+/u;
+/** One separator the cleaner drops from either end of a title: white space, `, ; : | / \\` and the three dashes. */
+const DANGLING_CHAR = /^[\s,;:|/\\\-–—]$/u;
 const MAX_CLEAN_PASSES = 6;
 
 function collapse(value: string): string {
@@ -122,8 +122,17 @@ function stripTrailingLocation(title: string, folded: readonly string[]): string
   return title;
 }
 
+/**
+ * Drops dangling separators from both ends. LINEAR on purpose (D8a-5): an unanchored `/[...]+$/` regex
+ * rescans a long run of separators from every start of the run when the run is not at the end, which is
+ * quadratic; this walks inward from each end once.
+ */
 function trimDangling(title: string): string {
-  return title.replace(DANGLING_END, '').replace(DANGLING_START, '').trim();
+  let start = 0;
+  let end = title.length;
+  while (start < end && DANGLING_CHAR.test(title[start])) start += 1;
+  while (end > start && DANGLING_CHAR.test(title[end - 1])) end -= 1;
+  return title.slice(start, end).trim();
 }
 
 /**
@@ -154,6 +163,11 @@ export function cleanTitle(
   locations?: string | null | readonly (string | null | undefined)[],
 ): string {
   const locationTexts = (Array.isArray(locations) ? locations : [locations]) as readonly (string | null | undefined)[];
+  // D8a-5: never run the cleaner on an unbounded string. A raw title or location above its core validation limit
+  // (`LIMITS`) is a posting that validation refuses anyway (`invalid_posting`), so it is handed back untouched and
+  // never scanned; so is a list of locations longer than the core accepts. Every adapter inherits this.
+  if (titleRaw.length > LIMITS.title || locationTexts.length > LIMITS.locations + 1) return titleRaw;
+  if (locationTexts.some((location) => typeof location === 'string' && location.length > LIMITS.text)) return titleRaw;
   const folded = locationTexts
     .filter((location): location is string => typeof location === 'string' && location.trim() !== '')
     .map(foldForMatch);
@@ -272,7 +286,7 @@ export interface NormalizedPosting {
   readonly salaryRaw: string | null;
   readonly salary: Salary | null;
   readonly departmentRaw: string | null;
-  /** Not a `postings` column and not part of `input_hash` (see the D2 report). */
+  /** `postings.team_raw` (migration 0006, D8a) and part of `input_hash` from `INPUT_HASH_VERSION` 2. */
   readonly teamRaw: string | null;
   readonly descExcerpt: string | null;
   readonly descHash: string | null;
@@ -288,7 +302,7 @@ export interface NormalizedPosting {
 /**
  * Turns a valid `RawPosting` into the values the commit row (D5b) writes. The input hash
  * REUSES `db/inputHash.ts` (it is imported, not copied): title, location, workplace,
- * employment, salary, department and the description hash.
+ * employment, salary, department, team and the description hash.
  */
 export function normalizePosting(raw: RawPosting): NormalizedPosting {
   const locations = raw.locationsRaw.filter((location) => location.trim() !== '');
@@ -298,6 +312,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
   const workplaceRaw = orNull(raw.workplaceRaw);
   const employmentTypeRaw = orNull(raw.employmentTypeRaw);
   const departmentRaw = orNull(raw.departmentRaw);
+  const teamRaw = orNull(raw.teamRaw);
   return {
     source: raw.source,
     externalId: raw.externalId,
@@ -312,7 +327,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
     salaryRaw,
     salary: raw.salary,
     departmentRaw,
-    teamRaw: orNull(raw.teamRaw),
+    teamRaw,
     descExcerpt,
     descHash,
     atsPostedAt: raw.postedAt.value,
@@ -327,6 +342,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
       employmentTypeRaw,
       salaryRaw,
       departmentRaw,
+      teamRaw,
       descHash,
     }),
   };

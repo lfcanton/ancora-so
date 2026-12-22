@@ -12,25 +12,20 @@
  * `application_deadline`, `data_compliance` (applicant consent, not posting freshness: that reading
  * of the docs is unverified), `language`, and the `ai_*` fields.
  */
-import { firstCharacters, buildRawPosting } from '../../core/normalize.ts';
+import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
+import { finishDescription, MAX_DESCRIPTION_CHARS } from '../common/description.ts';
 import { decodeEntities, htmlToText } from '../common/htmlText.ts';
 import type { GreenhouseDetail } from './parse.ts';
 
 export const GREENHOUSE_SOURCE = 'greenhouse';
 
-/**
- * The description text is cut here. The core hashes and stores only the first 8,000 characters
- * (`DESC_EXCERPT_MAX`), so a longer text changes nothing downstream; the cut only keeps a 5 MiB
- * body of markup from becoming a 5 MiB string in memory and in the validator.
- */
-export const MAX_DESCRIPTION_CHARS = 100_000;
+/** The description cut (100,000 characters) is shared with the other adapters: `../common/description.ts`. */
+export { MAX_DESCRIPTION_CHARS };
 
 /** Greenhouse's `content` is entity-escaped HTML: decode, strip the tags, decode again (see `htmlToText`). */
 export function descriptionText(content: string): string {
-  const text = firstCharacters(htmlToText(decodeEntities(content)), MAX_DESCRIPTION_CHARS);
-  // The text is ours (derived), unlike the raw title: a NUL or a lone surrogate is repaired, not a reason to fail the board.
-  return text.replaceAll('\u0000', '').toWellFormed();
+  return finishDescription(htmlToText(decodeEntities(content)));
 }
 
 /** The department names in order, each once, joined with " | "; null when there is none. */
