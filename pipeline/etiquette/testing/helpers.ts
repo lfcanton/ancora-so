@@ -69,6 +69,70 @@ export function manualSleeper(clock: FakeClock): ManualSleeper {
   });
 }
 
+/**
+ * Virtual time for `actors` concurrent workers (row D7c). `sleep(ms)` parks a worker at
+ * `clock.now + ms`; as soon as EVERY worker is either asleep or `done()`, the clock jumps to the
+ * earliest wake-up and that sleeper resumes (ties wake in the order they went to sleep). A worker
+ * that is not asleep is busy (a database call, a microtask), so the clock never moves under it.
+ * No real timer is used, so the same scheduler drives a memory store and two Postgres pools.
+ */
+export interface VirtualTime {
+  readonly sleep: Sleep;
+  /** Every worker calls this once when it has finished (success, failure or abort). */
+  done(): void;
+  /** Sleeps parked right now. */
+  pending(): number;
+  /** Every requested duration, in order. */
+  readonly calls: number[];
+}
+
+export function virtualTime(clock: FakeClock, actors: number): VirtualTime {
+  const calls: number[] = [];
+  const sleeping: { at: number; order: number; resolve: () => void }[] = [];
+  let finished = 0;
+  let order = 0;
+  const advance = (): void => {
+    if (sleeping.length === 0 || sleeping.length + finished < actors) return;
+    sleeping.sort((a, b) => a.at - b.at || a.order - b.order);
+    const next = sleeping.shift()!;
+    clock.set(new Date(Math.max(next.at, clock.now().getTime())));
+    next.resolve();
+  };
+  const sleep: Sleep = (ms, signal) =>
+    new Promise<void>((resolve, reject) => {
+      calls.push(ms);
+      if (signal.aborted) {
+        reject(abortError());
+        return;
+      }
+      const entry = {
+        at: clock.now().getTime() + ms,
+        order: (order += 1),
+        resolve: () => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        },
+      };
+      const onAbort = () => {
+        const index = sleeping.indexOf(entry);
+        if (index >= 0) sleeping.splice(index, 1);
+        reject(abortError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      sleeping.push(entry);
+      advance();
+    });
+  return {
+    sleep,
+    calls,
+    pending: () => sleeping.length,
+    done() {
+      finished += 1;
+      advance();
+    },
+  };
+}
+
 /** Lets every promise continuation that is ready run (a few turns of the microtask queue). */
 export async function flush(turns = 20): Promise<void> {
   for (let turn = 0; turn < turns; turn += 1) await Promise.resolve();
@@ -99,8 +163,8 @@ export function countingPermits(inner: HostPermits): CountingPermits {
     released,
     parked,
     outstanding: () => acquired.length - released.length,
-    async acquire(host, signal): Promise<PermitHandle> {
-      const handle = await inner.acquire(host, signal);
+    async acquire(host, signal, options): Promise<PermitHandle> {
+      const handle = await inner.acquire(host, signal, options);
       const id = `${host}#${acquired.length + 1}`;
       acquired.push(id);
       let counted = false;

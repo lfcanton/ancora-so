@@ -377,7 +377,7 @@ describe('the robots gate: a failed refresh with expired rules (no stale-while-e
   });
 });
 
-describe('the robots gate: Crawl-delay is reported, never obeyed', () => {
+describe('the robots gate: Crawl-delay is reported as stated (guardedFetch honours it: J103 O2, row D7c)', () => {
   test('a stated delay rides on the decision, allowed or disallowed, and changes nothing else', async () => {
     const { check } = gateOver(scripted({ [HOST]: ok('User-agent: *\nCrawl-delay: 2\nDisallow: /x\n') }).fetchRobots);
     const allowed = await check(url(HOST, '/y'));
@@ -395,6 +395,64 @@ describe('the robots gate: Crawl-delay is reported, never obeyed', () => {
 
   test('no delay stated: the decision is exactly { kind: "allowed" }', async () => {
     const { check } = gateOver(scripted({ [HOST]: ok(GREENHOUSE) }).fetchRobots);
+    expect(await check(url(HOST))).toStrictEqual({ kind: 'allowed' });
+  });
+
+  test('the detail says what will be honoured: the stated delay, or the cap when it is above it', async () => {
+    const detail = async (body: string, policy: Partial<EtiquettePolicy> = {}) => {
+      const { check } = gateOver(scripted({ [HOST]: ok(body) }).fetchRobots, { policy });
+      return (await check(url(HOST)) as { detail?: string }).detail;
+    };
+    expect(await detail('User-agent: *\nCrawl-delay: 1\n')).toBe(`${HOST} states Crawl-delay: 1 s (honoured as 1 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 0.5\n')).toBe(`${HOST} states Crawl-delay: 0.5 s (honoured as 0.5 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 30\n')).toBe(`${HOST} states Crawl-delay: 30 s (honoured as 30 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 120\n')).toBe(`${HOST} states Crawl-delay: 120 s (honoured as 30 s: capped at crawlDelayMaxSeconds 30)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 120\n', { crawlDelayMaxSeconds: 2 })).toBe(`${HOST} states Crawl-delay: 120 s (honoured as 2 s: capped at crawlDelayMaxSeconds 2)`);
+    // D7c-5: the honoured value is the stated one rounded UP to the millisecond, and the detail says so.
+    expect(await detail('User-agent: *\nCrawl-delay: 1.0004\n')).toBe(`${HOST} states Crawl-delay: 1.0004 s (honoured as 1.001 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 0.0001\n')).toBe(`${HOST} states Crawl-delay: 0.0001 s (honoured as 0.001 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 29.9999\n')).toBe(`${HOST} states Crawl-delay: 29.9999 s (honoured as 30 s)`);
+    expect(await detail('User-agent: *\nCrawl-delay: 0\n')).toContain('Crawl-delay: 0 s (no gap');
+    expect(await detail('User-agent: *\nCrawl-delay: 5\n', { crawlDelayMaxSeconds: 0 })).toContain('Crawl-delay: 5 s (no gap');
+  });
+
+  test('the stated delay itself is never capped or rounded on the decision: the policy applies it, the gate reports it', async () => {
+    const { check } = gateOver(scripted({ [HOST]: ok('User-agent: *\nCrawl-delay: 120\n') }).fetchRobots);
+    expect(await check(url(HOST))).toMatchObject({ kind: 'allowed', crawlDelaySeconds: 120 });
+  });
+
+  test('the delay survives every path: fresh fetch, in-process memo hit, a store hit in a new gate, and a refresh that changes it', async () => {
+    const script = scripted({ [HOST]: [ok('User-agent: *\nCrawl-delay: 2\n'), ok('User-agent: *\nCrawl-delay: 7\n'), ok('User-agent: *\nAllow: /\n')] });
+    const { check, clock, store, policy } = gateOver(script.fetchRobots);
+    // 1. a fresh fetch.
+    expect(await check(url(HOST))).toMatchObject({ kind: 'allowed', crawlDelaySeconds: 2 });
+    // 2. the memo (no store read, no request), also for another path of the same host.
+    expect(await check(url(HOST, '/other'))).toMatchObject({ kind: 'allowed', crawlDelaySeconds: 2 });
+    expect(script.hostCalls(HOST)).toBe(1);
+    // 3. a second gate on the same store (another process) reads it from the cache.
+    const second = createRobotsGate({ store, fetchRobots: scripted({}).fetchRobots, now: clock.now, policy });
+    expect(await second.check(url(HOST), open().signal)).toMatchObject({ kind: 'allowed', crawlDelaySeconds: 2 });
+    // 4. 24 h later the refresh states 7: the new value, not the memo's old one.
+    clock.advance(DAY);
+    expect(await check(url(HOST))).toMatchObject({ kind: 'allowed', crawlDelaySeconds: 7 });
+    expect(script.hostCalls(HOST)).toBe(2);
+    // 5. a later refresh that no longer states one: exactly { kind: 'allowed' } again.
+    clock.advance(DAY);
+    expect(await check(url(HOST))).toStrictEqual({ kind: 'allowed' });
+  });
+
+  test('a deferred decision (refresh failed, rules expired) carries no delay: stale rules are never used', async () => {
+    const script = scripted({ [HOST]: [ok('User-agent: *\nCrawl-delay: 2\n'), failed('timeout: no complete response within 20000 ms')] });
+    const { check, clock } = gateOver(script.fetchRobots);
+    expect(await check(url(HOST))).toMatchObject({ crawlDelaySeconds: 2 });
+    clock.advance(DAY);
+    const deferred = await check(url(HOST));
+    expect(deferred).toMatchObject({ kind: 'refresh_failed_expired' });
+    expect(deferred).not.toHaveProperty('crawlDelaySeconds');
+  });
+
+  test('a delay in a group the gate did not pick is not ours (a group with a rule line: backlog 174, the Crawl-delay-only group merge, stays open and is not touched)', async () => {
+    const { check } = gateOver(scripted({ [HOST]: ok('User-agent: googlebot\nDisallow: /x\nCrawl-delay: 9\n\nUser-agent: *\nDisallow: /embed/\n') }).fetchRobots);
     expect(await check(url(HOST))).toStrictEqual({ kind: 'allowed' });
   });
 

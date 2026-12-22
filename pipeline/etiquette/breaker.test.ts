@@ -195,3 +195,32 @@ describe('the per-host circuit breaker', () => {
     expect(breaker.check('other.example.com')).toEqual({ kind: 'allow' });
   });
 });
+
+describe('the breaker peek (D7c-3): a read-only look that never takes the probe', () => {
+  test('closed: allow; open during the cooldown: open with its end, exactly like check', () => {
+    const { breaker, fail, at } = setup();
+    expect(breaker.peek(HOST)).toEqual({ kind: 'allow' });
+    const until = at(COOLDOWN);
+    fail(5);
+    expect(breaker.peek(HOST)).toEqual({ kind: 'open', until });
+    expect(breaker.peek(HOST)).toEqual(breaker.check(HOST));
+  });
+
+  test('cooldown over: peek says allow however often it is asked, and the probe is still there for the first check', () => {
+    const { breaker, fail, clock } = setup();
+    fail(5);
+    clock.advance(COOLDOWN);
+    for (let n = 0; n < 3; n += 1) expect(breaker.peek(HOST)).toEqual({ kind: 'allow' });
+    expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
+    // Now a probe is in flight: others are told open, by peek too.
+    expect(breaker.peek(HOST).kind).toBe('open');
+    expect(breaker.check(HOST).kind).toBe('open');
+  });
+
+  test('peek on a host never seen is allow, and changes nothing for the others', () => {
+    const { breaker, fail } = setup();
+    fail(5);
+    expect(breaker.peek('other.example.com')).toEqual({ kind: 'allow' });
+    expect(breaker.peek(HOST).kind).toBe('open');
+  });
+});

@@ -3,9 +3,11 @@
  * contracts C2 amendments e and f). For every URL it fetches, in this order:
  *
  *   host check (a programmer error throws) -> abort check -> robots gate -> per attempt: abort
- *   check -> circuit breaker -> permit acquire -> `fetch` (manual redirects, User-Agent, a signal
- *   that is `ctx.signal` OR the 20 s timeout) -> capped body read -> permit release (finally) ->
- *   breaker record -> retry rules. A same-host `https` redirect is a new URL: the whole sequence
+ *   check -> breaker peek (read-only) -> permit acquire (and gap) -> breaker check AT DISPATCH
+ *   (it takes the half-open probe; an open breaker releases the permit and answers
+ *   `host_unavailable`) -> `fetch` (manual redirects, User-Agent, a signal that is `ctx.signal`
+ *   OR the 20 s timeout) -> capped body read -> permit release (finally) -> breaker record ->
+ *   retry rules. A same-host `https` redirect is a new URL: the whole sequence
  *   again.
  *
  * It returns `{ kind: 'response' }` for ANY final HTTP status (the adapter keeps its own
@@ -31,6 +33,18 @@
  * is a buffered copy (status, headers and bytes; `finalUrl` is the URL of the last request), so a
  * slow body cannot hold more than 4 connections to a host and cannot outlive the 20 s timeout.
  *
+ * `Crawl-delay` IS HONOURED (J103 O2, row D7c). When the robots gate answers `allowed` with a
+ * `crawlDelaySeconds`, every attempt of that URL (a retry and a redirect hop each count, each is a
+ * request) asks the permit store for a gap of `min(delay, policy.crawlDelayMaxSeconds)` seconds:
+ * no request STARTS to the host sooner than that after the last one, across shards and processes.
+ * A delay of 0, a negative or a non-finite one sets no gap. Seconds become whole milliseconds
+ * rounded UP (`1.0004` is 1001 ms; `crawlGapMs`). The robots.txt request itself (`skipRobots`)
+ * IGNORES a live gap and sets none (D7c-2: one request per host per 24 h, it must never starve
+ * behind feed requests); it still takes a permit and still respects a park and the permit limit.
+ * An open breaker, seen by the early `peek`, takes no permit and no gap; one that opens while
+ * the attempt waits is decided at dispatch (D7c-3): the permit comes back, the gap stays (bounded
+ * by the cap).
+ *
  * Retries (within one request): at most `policy.maxRetries` (2), after 1 s then 3 s plus injected
  * jitter, ONLY for a transport error, a timeout, a 502, a 504 and a 503 without a valid
  * `Retry-After`. Never a 429, never a 503 with `Retry-After`, never another 4xx or 5xx, never an
@@ -43,13 +57,13 @@
  * `retryAfterRaw`. A 429 with no usable header parks the host for the floor only; the
  * classifier's own `parkHost` (the ladder step) extends it later (a park only ever extends).
  */
-import type { BoardRef, FetchContext, FetchResult, PermitHandle } from '../core/adapter.ts';
+import type { AcquireOptions, BoardRef, FetchContext, FetchResult, PermitHandle } from '../core/adapter.ts';
 import { DEFAULT_POLICY, type FetchPolicy } from '../core/policy.ts';
 import { parseRetryAfter } from '../core/retryAfter.ts';
 import type { BreakerCheck, BreakerRecord, HostBreaker } from './breaker.ts';
 import { HostMismatchError, HostParkedError, isAbortError } from './errors.ts';
 import type { Sleep } from './limiter.ts';
-import { jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
+import { crawlGapMs, jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
 
 export interface GuardDeps {
   readonly breaker: HostBreaker;
@@ -201,19 +215,32 @@ export async function guardedFetch(
   const limit = options.maxResponseBytes ?? policy.maxResponseBytes;
   const oversize = options.oversize ?? 'fail';
 
-  /** One attempt: breaker, permit, request, body, park. Every exit gives the breaker its answer. */
-  async function attempt(target: string, request: RequestInit | undefined): Promise<Attempt> {
+  /** What one attempt asks the limiter for: the gap it keeps, or (the robots.txt request) to ignore a live one. */
+  const acquireOptions = (minGapMs: number | undefined): AcquireOptions | undefined =>
+    options.skipRobots === true ? { ignoreGap: true } : minGapMs === undefined ? undefined : { minGapMs };
+
+  /**
+   * One attempt: an early look at the breaker, the permit (and gap), THEN the breaker's verdict at
+   * dispatch (D7c-3), the request, the body, the park. The wait for a gap can be long, so the
+   * breaker's admission is decided only when the request is about to be sent: a breaker that
+   * opened meanwhile releases the permit and answers `host_unavailable` (the gap stays, bounded),
+   * and a half-open probe ticket is taken only then, so a ticket never waits in a gap. Every exit
+   * that took a ticket gives the breaker its answer.
+   */
+  async function attempt(target: string, request: RequestInit | undefined, minGapMs: number | undefined): Promise<Attempt> {
     if (ctx.signal.aborted) return ABORTED;
-    const check: BreakerCheck = deps.breaker.check(host);
-    if (check.kind === 'open') return { t: 'done', result: { kind: 'host_unavailable', reason: 'breaker_open', until: check.until } };
+    // A cheap, read-only look first: an open host takes no permit and no gap. It never takes the probe.
+    const early = deps.breaker.peek(host);
+    if (early.kind === 'open') return { t: 'done', result: { kind: 'host_unavailable', reason: 'breaker_open', until: early.until } };
 
     // Anything that leaves without a verdict (an abort, a parked host, a throw) is `neutral`:
     // it gives a half-open probe back and counts neither way.
     let verdict: BreakerRecord = 'neutral';
+    let check: BreakerCheck | undefined;
     try {
       let permit: PermitHandle;
       try {
-        permit = await ctx.permits.acquire(host, ctx.signal);
+        permit = await ctx.permits.acquire(host, ctx.signal, acquireOptions(minGapMs));
       } catch (error) {
         // An abort that landed while the limiter answered "parked" is an abort (backlog 173).
         if (ctx.signal.aborted) return ABORTED;
@@ -224,6 +251,10 @@ export async function guardedFetch(
         throw error;
       }
       try {
+        // Dispatch: the breaker decides now, after any wait. An abort here takes no ticket.
+        if (ctx.signal.aborted) return ABORTED;
+        check = deps.breaker.check(host);
+        if (check.kind === 'open') return { t: 'done', result: { kind: 'host_unavailable', reason: 'breaker_open', until: check.until } };
         const timeout = deps.timeoutSignal(policy.requestTimeoutMs);
         const headers = new Headers(request?.headers);
         headers.set('user-agent', USER_AGENT);
@@ -260,34 +291,35 @@ export async function guardedFetch(
         await permit.release();
       }
     } finally {
-      deps.breaker.record(host, verdict, check);
+      if (check !== undefined && check.kind !== 'open') deps.breaker.record(host, verdict, check);
     }
   }
 
-  /** The robots gate for one URL: null to go on, or the result that ends the request. */
-  async function robotsStep(target: string): Promise<GuardedResult | null> {
-    if (options.skipRobots === true) return null;
-    if (ctx.signal.aborted) return { kind: 'aborted' };
+  /** The robots gate for one URL: the gap its attempts keep (undefined for none), or the result that ends the request. */
+  async function robotsStep(target: string): Promise<{ readonly end: GuardedResult } | { readonly minGapMs: number | undefined }> {
+    if (options.skipRobots === true) return { minGapMs: undefined };
+    if (ctx.signal.aborted) return { end: { kind: 'aborted' } };
     const decision = await ctx.robots.check(target, ctx.signal);
     switch (decision.kind) {
       case 'allowed':
-        return null;
+        return { minGapMs: crawlGapMs(decision.crawlDelaySeconds, policy) };
       case 'disallowed':
-        return { kind: 'robots_blocked' };
+        return { end: { kind: 'robots_blocked' } };
       case 'refresh_failed_expired':
-        return { kind: 'robots_refresh_failed' };
+        return { end: { kind: 'robots_refresh_failed' } };
       case 'aborted':
-        return { kind: 'aborted' };
+        return { end: { kind: 'aborted' } };
     }
   }
 
   /** One URL: the robots gate, then the attempts and their retries. */
   async function request(target: string, requestInit: RequestInit | undefined, retriesSoFar: number): Promise<GuardedResult> {
-    const blocked = await robotsStep(target);
-    if (blocked) return blocked;
+    const step = await robotsStep(target);
+    if ('end' in step) return step.end;
+    const { minGapMs } = step;
     let retries = retriesSoFar;
     for (;;) {
-      const outcome = await attempt(target, requestInit);
+      const outcome = await attempt(target, requestInit, minGapMs);
       if (outcome.t === 'done') return outcome.result;
       if (outcome.t === 'too_large') return { kind: 'body_too_large', limitBytes: outcome.limitBytes };
       const retryable = outcome.t === 'transport' || outcome.retryable;

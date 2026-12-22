@@ -4,7 +4,7 @@
  * Deterministic: the clock only moves when a test moves it, and `fakeFetch` honours `signal`
  * the way a real `fetch` does (it rejects with the signal's reason).
  */
-import type { BoardRef, FetchContext, FetchLike, HostPermits, PermitHandle, RobotsDecision, RobotsGate } from './adapter.ts';
+import type { AcquireOptions, BoardRef, FetchContext, FetchLike, HostPermits, PermitHandle, RobotsDecision, RobotsGate } from './adapter.ts';
 
 export interface FakeClock {
   now(): Date;
@@ -83,9 +83,12 @@ export interface FakePermits extends HostPermits {
   readonly acquired: string[];
   readonly released: string[];
   readonly parked: { host: string; until: Date }[];
+  /** The options each `acquire` got, in order (`undefined` when it was called with none). */
+  readonly options: (AcquireOptions | undefined)[];
 }
 
 export function fakePermits(): FakePermits {
+  const options: (AcquireOptions | undefined)[] = [];
   const acquired: string[] = [];
   const released: string[] = [];
   const parked: { host: string; until: Date }[] = [];
@@ -93,9 +96,11 @@ export function fakePermits(): FakePermits {
     acquired,
     released,
     parked,
-    async acquire(host, signal): Promise<PermitHandle> {
+    options,
+    async acquire(host, signal, asked): Promise<PermitHandle> {
       if (signal.aborted) throw signal.reason ?? abortError();
       acquired.push(host);
+      options.push(asked);
       let done = false;
       return {
         async release() {

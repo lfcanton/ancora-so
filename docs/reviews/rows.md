@@ -4315,3 +4315,95 @@ There are 21 retained location markers, comprising 18 London and 3 New York spel
 **Docs:** contracts C2 amendments ah to al; backlog 163 and 164 updated, 169 to 171 verified, 198 extended, new 199 to 202.
 
 **Unproven:** a live crawl, a real 429 and a switched-off board (fixtures are synthetic), first-poll latency of a large board (sequential details, backlog 197), a second adapter reusing `htmlText.ts`.
+
+## Row D7c (Checker, 2026-12-22)
+
+### Commands run
+
+| Check | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Both passed. Lint emitted zero warnings. Typecheck used no incremental build artifact. |
+| `npm test -- --maxWorkers=2` | 3,828 passed, one skipped, across 155 files. The targeted repeat of the memory and Pg permit suites and the neutrality suite passed 297 tests across three files. |
+| `npm run check:stories` | 50 of 50. |
+| `npm run test:db` and a targeted repeat of `pgPermitStore.db.test.ts` | 415 passed across 13 files, then 51 passed on the repeat. Both runs used the repo harness with an isolated local cluster and two workers. |
+| Independent Node probes and `git diff --check -- pipeline` | The diff check passed. The probes used three real local Postgres pools, injected clocks, fake HTTP and in-memory source mutations. Results below. |
+
+Commands ran at low priority. The first plain unit invocation used Vite's default environment loading and may have loaded `.env.local` automatically. I did not inspect its contents. I repeated the full unit suite and ran all DB suites with `envDir: false` through scratch configuration. Both the harness and the independent DB probe stopped their own Postgres processes. All HTTP in the probes was faked. No service outside the machine was contacted.
+
+### Findings
+
+| ID | Severity | Evidence and required outcome |
+|---|---|---|
+| D7c-1 | Must | **Two fetches can start together despite a one-second gap.** The limiter samples time before connection acquisition and locking. With pool A demonstrably waiting on the host advisory lock, I advanced the injected clock by 1,000 ms and released the lock. A commenced its mocked fetch and stayed in flight. Pool B also commenced a fetch at 1,000 ms because A's gap had already expired. The Builder's DB test records `asked.now` and freezes virtual time while database work is pending. Verify spacing at the fetch-call boundary under contention, including delay between grant and dispatch and the cross-process clock assumption. Sampling after the lock alone still leaves commit and dispatch latency. [Limiter](../../pipeline/etiquette/limiter.ts#L80) · [Postgres](../../pipeline/etiquette/pgPermitStore.ts#L54) · [DB test](../../pipeline/etiquette/pgPermitStore.db.test.ts#L134) |
+| D7c-2 | Must | **A robots refresh can wait out the entire shard.** An expired-rules check entered refresh with a gap already live. Another shard then published a fresh shared cache entry and started feed requests at each 30 s boundary. The waiting refresh, with a valid positive jitter draw, missed every opening. After 29 competing feed starts and a 15-minute shard abort, zero robots requests had been sent. A lone gap expires normally. Sustained contention needs guaranteed refresh progress, including when another shard has since filled the cache. [Limiter wait](../../pipeline/etiquette/limiter.ts#L94) · [Robots fetcher](../../pipeline/etiquette/robots/fetchRobots.ts#L52) · [Refresh flight](../../pipeline/etiquette/robots/gate.ts#L125) |
+| D7c-3 | Must | **Breaker admission goes stale in the gap wait.** I queued a feed while closed, used a prior in-flight request's 500 to open the breaker, and observed the queued feed sent during the cooldown. In a separate probe, a half-open ticket waited in a gap while stale robots rules expired. The refresh got `breaker_open` before any HTTP probe was sent. The gate kept the five-minute failure memo after the waiting feed probe succeeded and closed the breaker. Preserve one actual half-open probe and enforce breaker admission at dispatch. [Guard](../../pipeline/etiquette/guardedFetch.ts#L213) · [Failure memo](../../pipeline/etiquette/robots/gate.ts#L93) |
+| D7c-4 | Must | **Backlog 174 now changes crawl behavior.** A delay-only `other` group declaring 30 s merged with a following `ancora` group declaring no delay. The parser returned 30 s for ancora. With an explicit 1 s ancora delay, either ordering returned the foreign 30 s. Properly separated groups worked. With this merge a valid named delay remains present in the combined group and can be overridden by a foreign value. Enforce the selected-group delay rule in brief decision 4. [Parser](../../pipeline/etiquette/robots/parse.ts#L225) · [Existing test](../../pipeline/etiquette/robots/gate.test.ts#L450) |
+| D7c-5 | Must | **Fractional conversion can undershoot the stated minimum.** The robots value `1.0004` yields 1,000 ms. The earliest whole-millisecond gap satisfying that request is 1,001 ms. Store-level rounding up cannot recover the fraction dropped at the guard. Use a consistent minimum-preserving conversion and define the precision of fractional policy caps. [Policy](../../pipeline/etiquette/policy.ts#L119) |
+| D7c-6 | Must | **Clock and date edges can outlive the gap bound.** A ten-hour rollback made a 30 s gap produce a 36,030,000 ms sleep even with zero jitter. In memory a 1 s gap at `Date(-86400000)` expired at epoch zero, almost a day late, while Postgres used the correct instant. A finite `Number.MAX_VALUE` input wrote an invalid, effectively permanent memory gap, and Postgres rejected it atomically. The policy also accepts a maximum whose conversion overflows. Validate representable deadlines consistently before writing either row and define how clock corrections affect the cap and waits. [Policy validation](../../pipeline/etiquette/policy.ts#L94) · [Memory store](../../pipeline/etiquette/memoryPermitStore.ts#L30) · [Wait](../../pipeline/etiquette/limiter.ts#L96) |
+| D7c-7 | Should | Backlog 176 remains. Between cooldown expiry and the first probe ticket, the old `record` path can still close or reopen the breaker from a pre-open result. Existing ticket ownership while probing addresses backlog 168. This is separate from the new dispatch race in D7c-3. [Breaker](../../pipeline/etiquette/breaker.ts#L81) |
+
+### Judgement of the Builder's ambiguities
+
+- One abortable sleep for the remaining gap plus nonnegative jitter fits the brief's zero-jitter starts at `0, d, 2d`. The prose also mentions the poll step. Use the existing poll step for `full` and make the gap formula explicit. At zero or negative remaining time, an independent probe observed one 1 ms sleep and a single recheck.
+- A robots request sets no gap. Respecting an existing gap is consistent with the brief's store order if refresh makes progress. The observed starvation makes this implementation insufficient. A shorter or absent delay can take effect on the next grant after the live gap expires.
+- Retaining the gap after a pre-send abort or setup failure is acceptable when bounded. The guard held no permit after the injected setup throw. An abort that won just after a successful store write released the permit and kept the gap. After simulated process loss the default live gap ended at 30 s and the permit at 60 s on a stable clock. An expired physical row is purged on the next acquisition.
+- The parser behavior in 174 was expressly left open in the brief, which also requires that another bot's delay stay outside ours. D7c-4 exercises that conflict with an operational regression. The Lead should settle the extension's group boundary before acceptance. The normal named-over-wildcard selection, 0.5 s, the default cap for a huge finite value, zero, negative, nonfinite and malformed text all behaved as specified. A runtime string supplied as a gate value set no gap.
+
+### Checked and fine
+
+- Three real pools ran 150 attempts across ten concurrent waves and admitted exactly one winner per eligible instant. Cross-pool reads confirmed a single gap, no shortening from either shorter or longer competing claims inside a live gap, expiry at equality, independent hosts, and the order parked, gap, full, permit. The reserved row did not count toward four permits and could not be refunded by release.
+- A real constraint failure during the gap insert rolled back the preceding permit insert. Simulating a failed `ROLLBACK` against a real pooled connection preserved the original error, destroyed that connection and let another pool take the same advisory lock. No advisory locks were left. Backlog 172 is addressed.
+- The ordinary gate cache, memo and refresh retained the delay, and a failed refresh deferred without using expired rules. An independent Greenhouse poll with mocked HTTP started robots, index, retry, first detail, redirect and second detail at 0, 0, 5,000, 10,000, 15,000 and 20,000 ms. Robots set no gap and every feed attempt used the real guard. Hosts without a delay or active gap kept the existing four-permit behavior.
+- Aborts before acquire, on a gap result, just after the permit write and during sleep were balanced. Abort still takes precedence over a parked result. The limiter, counting wrapper and fake accept the optional third argument. Existing tests passed.
+- I ran the repository's scan functions on in-memory mutations of the limiter. They detected `Date.now`, `setTimeout`, an unauthorized `pg` import and a family-specific string. There is no schema change. Separate OS processes and live HTTP were outside the probe.
+
+### Lead amendments
+
+- After the fixes, supersede C2(p) and backlog 177d with J103 O2, the selected-group delay rule, the start boundary, the 30 s default cap, the refresh admission rule, and the order of breaker and store decisions. Keep architecture §4.4's network-outside-transaction rule explicit. Use a regression that moves the clock while a real DB lock is held and records both fetch invocations.
+- Mark 168 and 172 verified and the parked-abort portion of 173 covered. Keep 176 open and carry the rest of 173 and 177a–c to D15. The existing five-minute memo for an actual refresh failure remains a separate contract from D7c-3.
+
+### Verdict
+
+**BLOCKED.** Six must findings (D7c-1 through D7c-6) and one should finding (D7c-7).
+
+## Row D7c (Re-check, 2026-12-22)
+
+### Must findings
+
+| ID | Evidence and required outcome |
+|---|---|
+| D7c-2 | **A feed caller can claim the robots gap exemption.** With a live 1,000 ms gap, `guardedFetch` on `/jobs` with `{ skipRobots: true }` dispatched at 0 ms and made no robots check. A plain `{ ignoreGap: true }` passed to the guard had no effect, but the adapter-facing `HostPermits.acquire` also accepts it directly. The current Greenhouse caller uses neither flag. Scope the exemption to the genuine robots refresh, including its permitted redirect flow. [Guard admission](../../pipeline/etiquette/guardedFetch.ts#L218) · [Adapter permit options](../../pipeline/core/adapter.ts#L37) |
+| D7c-5 | **The rounding tolerance erases real fractions and admits a fractional cap.** A robots file stating `Crawl-delay: 1.0000000005` retained that number through parsing, yet both the gate's detail and the stored gap used 1,000 ms. The converted value is 1,000.0000005 ms, so the required ceiling is 1,001 ms. `makeEtiquettePolicy` also accepts a positive cap of `0.0000000005` seconds and uses it as zero. Distinguish machine rounding from a real fractional delay and enforce whole-millisecond cap precision. [Conversion](../../pipeline/etiquette/millis.ts#L13) · [Policy validation](../../pipeline/etiquette/policy.ts#L108) |
+| D7c-6 | **A policy-valid gap can make the production timer poll at 1 ms.** A cap of 3,000,000 seconds and a live gap of that length sent 3,000,000,000 ms to `realTimers.sleep`. Node emitted `TimeoutOverflowWarning` and scheduled a 1 ms timer. It repeated on the next poll before I aborted. Keep every wait, including jitter, within the timer's supported range. Both stores also reject year 10000, which round-tripped through JavaScript `Date` and local PostgreSQL in the probe. The shared validator imposes a year 1–9999 restriction for the chosen wire format. Match the brief's representable-date contract or have the Lead explicitly approve the narrower date range. [Limiter wait](../../pipeline/etiquette/limiter.ts#L105) · [Timer](../../pipeline/etiquette/realTimers.ts#L20) · [Date validation](../../pipeline/etiquette/permitStore.ts#L94) |
+
+### Verified
+
+- **D7c-1.** With four real pools, I confirmed a waiter in `pg_locks` while the host advisory lock was held. I moved the clock 17 seconds and released the lock. The clock had zero reads before release and one on the successful acquisition. Every other pool saw the new deadline, and exactly one of three contenders won at equality. A throw just after advisory lock acquisition and a separate throw from the clock propagated and left no advisory lock. Acquired, gap, full, parked and validation-error paths also left no advisory lock. This verifies spacing at the permit grant boundary with the shared clock specified in the brief.
+- **D7c-2.** A real gate and robots fetcher dispatched through a live 30-second gap with the gap intact. A refresh waited at four permits and ran when a slot reopened. A parked host sent no HTTP, deferred while its rules were expired, and refreshed after the existing five-minute failure memo expired. The memo can outlast a short park, as C2(m) allows.
+- **D7c-3.** A breaker that opened during the gap wait returned `host_unavailable` at dispatch with zero HTTP calls, zero live permits and the deliberately retained bounded gap. Abort between acquire and check released the permit and took no ticket. Repeated peeks left the half-open ticket available. A robots refresh got that ticket while a feed waited in a gap, a competing request and stale verdict could not take it, and each dispatched request recorded once.
+- **D7c-4.** Delay-only groups stayed separate in both orders. Malformed delay, a BOM, mixed line endings, a near-cap file and a long wildcard pattern behaved as expected. The parser test diff only adds cases and the existing parser tests all passed. Backlog 174 is verified.
+- **D7c-5.** The independently exercised parser, gate, guard, limiter and stored deadlines agreed for `1.0004` (1,001 ms), `0.0001` (1 ms), `29.9999` (30,000 ms), the largest finite number (30,000 ms) and `NaN` (no gap). The real stores both gave a 1,001 ms gap from a direct 1,000.4 ms input.
+- **D7c-6.** A ten-hour rollback produced one 36-second wait under the default cap at maximum jitter, then a recheck. Both stores gave the same deadline at `Date(-86400000)`, and the instrumented real Pg connection received UTC ISO strings. Invalid clocks, a huge gap and an over-cap gap raised `RangeError` without rows. Literal zero is a sensible way to disable writing new gaps. The zero-cap limiter still honours an existing shared gap using the 250 ms poll step.
+- **No-delay regression checks.** Four permits remained available. A synthetic feed retried a 502 after 1 second, followed a redirect immediately, honoured a 90-second 429 park and recorded one breaker outcome per attempt. It left no live permit or gap. The Greenhouse unit and local database end-to-end suites passed.
+
+### Should
+
+- **D7c-7.** Backlog 176 remains outside this round. A stale pre-open verdict can still alter the breaker after cooldown and before the first half-open ticket is granted. [Breaker](../../pipeline/etiquette/breaker.ts#L96)
+
+### Checks
+
+`npm run lint` passed with zero warnings. `npm run typecheck -- --incremental false` and `npm run check:stories` passed, with all 50 stories accounted for. The unit suite passed 3,923 tests, with one skipped across 155 files. The full database suite passed 441 tests across 14 files, including one independent Postgres probe. Both Vitest configurations used two workers and disabled environment file loading. The first DB command stopped its cluster after Vitest rejected a duplicate config argument, before running tests. The completed run substituted the scratch config in the harness's Vitest invocation and stopped its own cluster. Independent HTTP probes used mocked responses and the database connections used local PostgreSQL.
+
+**Verdict** BLOCKED on D7c-2, D7c-5 and D7c-6.
+
+## Row D7c (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** after two fix rounds. Codex full review: BLOCKED with 6 musts on the gap wait (a clock sampled before the advisory lock allowed two grants inside one gap; a robots refresh could starve behind feed requests; breaker admission went stale while waiting; backlog 174 merged a delay-only group into ours; rounding undershot; clock rollback and date edges). Fix round 1 closed all six (clock read after the lock; the robots request ignores a live gap; `peek` early and `check` at dispatch; a `Crawl-delay` line ends its group; ceil to milliseconds; bounded sleep and representable-date validation). Codex re-check: D7c-1, 3, 4 verified; 3 musts left. The Lead moved D7c-2 (an internal `skipRobots`/`ignoreGap` option a feed caller could set) to backlog 203 and settled the year 1 to 9999 range; fix round 2 closed D7c-5 (the tolerance erased real fractions) and D7c-6 (a policy cap above 3600 s overflowed Node's timer). **No third review**: the last round touched two small pure functions with failing-first tests (10 failed before the fix).
+
+**Times (J88, UTC, 2026-12-22):** Builder 17:42 to 17:51 (9 min); Codex Checker 17:51 to 18:01 (10 min); fix round 1 18:01 to 18:12 (11 min); re-check 18:11 to 18:18 (7 min); fix round 2 18:18 to 18:20 (2 min). Brief to accepted about 40 min.
+
+**Gates:** lint 0 warnings, typecheck, `npm test` 3940 passed (1 skipped), `check:stories` 50 of 50, `npm run test:db` 440 passed; Builder mutation runs (3 breakages, each caught).
+
+**Docs:** contracts C2 amendment am (supersedes p); backlog 168, 172, 174, 177d closed or verified, new 203 to 205.
+
+**Unproven:** real wall-clock spacing, more than one OS process, clock agreement between machines (the grant is stamped with the shared wall clock of each runner).

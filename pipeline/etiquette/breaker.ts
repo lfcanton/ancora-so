@@ -14,6 +14,9 @@
  *   answered and parked itself, which is not a failure.
  * - A result that arrives while the breaker is already open (a request that started earlier)
  *   is ignored.
+ * - `peek` is the read-only look (D7c-3): `open` while the host is skipped, `allow` otherwise, and
+ *   it never takes the half-open probe. `guardedFetch` peeks before it waits for a permit and
+ *   gap, and `check`s (takes the probe) only at dispatch, so a probe ticket never waits.
  * - PROBE OWNERSHIP (backlog 168): `record` takes the `check` result of the request that
  *   reports. While a half-open probe is in flight, only the probe's own result counts; a late
  *   result of a request that checked BEFORE the breaker opened (a `neutral` abort, a `success`)
@@ -29,7 +32,11 @@ export type BreakerCheck =
 
 export type BreakerRecord = 'success' | 'failure' | 'neutral';
 
+export type BreakerPeek = { readonly kind: 'allow' } | { readonly kind: 'open'; readonly until: Date };
+
 export interface HostBreaker {
+  /** Read-only: `open` (with an estimate of its end) while the host is skipped, else `allow`. Never takes the half-open probe. */
+  peek(host: string): BreakerPeek;
   check(host: string): BreakerCheck;
   /**
    * `check` is what `check()` answered to the request that now reports (its identity is how the
@@ -59,6 +66,15 @@ export function createHostBreaker(deps: { readonly now: () => Date; readonly pol
   };
 
   return {
+    peek(host) {
+      const state = stateOf(host);
+      if (state.openUntil === null) return { kind: 'allow' };
+      const nowMs = now().getTime();
+      if (nowMs < state.openUntil) return { kind: 'open', until: new Date(state.openUntil) };
+      if (state.probing) return { kind: 'open', until: new Date(Math.max(nowMs, state.probeStartedAt + policy.breakerCooldownMs)) };
+      return { kind: 'allow' };
+    },
+
     check(host) {
       const state = stateOf(host);
       if (state.openUntil === null) return { kind: 'allow' };

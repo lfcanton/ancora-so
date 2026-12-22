@@ -12,8 +12,10 @@ import { HostMismatchError, HostParkedError } from './errors.ts';
 import { guardedFetch, type GuardedResult, type GuardOptions } from './guardedFetch.ts';
 import { createHostPermits } from './limiter.ts';
 import { createMemoryPermitStore } from './memoryPermitStore.ts';
+import { createMemoryRobotsCacheStore } from './robots/cacheStore.ts';
+import { createRobotsGate } from './robots/gate.ts';
 import { makeEtiquettePolicy, USER_AGENT, type EtiquettePolicy } from './policy.ts';
-import { autoSleeper, countingPermits, flush, manualSleeper, sequentialIds, timeoutControl, type CountingPermits } from './testing/helpers.ts';
+import { autoSleeper, countingPermits, flush, manualSleeper, sequentialIds, timeoutControl, type CountingPermits, type ManualSleeper } from './testing/helpers.ts';
 import { DEFAULT_POLICY } from '../core/policy.ts';
 
 const HOST = 'boards.example.com';
@@ -610,6 +612,7 @@ const decisionRobots = (decision: RobotsDecision, log: string[] = []): RobotsGat
 };
 
 const spyBreaker = (log: string[]) => (breaker: HostBreaker): HostBreaker => ({
+  peek: (host) => breaker.peek(host),
   check(host) {
     log.push('breaker.check');
     return breaker.check(host);
@@ -634,7 +637,7 @@ describe('guardedFetch: the robots gate comes first (AC-P2)', () => {
     await expectBalanced(s);
   });
 
-  test('the order of effects: robots, then breaker, then permit, then request', async () => {
+  test('the order of effects: robots, then permit, then the breaker at dispatch, then request (D7c-3)', async () => {
     const log: string[] = [];
     const s = setup({
       robots: decisionRobots({ kind: 'allowed' }, log),
@@ -652,7 +655,7 @@ describe('guardedFetch: the robots gate comes first (AC-P2)', () => {
       },
     });
     await s.run();
-    expect(log).toEqual([`robots ${URL_OF}`, 'breaker.check', 'permit.acquire', 'fetch', 'breaker.record']);
+    expect(log).toEqual([`robots ${URL_OF}`, 'permit.acquire', 'breaker.check', 'fetch', 'breaker.record']);
   });
 
   test('disallowed: robots_blocked, and no breaker call, no permit, no timeout, no request', async () => {
@@ -854,7 +857,7 @@ describe('guardedFetch: redirects are followed by hand, same host and https only
     const s = setup({ routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: status(200) } });
     const real = s.breaker;
     let checks = 0;
-    const deps = { ...s.deps, breaker: { check: (host: string) => (++checks === 1 ? real.check(host) : { kind: 'open' as const, until: new Date(0) }), record: real.record } };
+    const deps = { ...s.deps, breaker: { peek: real.peek, check: (host: string) => (++checks === 1 ? real.check(host) : { kind: 'open' as const, until: new Date(0) }), record: real.record } };
     expect(await guardedFetch(s.ctx, board, URL_OF, undefined, deps)).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
     expect(s.fetcher.calls).toEqual([URL_OF]);
     await expectBalanced(s);
@@ -1113,5 +1116,401 @@ describe('guardedFetch: defaults stay what D3a built', () => {
   test('without a robots gate in the context the fake allows everything, and the result type is unchanged for a plain 200', async () => {
     const s = setup({ robots: fakeRobots() });
     expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Row D7c (J103 O2): the robots `Crawl-delay` is honoured as a gap between request STARTS.
+// ---------------------------------------------------------------------------------------------
+
+describe('guardedFetch: Crawl-delay is honoured (J103 O2, row D7c, AC-P2)', () => {
+  const at = (path: string) => `https://${HOST}${path}`;
+  const redirect = (location: string, code = 302): FakeRoute => ({ status: code, headers: { location } });
+  const MS = (n: number) => n;
+
+  /** `setup` with a gate that states `delaySeconds`, and a fetch that notes WHEN each request started (ms after the epoch). */
+  function withDelay(delaySeconds: number | undefined, options: SetupOptions = {}) {
+    const startsMs: number[] = [];
+    const robots = decisionRobots(delaySeconds === undefined ? { kind: 'allowed' } : { kind: 'allowed', crawlDelaySeconds: delaySeconds });
+    // `fetch` is replaced after `setup` builds the clock, so the wrapper reads it through `holder`.
+    const holder: { s?: Setup } = {};
+    const routes = options.routes ?? { [URL_OF]: { status: 200, body: '{"jobs":[]}' } };
+    const inner = fakeFetch(routes);
+    const s = setup({
+      ...options,
+      robots: options.robots ?? robots,
+      fetch: async (input, init) => {
+        startsMs.push(holder.s!.clock.now().getTime() - fakeClock().now().getTime());
+        return inner(input, init);
+      },
+    });
+    holder.s = s;
+    return { s, startsMs, inner, robots };
+  }
+
+  test('a redirect hop is a request: Crawl-delay: 1 spaces its start 1 s after the first, the permits asked for the gap', async () => {
+    const { s, startsMs } = withDelay(1, { routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(startsMs).toEqual([MS(0), MS(1_000)]);
+    expect(s.permits.acquired).toHaveLength(2);
+    expect(s.sleeper.calls).toEqual([1_000]);
+    await expectBalanced(s);
+  });
+
+  test('a retry is a request too: with Crawl-delay: 1 the 1 s retry delay is already the gap (no extra wait); with 5 the retry waits for the rest', async () => {
+    const one = withDelay(1, { routes: { [URL_OF]: [status(503), status(200)] } });
+    expect(shape(await one.s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+    expect(one.startsMs).toEqual([0, 1_000]);
+    expect(one.s.sleeper.calls).toEqual([1_000]); // the retry delay only: the gap was already over
+    await expectBalanced(one.s);
+
+    const five = withDelay(5, { routes: { [URL_OF]: [status(503), status(200)] } });
+    expect(shape(await five.s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+    expect(five.startsMs).toEqual([0, 5_000]);
+    expect(five.s.sleeper.calls).toEqual([1_000, 4_000]); // the retry delay, then what is left of the gap
+    await expectBalanced(five.s);
+  });
+
+  test('a retry then a redirect then a 200 (three starts) are each spaced by the delay', async () => {
+    const { s, startsMs } = withDelay(2, { routes: { [URL_OF]: [status(502), redirect('/r1')], [at('/r1')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+    expect(startsMs).toEqual([0, 2_000, 4_000]);
+    await expectBalanced(s);
+  });
+
+  test('a request that fails (a network error, a 500) still spent its start: the next attempt keeps the gap', async () => {
+    const { s, startsMs } = withDelay(3, { routes: { [URL_OF]: [boom(), status(200)] } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+    expect(startsMs).toEqual([0, 3_000]);
+    await expectBalanced(s);
+  });
+
+  test('no delay stated: nothing changes (no gap asked for, no waiting, starts together)', async () => {
+    const { s, startsMs } = withDelay(undefined, { routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+    await s.run();
+    expect(startsMs).toEqual([0, 0]);
+    expect(s.sleeper.calls).toEqual([]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+  });
+
+  test.each([
+    ['0', 0],
+    ['negative', -1],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['-Infinity', Number.NEGATIVE_INFINITY],
+  ])('a Crawl-delay of %s is no gap', async (_name, seconds) => {
+    const { s, startsMs } = withDelay(seconds, { routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+    await s.run();
+    expect(startsMs).toEqual([0, 0]);
+    expect(s.sleeper.calls).toEqual([]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+  });
+
+  test.each([
+    ['0.5 s is 500 ms, to the millisecond', 0.5, undefined, 500],
+    ['1.1 s is 1100 ms', 1.1, undefined, 1_100],
+    ['30 s is the cap exactly', 30, undefined, 30_000],
+    ['120 s is capped at the default 30 s, never an error', 120, undefined, 30_000],
+    ['a huge delay is capped too', 1e9, undefined, 30_000],
+    ['a policy cap of 2 s caps 120 s at 2 s', 120, { crawlDelayMaxSeconds: 2 }, 2_000],
+    ['a policy cap of 2 s leaves 1 s alone', 1, { crawlDelayMaxSeconds: 2 }, 1_000],
+    ['a policy cap of 0 turns honouring off', 5, { crawlDelayMaxSeconds: 0 }, 0],
+  ] as const)('%s', async (_name, seconds, policy, expectedGap) => {
+    const { s, startsMs } = withDelay(seconds, { routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) }, ...(policy ? { policy } : {}) });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(startsMs).toEqual([0, expectedGap]);
+  });
+
+  test('the delay is read at every request: a delay that changes between hops gives each next gap its own value', async () => {
+    const delays = [1, 3, 0.5];
+    let asked = 0;
+    const robots: RobotsGate = {
+      async check() {
+        return { kind: 'allowed', crawlDelaySeconds: delays[Math.min(asked++, delays.length - 1)] };
+      },
+    };
+    const { s, startsMs } = withDelay(undefined, { robots, routes: { [URL_OF]: redirect('/a'), [at('/a')]: redirect('/b'), [at('/b')]: status(200) } });
+    await s.run();
+    // Start 1 at 0 sets a 1 s gap; hop 2 starts at 1000 and sets 3 s; hop 3 starts at 4000.
+    expect(startsMs).toEqual([0, 1_000, 4_000]);
+  });
+
+  test('the robots.txt request itself is never delayed by its own gate and asks for no gap', async () => {
+    const robots = decisionRobots({ kind: 'allowed', crawlDelaySeconds: 10 });
+    const s = setup({ robots, guard: { skipRobots: true }, routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+    await s.run();
+    expect(robots.seen).toEqual([]);
+    expect(s.sleeper.calls).toEqual([]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+  });
+
+  test('an open breaker answers first and takes no gap', async () => {
+    const { s } = withDelay(10);
+    for (let n = 0; n < 5; n += 1) s.breaker.record(HOST, 'failure');
+    expect(await s.run()).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
+    expect(s.permits.acquired).toEqual([]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+  });
+
+  test('a disallowed or deferred robots answer asks for no permit and so no gap', async () => {
+    for (const decision of [{ kind: 'disallowed', crawlDelaySeconds: 10 }, { kind: 'refresh_failed_expired' }] as const) {
+      const s = setup({ robots: decisionRobots(decision) });
+      await s.run();
+      expect(s.permits.acquired).toEqual([]);
+      expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+    }
+  });
+
+  test('a parked host answers host_unavailable at once: park wins over the gap, nothing waits', async () => {
+    const { s } = withDelay(5);
+    await s.store.tryAcquire({ host: HOST, requestId: 'earlier', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: 5_000 });
+    const until = new Date(s.clock.now().getTime() + 90_000);
+    await s.store.park(HOST, until, s.clock.now());
+    expect(await s.run()).toEqual({ kind: 'host_unavailable', reason: 'parked', until });
+    expect(s.sleeper.calls).toEqual([]);
+  });
+
+  test('another shard\'s gap makes this request wait for it (the store is shared), and the request then goes', async () => {
+    const { s, startsMs } = withDelay(2);
+    await s.store.tryAcquire({ host: HOST, requestId: 'other-shard', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: 2_000 });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(startsMs).toEqual([2_000]);
+  });
+
+  test('an abort while waiting for the gap is `aborted`, and takes no permit and no request', async () => {
+    const controller = new AbortController();
+    const { s } = withDelay(5, { manual: true, signal: controller.signal });
+    await s.store.tryAcquire({ host: HOST, requestId: 'other-shard', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: 5_000 });
+    const running = s.run();
+    await flush();
+    expect((s.sleeper as ManualSleeper).pending()).toBe(1);
+    controller.abort();
+    expect(await running).toEqual({ kind: 'aborted' });
+    expect(s.permits.acquired).toEqual([]);
+    expect(s.fetcher.calls).toEqual([]);
+    expect(await s.store.liveCount(HOST, s.clock.now())).toBe(1);
+  });
+
+  test('the gap rides on every acquire: { minGapMs } for a delay, no options at all for none', async () => {
+    const asked: (number | undefined)[] = [];
+    const wrap = (permits: CountingPermits): FetchContext['permits'] => ({
+      acquire: (host, signal, options) => {
+        asked.push(options?.minGapMs);
+        return permits.acquire(host, signal, options);
+      },
+      park: (host, until) => permits.park(host, until),
+    });
+    await withDelay(1, { permitsWrap: wrap, routes: { [URL_OF]: [status(503), redirect('/next')], [at('/next')]: status(200) } }).s.run();
+    expect(asked).toEqual([1_000, 1_000, 1_000]);
+    asked.length = 0;
+    await withDelay(undefined, { permitsWrap: wrap }).s.run();
+    expect(asked).toEqual([undefined]);
+  });
+
+  test('end to end with the REAL robots gate: Lever\'s Crawl-delay: 1 in robots.txt spaces two requests by 1 s, and 120 is capped at 30 s', async () => {
+    for (const [robotsText, expectedGap] of [['User-agent: *\nAllow: /\nCrawl-delay: 1\n', 1_000], ['User-agent: *\nCrawl-delay: 120\n', 30_000], ['User-agent: *\nAllow: /\n', 0]] as const) {
+      const gateClock = fakeClock();
+      const cache = createMemoryRobotsCacheStore();
+      await cache.put(HOST, { host: HOST, fetchedAt: gateClock.now(), expiresAt: new Date(gateClock.now().getTime() + 86_400_000), httpStatus: 200, body: robotsText });
+      const gate = createRobotsGate({
+        store: cache,
+        fetchRobots: async () => ({ kind: 'failed', reason: 'must not be asked: the rules are cached' }),
+        now: gateClock.now,
+        policy: makeEtiquettePolicy(),
+      });
+      const { s, startsMs } = withDelay(undefined, { robots: gate, routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+      expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+      expect(startsMs).toEqual([0, expectedGap]);
+      await expectBalanced(s);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Row D7c fix round: D7c-2 (the robots.txt request ignores a live gap) and D7c-3 (the breaker is
+// decided at dispatch, never while a request waits in a gap).
+// ---------------------------------------------------------------------------------------------
+
+describe('guardedFetch: the robots.txt request ignores a live gap (D7c-2)', () => {
+  const ROBOTS_URL = `https://${HOST}/robots.txt`;
+  const routes = { [URL_OF]: status(200), [ROBOTS_URL]: { status: 200, body: 'User-agent: *\n' } };
+  const seedGap = async (s: Setup, gapMs: number) => {
+    await s.store.tryAcquire({ host: HOST, requestId: 'earlier', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: gapMs });
+    await s.store.release(HOST, 'earlier');
+  };
+  const robotsRequest = (s: Setup) => guardedFetch(s.ctx, board, ROBOTS_URL, undefined, s.deps, { skipRobots: true });
+
+  test('a live gap does not delay it, it takes a permit, and the gap is left as it was', async () => {
+    const s = setup({ routes });
+    await seedGap(s, 5_000);
+    const gapEnd = await s.store.gapUntil(HOST, s.clock.now());
+    expect(shape(await robotsRequest(s))).toMatchObject({ kind: 'response', status: 200 });
+    expect(s.sleeper.calls).toEqual([]);
+    expect(s.fetcher.calls).toEqual([ROBOTS_URL]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toEqual(gapEnd);
+    await expectBalanced(s);
+  });
+
+  test('it asks the limiter to ignore the gap (and a feed request never does)', async () => {
+    const asked: (object | undefined)[] = [];
+    const wrap = (permits: CountingPermits): FetchContext['permits'] => ({
+      acquire: (host, signal, options) => {
+        asked.push(options);
+        return permits.acquire(host, signal, options);
+      },
+      park: (host, until) => permits.park(host, until),
+    });
+    const s = setup({ routes, permitsWrap: wrap, robots: decisionRobots({ kind: 'allowed', crawlDelaySeconds: 2 }) });
+    await robotsRequest(s);
+    await s.run();
+    expect(asked).toEqual([{ ignoreGap: true }, { minGapMs: 2_000 }]);
+  });
+
+  test('sustained feed contention cannot starve it: at each opening of a 30 s gap a feed starts, and the robots request still goes at once, 29 times', async () => {
+    const s = setup({ routes });
+    for (let round = 0; round < 29; round += 1) {
+      await seedGap(s, 30_000); // another shard's feed request just started
+      expect(shape(await robotsRequest(s))).toMatchObject({ kind: 'response', status: 200 });
+      s.clock.advance(30_000);
+    }
+    expect(s.fetcher.calls).toHaveLength(29);
+    expect(s.sleeper.calls).toEqual([]);
+    await expectBalanced(s);
+  });
+
+  test('a park still stops it, and so does a full host (it waits a poll step, not the gap)', async () => {
+    const parked = setup({ routes });
+    await seedGap(parked, 5_000);
+    const until = new Date(parked.clock.now().getTime() + 60_000);
+    await parked.store.park(HOST, until, parked.clock.now());
+    expect(await robotsRequest(parked)).toEqual({ kind: 'host_unavailable', reason: 'parked', until });
+    expect(parked.fetcher.calls).toEqual([]);
+
+    const controller = new AbortController();
+    const full = setup({ routes, manual: true, signal: controller.signal });
+    await seedGap(full, 5_000);
+    for (let n = 1; n <= 4; n += 1) await full.store.tryAcquire({ host: HOST, requestId: `held${n}`, now: full.clock.now(), ttlMs: 60_000, maxPermits: 4, ignoreGap: true });
+    const running = robotsRequest(full);
+    await flush();
+    expect((full.sleeper as ManualSleeper).calls).toEqual([250]);
+    controller.abort();
+    expect(await running).toEqual({ kind: 'aborted' });
+  });
+});
+
+describe('guardedFetch: breaker admission is decided at dispatch (D7c-3)', () => {
+  const delayed = decisionRobots({ kind: 'allowed', crawlDelaySeconds: 5 });
+  const seedGap = async (s: Setup, gapMs: number) => {
+    await s.store.tryAcquire({ host: HOST, requestId: 'earlier', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: gapMs });
+    await s.store.release(HOST, 'earlier');
+  };
+  const openBreaker = (s: Setup) => {
+    for (let n = 0; n < s.policy.breakerFailureThreshold; n += 1) s.breaker.record(HOST, 'failure');
+  };
+
+  test('a feed queued behind a gap is NOT sent when the breaker opens while it waits: the permit comes back, nothing is fetched, the gap stays bounded', async () => {
+    const s = setup({ manual: true, robots: delayed });
+    await seedGap(s, 5_000);
+    const running = s.run();
+    await flush();
+    expect((s.sleeper as ManualSleeper).pending()).toBe(1);
+    // A request that was already in flight reports its failures: the breaker opens while this one waits.
+    openBreaker(s);
+    await (s.sleeper as ManualSleeper).tick();
+    expect(await running).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
+    expect(s.fetcher.calls).toEqual([]);
+    expect(s.permits.acquired).toHaveLength(1);
+    await expectBalanced(s);
+    // The gap it took stays, and is no longer than one delay from now.
+    const gapEnd = await s.store.gapUntil(HOST, s.clock.now());
+    expect(gapEnd).not.toBeNull();
+    expect(gapEnd!.getTime() - s.clock.now().getTime()).toBeLessThanOrEqual(5_000);
+  });
+
+  test('an open breaker seen BEFORE the wait takes no permit and no gap (unchanged)', async () => {
+    const s = setup({ manual: true, robots: delayed });
+    openBreaker(s);
+    expect(await s.run()).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
+    expect(s.permits.acquired).toEqual([]);
+    expect(await s.store.gapUntil(HOST, s.clock.now())).toBeNull();
+  });
+
+  test('a half-open probe ticket is taken at dispatch, never while the request waits in a gap', async () => {
+    const log: string[] = [];
+    const s = setup({ manual: true, robots: delayed, breakerWrap: spyBreaker(log) });
+    openBreaker(s);
+    s.clock.advance(s.policy.breakerCooldownMs); // the cooldown is over: the host is ready for its one probe
+    await seedGap(s, 5_000);
+    log.length = 0;
+    const running = s.run();
+    await flush();
+    expect((s.sleeper as ManualSleeper).pending()).toBe(1);
+    // Waiting in the gap, the request holds no ticket: the host still shows as ready for its probe.
+    expect(log).toEqual([]);
+    expect(s.breaker.peek(HOST)).toEqual({ kind: 'allow' });
+    await (s.sleeper as ManualSleeper).tick();
+    expect(shape(await running)).toMatchObject({ kind: 'response', status: 200 });
+    expect(log).toEqual(['breaker.check', 'breaker.record']);
+    // The probe succeeded: the breaker is closed.
+    expect(s.breaker.check(HOST)).toEqual({ kind: 'allow' });
+    await expectBalanced(s);
+  });
+
+  test('while a feed waits in a gap a robots.txt request (which ignores the gap) can take the probe, succeed and close the breaker; the feed then goes', async () => {
+    const ROBOTS_URL = `https://${HOST}/robots.txt`;
+    const s = setup({ manual: true, robots: delayed, routes: { [URL_OF]: status(200), [ROBOTS_URL]: { status: 200, body: 'User-agent: *\n' } } });
+    openBreaker(s);
+    s.clock.advance(s.policy.breakerCooldownMs);
+    await seedGap(s, 5_000);
+    const feed = s.run();
+    await flush();
+    expect((s.sleeper as ManualSleeper).pending()).toBe(1);
+    const robots = await guardedFetch(s.ctx, board, ROBOTS_URL, undefined, s.deps, { skipRobots: true });
+    expect(shape(robots)).toMatchObject({ kind: 'response', status: 200 });
+    expect(s.fetcher.calls).toEqual([ROBOTS_URL]);
+    await (s.sleeper as ManualSleeper).tick();
+    expect(shape(await feed)).toMatchObject({ kind: 'response', status: 200 });
+    expect(s.fetcher.calls).toEqual([ROBOTS_URL, URL_OF]);
+    await expectBalanced(s);
+  });
+
+  test('a breaker that opened while the probe was in the gap queue gives the probe nobody: the probe check is the only one that takes the ticket', async () => {
+    // Two queued feeds, the breaker open and its cooldown over. Only the one that reaches dispatch first takes the probe.
+    const s = setup({ manual: true, robots: delayed, routes: { [URL_OF]: status(500) } });
+    openBreaker(s);
+    s.clock.advance(s.policy.breakerCooldownMs);
+    await seedGap(s, 5_000);
+    const first = s.run();
+    const second = s.run();
+    await flush();
+    expect((s.sleeper as ManualSleeper).pending()).toBe(2);
+    await (s.sleeper as ManualSleeper).tick();
+    await flush();
+    // The first one dispatched as THE probe and failed (a 500): the breaker is open again, so the second is refused at dispatch.
+    await (s.sleeper as ManualSleeper).tick();
+    const results = await Promise.all([first, second]);
+    expect(results.map((r) => r.kind)).toContain('host_unavailable');
+    expect(s.fetcher.calls).toHaveLength(1);
+    await expectBalanced(s);
+  });
+
+  test('an abort that lands between the permit and dispatch takes no probe ticket and gives the permit back', async () => {
+    const controller = new AbortController();
+    const s = setup({ signal: controller.signal, robots: delayed, permitsWrap: (permits) => ({
+      acquire: async (host, signal, options) => {
+        const handle = await permits.acquire(host, signal, options);
+        controller.abort();
+        return handle;
+      },
+      park: (host, until) => permits.park(host, until),
+    }) });
+    openBreaker(s);
+    s.clock.advance(s.policy.breakerCooldownMs);
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+    expect(s.fetcher.calls).toEqual([]);
+    await expectBalanced(s);
+    // No ticket was taken: the host is still ready for its probe.
+    expect(s.breaker.peek(HOST)).toEqual({ kind: 'allow' });
   });
 });

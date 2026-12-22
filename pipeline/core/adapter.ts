@@ -27,13 +27,30 @@ export interface PermitHandle {
   release(): Promise<void>;
 }
 
+/** What one `acquire` may ask for besides a permit. */
+export interface AcquireOptions {
+  /**
+   * `Crawl-delay` (row D7c): the permit this call takes also reserves the host for this many
+   * milliseconds, so no request to `host`, from any shard or process, STARTS sooner. Absent, 0,
+   * negative or not finite: no gap. A gap set earlier by anyone makes this call wait for it.
+   */
+  readonly minGapMs?: number;
+  /**
+   * Take a permit even while a gap is live, and set none (D7c-2): only the robots.txt request
+   * asks for it (one request per host per 24 h, it must never starve behind feed requests). A
+   * park and the permit limit still apply.
+   */
+  readonly ignoreGap?: boolean;
+}
+
 /** `pipeline/etiquette` implements this on top of the Postgres `host_permits` table (at most 4 per host). */
 export interface HostPermits {
   /**
-   * Resolves when a permit for `host` is held. Rejects with an `AbortError` when `signal`
-   * aborts first, and with `HostParkedError` (`pipeline/etiquette`) when the host is parked.
+   * Resolves when a permit for `host` is held (and, with `options.minGapMs`, the host's gap is
+   * set). Rejects with an `AbortError` when `signal` aborts first, and with `HostParkedError`
+   * (`pipeline/etiquette`) when the host is parked. An abort takes nothing.
    */
-  acquire(host: string, signal: AbortSignal): Promise<PermitHandle>;
+  acquire(host: string, signal: AbortSignal, options?: AcquireOptions): Promise<PermitHandle>;
   /**
    * C2 (429, and a 503 with a valid `Retry-After`): the host is parked for the whole window and
    * this process's in-flight permits for it are released. Only ever extends an existing park.
@@ -43,7 +60,8 @@ export interface HostPermits {
 
 /**
  * `detail` is a human sentence for the run summary. `crawlDelaySeconds` is set when the host's
- * robots.txt states a `Crawl-delay` for us: it is reported, never acted on (the Lead decides).
+ * robots.txt states a `Crawl-delay` for us, as stated (`guardedFetch` honours it, capped at
+ * `crawlDelayMaxSeconds`, as the gap between request starts: J103 O2, row D7c).
  */
 export type RobotsDecision =
   | { readonly kind: 'allowed'; readonly crawlDelaySeconds?: number; readonly detail?: string }

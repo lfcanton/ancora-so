@@ -34,8 +34,11 @@
  *   apart without breaking `/`, and no mainstream parser does it. Listed in the D3b report.)
  * - Size (§2.5): at most `maxBytes` (500 KiB) are read. When the text is longer, the last,
  *   possibly cut, line is dropped too: half a rule is never used.
- * - `crawl-delay` is not part of the RFC. It is parsed and exposed (`crawlDelaySeconds`, the
- *   largest of the merged groups) and NOT acted on.
+ * - `crawl-delay` is not part of the RFC. It is parsed and exposed (`crawlDelaySeconds`: the
+ *   delay of the groups we USE, the groups naming our token, else `*`, and the largest when
+ *   several); the gate surfaces it and `guardedFetch` honours it (row D7c). A `crawl-delay` line
+ *   ends the `user-agent` collecting state exactly like `allow` and `disallow` (backlog 174), so
+ *   `User-agent: other` / `Crawl-delay: 30` / `User-agent: ancora` are two groups, never one.
  *
  * Matching never uses a regular expression: each rule is split once into literal segments at its
  * `*`, and the segments are found left to right with a linear-time search (KMP), so a hostile
@@ -65,7 +68,7 @@ export interface ParsedRobots {
   /** The agent whose groups were used: our token, `*`, or null when no group applies. */
   readonly matchedAgent: string | null;
   readonly rules: readonly RobotsRule[];
-  /** `crawl-delay` of the groups used, in seconds; null when none states one. NOT acted on. */
+  /** `crawl-delay` of the groups used, in seconds; null when none states one. Honoured by `guardedFetch`, not here. */
   readonly crawlDelaySeconds: number | null;
 }
 
@@ -238,7 +241,10 @@ export function parseRobots(text: string, options: ParseOptions = {}): ParsedRob
       const rule = makeRule(key === 'allow', value);
       if (rule) current.rules.push(rule);
     } else if (key === 'crawldelay') {
-      // Not part of the RFC and not an agent separator (the mainstream parsers treat it like an unknown key).
+      // Not part of the RFC, but it is a group LINE like `allow` and `disallow`: it ends the
+      // `user-agent` collecting state (backlog 174, D7c-4), so a delay-only group never merges with
+      // the next `user-agent` group and another bot's delay cannot become ours.
+      collecting = false;
       const seconds = Number(value);
       if (current !== null && value !== '' && Number.isFinite(seconds) && seconds >= 0) current.delays.push(seconds);
     }

@@ -413,6 +413,29 @@ describe('which group was used, and crawl-delay', () => {
     expect(parseRobots(robots).crawlDelaySeconds).toBe(expected);
   });
 
+  // D7c-4 (backlog 174): a Crawl-delay line ends the user-agent collecting state, so a delay-only
+  // group never merges with the next `User-agent` group, in either order.
+  test.each([
+    ['a delay-only group for another bot, then ours with no delay: ours has none', lines('User-agent: other', 'Crawl-delay: 30', 'User-agent: ancora', 'Disallow: /x'), null],
+    ['the same with a blank line between the groups', lines('User-agent: other', 'Crawl-delay: 30', '', 'User-agent: ancora', 'Disallow: /x'), null],
+    ['a delay-only group for another bot, then * with no delay: * has none', lines('User-agent: other', 'Crawl-delay: 30', 'User-agent: *', 'Disallow: /x'), null],
+    ['a delay-only group for another bot, then ours with 1 s: ours is 1 s, never the foreign 30', lines('User-agent: other', 'Crawl-delay: 30', 'User-agent: ancora', 'Crawl-delay: 1'), 1],
+    ['ours with 1 s first, then another bot delay-only: still 1 s', lines('User-agent: ancora', 'Crawl-delay: 1', 'User-agent: other', 'Crawl-delay: 30'), 1],
+    ['ours with a delay and no rules, then another bot with a longer one: ours alone', lines('User-agent: ancora', 'Crawl-delay: 2', 'User-agent: other', 'Crawl-delay: 30', 'Disallow: /q'), 2],
+    ['a delay-only group for ours, then another bot: the next group is not ours', lines('User-agent: ancora', 'Crawl-delay: 5', 'User-agent: other', 'Disallow: /q'), 5],
+    ['a delay-only * group then a named group: the named one wins, with its own (absent) delay', lines('User-agent: *', 'Crawl-delay: 9', 'User-agent: ancora', 'Disallow: /x'), null],
+    ['two user-agent lines then a delay: both agents share it', lines('User-agent: other', 'User-agent: ancora', 'Crawl-delay: 4'), 4],
+  ])('a Crawl-delay line ends the user-agent run (D7c-4): %s', (_name, robots, expected) => {
+    expect(parseRobots(robots).crawlDelaySeconds).toBe(expected);
+  });
+
+  test('the groups we use keep their rules after a delay line: Allow and Disallow after Crawl-delay still belong to the group', () => {
+    const parsed = parseRobots(lines('User-agent: ancora', 'Crawl-delay: 3', 'Disallow: /x', 'User-agent: other', 'Crawl-delay: 30', 'Disallow: /y'));
+    expect(parsed.crawlDelaySeconds).toBe(3);
+    expect(evaluateRobots(parsed, '/x').allowed).toBe(false);
+    expect(evaluateRobots(parsed, '/y').allowed).toBe(true);
+  });
+
   test('a stated crawl-delay never changes what is allowed', () => {
     const parsed = parseRobots(lines('User-agent: *', 'Crawl-delay: 120', 'Disallow: /x'));
     expect(evaluateRobots(parsed, '/y').allowed).toBe(true);

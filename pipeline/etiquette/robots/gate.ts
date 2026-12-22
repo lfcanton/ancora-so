@@ -17,14 +17,16 @@
  * only when every caller waiting for it has aborted; a caller whose own signal aborts gets
  * `{ kind: 'aborted' }` at once and never an exception.
  *
- * `Crawl-delay` is surfaced, not obeyed: when the file states one for us the decision carries
- * `crawlDelaySeconds` and a `detail` sentence (our own cap is 4 concurrent permits per host).
+ * `Crawl-delay` is surfaced here and honoured by `guardedFetch` (J103 O2, row D7c): when the file
+ * states one for us the decision carries `crawlDelaySeconds` (as stated; the same from the memo, the
+ * store and a fresh refresh) and a `detail` sentence that says what will be honoured, including the
+ * cap (`crawlDelayMaxSeconds`) when the stated delay is above it. The gate itself never waits.
  *
  * Nothing here reads a clock, a timer or the network: `now`, the store and `fetchRobots` are injected.
  */
 import type { RobotsDecision, RobotsGate } from '../../core/adapter.ts';
 import type { EtiquettePolicy } from '../policy.ts';
-import { ROBOTS_PRODUCT_TOKEN } from '../policy.ts';
+import { crawlGapMs, ROBOTS_PRODUCT_TOKEN } from '../policy.ts';
 import type { RobotsCacheEntry, RobotsCacheStore } from './cacheStore.ts';
 import type { RobotsFetcher } from './fetchRobots.ts';
 import { ALLOW_ALL, dropPartialLine, evaluateRobots, parseRobots, truncateRobotsText, type ParsedRobots } from './parse.ts';
@@ -172,8 +174,17 @@ export function createRobotsGate(deps: RobotsGateDeps): RobotsGate {
     const { allowed, rule } = evaluateRobots(rules.parsed, path);
     const delay = rules.parsed.crawlDelaySeconds;
     const stated = delay === null ? {} : { crawlDelaySeconds: delay };
-    const delayNote = delay === null ? '' : `; ${host} states Crawl-delay: ${delay} s (reported, not acted on)`;
-    if (allowed) return delay === null ? { kind: 'allowed' } : { kind: 'allowed', ...stated, detail: `${host} states Crawl-delay: ${delay} s (reported, not acted on)` };
+    const honoured = delay === null ? undefined : crawlGapMs(delay, policy);
+    const delayText =
+      delay === null
+        ? ''
+        : honoured === undefined
+          ? `${host} states Crawl-delay: ${delay} s (no gap: not a positive delay, or the cap is 0)`
+          : delay > policy.crawlDelayMaxSeconds
+            ? `${host} states Crawl-delay: ${delay} s (honoured as ${honoured / 1000} s: capped at crawlDelayMaxSeconds ${policy.crawlDelayMaxSeconds})`
+            : `${host} states Crawl-delay: ${delay} s (honoured as ${honoured / 1000} s)`;
+    const delayNote = delay === null ? '' : `; ${delayText}`;
+    if (allowed) return delay === null ? { kind: 'allowed' } : { kind: 'allowed', ...stated, detail: delayText };
     return { kind: 'disallowed', ...stated, detail: `robots.txt of ${host} disallows ${path} (Disallow: ${rule?.pattern ?? ''})${delayNote}` };
   }
 

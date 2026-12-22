@@ -6,6 +6,7 @@
  * Jitter is never drawn here: `jitterRatio` is only the largest extension (0.2 = up to +20 %);
  * the draw in [0, 1] is injected into the code that waits (`deps.jitter`), so a test can pin it.
  */
+import { isWholeMillisecondSeconds, secondsToMsCeil } from './millis.ts';
 
 /** Sent on every request (§4.7: a generic User-Agent naming the site and its /about URL). */
 export const USER_AGENT = 'ancora/1.0 (+https://ancora.so/about)';
@@ -45,6 +46,19 @@ export interface EtiquettePolicy {
   readonly robotsFailureBackoffMs: number;
   /** RFC 9309 §2.5: at least 500 KiB are parsed; the rest is ignored. Also the robots request's byte cap. */
   readonly maxRobotsBytes: number;
+  /**
+   * A `Crawl-delay` above this many seconds is capped to it, never an error (J103 O2, row D7c);
+   * 0 turns the honouring off. PRECISION: a whole number of milliseconds (a multiple of 0.001)
+   * (machine error only is forgiven) and at most 3600 (one hour: a longer wait overflows the 2^31 ms timer);
+   * `makeEtiquettePolicy` rejects anything else.
+   * It also bounds one limiter sleep, so a clock correction cannot stretch a wait past it.
+   *
+   * What the spacing means (D7c-1): the instants permits are GRANTED, by the permit store, read
+   * after its host lock. The latency from a grant to the `fetch` call (milliseconds) and the
+   * agreement between the clocks of two processes (every shard uses the same injected clock
+   * source, the runner's wall clock in production) are accepted and not corrected.
+   */
+  readonly crawlDelayMaxSeconds: number;
 }
 
 export const DEFAULT_ETIQUETTE: EtiquettePolicy = Object.freeze({
@@ -62,7 +76,13 @@ export const DEFAULT_ETIQUETTE: EtiquettePolicy = Object.freeze({
   robotsTtlMs: 24 * 3_600_000,
   robotsFailureBackoffMs: 5 * 60_000,
   maxRobotsBytes: 500 * 1024,
+  crawlDelayMaxSeconds: 30,
 });
+
+/** The largest `crawlDelayMaxSeconds` a policy accepts: one hour (3.6e6 ms, plus up to 100 % jitter, is far inside the 2^31 ms timer range). */
+export const CRAWL_DELAY_MAX_SECONDS_LIMIT = 3_600;
+/** The longest ONE sleep any timer is asked for: Node's timer limit (2^31 - 1 ms); a longer delay fires after 1 ms. */
+export const MAX_SLEEP_MS = 2 ** 31 - 1;
 
 function assertNumber(name: string, value: number, min: number, max = Number.POSITIVE_INFINITY): void {
   if (!Number.isFinite(value) || value < min || value > max) {
@@ -91,6 +111,11 @@ export function makeEtiquettePolicy(overrides: Partial<EtiquettePolicy> = {}): E
   // The cache table stores the raw body and caps it at 524288 characters (`robots_cache`, migration 0004).
   assertNumber('maxRobotsBytes', policy.maxRobotsBytes, 1, ROBOTS_BODY_COLUMN_LIMIT);
   assertNumber('jitterRatio', policy.jitterRatio, 0, 1);
+  // At most one hour: a longer wait (with jitter) could pass Node's 2^31 ms timer limit, past which the timer fires at 1 ms.
+  assertNumber('crawlDelayMaxSeconds', policy.crawlDelayMaxSeconds, 0, CRAWL_DELAY_MAX_SECONDS_LIMIT);
+  if (!isWholeMillisecondSeconds(policy.crawlDelayMaxSeconds) || !Number.isSafeInteger(Math.round(policy.crawlDelayMaxSeconds * 1000))) {
+    throw new RangeError(`etiquette.crawlDelayMaxSeconds must be a whole number of milliseconds (a multiple of 0.001) that is a safe integer, got ${policy.crawlDelayMaxSeconds}`);
+  }
   assertNumber('maxRedirects', policy.maxRedirects, 0);
   if (!Number.isInteger(policy.maxRedirects)) throw new RangeError(`etiquette.maxRedirects must be an integer, got ${policy.maxRedirects}`);
   assertNumber('maxRetries', policy.maxRetries, 0);
@@ -110,4 +135,24 @@ export function makeEtiquettePolicy(overrides: Partial<EtiquettePolicy> = {}): E
 export function jittered(baseMs: number, draw: number, policy: EtiquettePolicy): number {
   const fraction = Number.isFinite(draw) ? Math.min(1, Math.max(0, draw)) : 0;
   return Math.round(baseMs * (1 + policy.jitterRatio * fraction));
+}
+
+/** The cap on a `Crawl-delay` gap, in whole milliseconds (0: honouring is off). Exact: the policy validates it as a multiple of 0.001. */
+export function crawlCapMs(policy: EtiquettePolicy): number {
+  return Math.round(policy.crawlDelayMaxSeconds * 1000);
+}
+
+/**
+ * The gap, in whole milliseconds, a robots `Crawl-delay` of `seconds` asks for: `min(seconds,
+ * crawlDelayMaxSeconds)` converted UP to the next millisecond (a spacing is a minimum: `1.0004`
+ * is 1001, `0.5` is 500, `0.0001` is 1, `29.9999` is 30000, `30` is 30000; a floating-point
+ * error such as `1.001 * 1000` is not a reason to add one), or `undefined` for "no gap" (no
+ * delay stated, 0, negative, not a number or not finite, or the cap is 0). A positive delay
+ * never rounds down to nothing, and the result never exceeds `crawlCapMs(policy)`.
+ */
+export function crawlGapMs(seconds: number | undefined, policy: EtiquettePolicy): number | undefined {
+  if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  const cap = crawlCapMs(policy);
+  if (cap <= 0) return undefined;
+  return Math.min(secondsToMsCeil(seconds), cap);
 }
