@@ -140,6 +140,37 @@ describe('the shared per-host limiter', () => {
     expect(memory.rowCount(HOST)).toBe(0);
   });
 
+  test('an abort that lands while the store answers "parked" is an AbortError, not HostParkedError (backlog 173)', async () => {
+    const controller = open();
+    const { permits, memory, clock } = setup({}, 0, (inner) => ({
+      ...inner,
+      tryAcquire: async (request) => {
+        const result = await inner.tryAcquire(request);
+        controller.abort();
+        return result;
+      },
+    }));
+    await memory.park(HOST, new Date(clock.now().getTime() + 120_000), clock.now());
+    const error = await permits.acquire(HOST, controller.signal).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(HostParkedError);
+    expect(isAbortError(error)).toBe(true);
+  });
+
+  test('an abort that lands while the store answers "full" is an AbortError at once, with no sleep', async () => {
+    const controller = open();
+    const { permits, sleeper } = setup({}, 0, (inner) => ({
+      ...inner,
+      tryAcquire: async (request) => {
+        const result = await inner.tryAcquire(request);
+        if (result.kind === 'full') controller.abort();
+        return result;
+      },
+    }));
+    for (let n = 0; n < 4; n += 1) await permits.acquire(HOST, open().signal);
+    await expect(permits.acquire(HOST, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(sleeper.calls).toEqual([]);
+  });
+
   test('a permit TTL frees the slots of a crashed holder: the waiter proceeds exactly at the TTL', async () => {
     const { permits, sleeper, clock } = setup();
     const { signal } = open();

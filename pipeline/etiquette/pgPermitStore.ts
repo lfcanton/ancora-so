@@ -21,19 +21,29 @@ export function createPgPermitStore(pool: PgPoolLike): PermitStore {
   /** Runs `work` in one transaction holding the per-host advisory lock. */
   async function locked<T>(host: string, work: (query: Query) => Promise<T>): Promise<T> {
     const client = await pool.connect();
+    // A connection whose BEGIN or ROLLBACK failed may still hold a transaction (and its advisory
+    // lock): it must not go back to the pool, so it is destroyed instead (backlog 172).
+    let broken = false;
     try {
-      await client.query('BEGIN');
+      try {
+        await client.query('BEGIN');
+      } catch (error) {
+        broken = true;
+        throw error;
+      }
       try {
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [host]);
         const result = await work((text, values) => client.query(text, values));
         await client.query('COMMIT');
         return result;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        await client.query('ROLLBACK').catch(() => {
+          broken = true;
+        });
         throw error;
       }
     } finally {
-      client.release();
+      client.release(broken);
     }
   }
 

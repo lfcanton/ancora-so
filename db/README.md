@@ -24,6 +24,7 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 - "Current" classification is derived (0002): `classifications.version = active_policy_version.version`; activation and rollback are one UPDATE of the pointer row. There is no `is_current` column.
 - `visible_postings` (0003) is hand-written SQL, declared `.existing()` in `schema/visibility.ts` so drizzle-kit never touches it; `visibility_settings` is a normal table there.
 - `inputHash.ts`: `postings.input_hash` (C6, plus the department).
+- `robots_cache` (migration 0004, `schema/robots.ts`): one row per host with its robots.txt body and 24 h expiry, read and written only by the robots gate (D3b).
 - `seed.ts`: reference data. `testing/`: helpers used by the `*.db.test.ts` files.
 
 ## Adding a migration
@@ -60,4 +61,4 @@ The ONE rule (principle 6): the snapshot builder (D14a) reads postings only thro
 
 ## Not here
 
-`alerts` and `alert_sends` (R2) and `robots_cache` are not built (no columns specified yet). The Neon-specific behaviour (connection limits, extension availability, suspend) and the view's performance on a large table are unproven here and are rechecked at L1 and benchmarked in D14a.
+`alerts` and `alert_sends` (R2) are not built (no columns specified yet). The Neon-specific behaviour (connection limits, extension availability, suspend) and the view's performance on a large table are unproven here and are rechecked at L1 and benchmarked in D14a.

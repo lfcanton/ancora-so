@@ -73,14 +73,13 @@ export function createHostPermits(deps: LimiterDeps): HostPermits {
       for (;;) {
         if (signal.aborted) throw abortError();
         const result = await store.tryAcquire({ host, requestId, now: now(), ttlMs: policy.permitTtlMs, maxPermits: policy.maxPermitsPerHost });
-        if (result.kind === 'parked') throw new HostParkedError(host, result.until);
-        if (result.kind === 'acquired') {
-          if (signal.aborted) {
-            await releaseRow(host, requestId);
-            throw abortError();
-          }
-          return track(host, requestId);
+        // An abort that landed while the store answered wins over "parked" (backlog 173).
+        if (signal.aborted) {
+          if (result.kind === 'acquired') await releaseRow(host, requestId);
+          throw abortError();
         }
+        if (result.kind === 'parked') throw new HostParkedError(host, result.until);
+        if (result.kind === 'acquired') return track(host, requestId);
         try {
           await sleep(jittered(policy.permitPollMs, draw(), policy), signal);
         } catch (error) {

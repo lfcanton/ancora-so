@@ -82,8 +82,8 @@ describe('the per-host circuit breaker', () => {
     const { breaker, fail, clock } = setup();
     fail(5);
     clock.advance(COOLDOWN);
-    breaker.check(HOST);
-    breaker.record(HOST, 'success');
+    const probe = breaker.check(HOST);
+    breaker.record(HOST, 'success', probe);
     expect(breaker.check(HOST)).toEqual({ kind: 'allow' });
     fail(4);
     expect(breaker.check(HOST).kind).toBe('allow');
@@ -93,10 +93,10 @@ describe('the per-host circuit breaker', () => {
     const { breaker, fail, clock } = setup();
     fail(5);
     clock.advance(COOLDOWN);
-    breaker.check(HOST);
+    const probe = breaker.check(HOST);
     clock.advance(7_000);
     const until = new Date(clock.now().getTime() + COOLDOWN);
-    breaker.record(HOST, 'failure');
+    breaker.record(HOST, 'failure', probe);
     expect(breaker.check(HOST)).toEqual({ kind: 'open', until });
     clock.advance(COOLDOWN);
     expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
@@ -106,9 +106,77 @@ describe('the per-host circuit breaker', () => {
     const { breaker, fail, clock } = setup();
     fail(5);
     clock.advance(COOLDOWN);
+    const probe = breaker.check(HOST);
+    expect(probe).toEqual({ kind: 'probe' });
+    breaker.record(HOST, 'neutral', probe);
     expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
-    breaker.record(HOST, 'neutral');
-    expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
+  });
+
+  describe('probe ownership (backlog 168)', () => {
+    /** A request that checked while the breaker was closed, and reports only after a probe went out. */
+    function staleRequestAndLiveProbe() {
+      const s = setup();
+      const stale = s.breaker.check(HOST);
+      expect(stale).toEqual({ kind: 'allow' });
+      s.fail(5);
+      s.clock.advance(COOLDOWN);
+      const probe = s.breaker.check(HOST);
+      expect(probe).toEqual({ kind: 'probe' });
+      return { ...s, stale, probe };
+    }
+
+    test('a stale neutral result does not hand the in-flight probe back: no second probe', () => {
+      const { breaker, stale } = staleRequestAndLiveProbe();
+      breaker.record(HOST, 'neutral', stale);
+      expect(breaker.check(HOST).kind).toBe('open');
+      expect(breaker.check(HOST).kind).toBe('open');
+    });
+
+    test('a stale success does not close the breaker while the probe is out', () => {
+      const { breaker, stale, probe } = staleRequestAndLiveProbe();
+      breaker.record(HOST, 'success', stale);
+      expect(breaker.check(HOST).kind).toBe('open');
+      breaker.record(HOST, 'success', probe);
+      expect(breaker.check(HOST)).toEqual({ kind: 'allow' });
+    });
+
+    test('a stale failure does not reopen it or end the probe', () => {
+      const { breaker, stale, probe, clock } = staleRequestAndLiveProbe();
+      breaker.record(HOST, 'failure', stale);
+      expect(breaker.check(HOST).kind).toBe('open');
+      clock.advance(1_000);
+      breaker.record(HOST, 'success', probe);
+      expect(breaker.check(HOST)).toEqual({ kind: 'allow' });
+    });
+
+    test('a result with no check at all is never the probe\'s', () => {
+      const { breaker, probe } = staleRequestAndLiveProbe();
+      breaker.record(HOST, 'neutral');
+      expect(breaker.check(HOST).kind).toBe('open');
+      breaker.record(HOST, 'neutral', probe);
+      expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
+    });
+
+    test('the probe\'s own neutral result still hands it back, and a second record of it is ignored', () => {
+      const { breaker, probe } = staleRequestAndLiveProbe();
+      breaker.record(HOST, 'neutral', probe);
+      const second = breaker.check(HOST);
+      expect(second).toEqual({ kind: 'probe' });
+      // The first probe reports again late: the new probe is not its to end.
+      breaker.record(HOST, 'neutral', probe);
+      expect(breaker.check(HOST).kind).toBe('open');
+      breaker.record(HOST, 'failure', second);
+      expect(breaker.check(HOST).kind).toBe('open');
+    });
+
+    test('with no probe in flight a late result behaves as before', () => {
+      const { breaker, fail, clock } = setup();
+      const stale = breaker.check(HOST);
+      fail(5);
+      clock.advance(COOLDOWN);
+      breaker.record(HOST, 'neutral', stale);
+      expect(breaker.check(HOST)).toEqual({ kind: 'probe' });
+    });
   });
 
   test('a result from a request that started before the breaker opened is ignored', () => {

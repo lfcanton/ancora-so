@@ -47,11 +47,9 @@ const toyAdapter: Adapter = {
   },
   async fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     const url = `https://${board.host}/v1/boards/${board.slug}/jobs`;
-    const robots = await ctx.robots.check(url, ctx.signal);
-    if (robots.kind === 'disallowed') return { kind: 'robots_blocked' };
-    if (robots.kind === 'refresh_failed_expired') return { kind: 'robots_refresh_failed' };
-    // The permit, the breaker, the User-Agent, the timeout, the retries and the park of a
-    // 429 are all in guardedFetch; an abort comes back as `aborted`, never as a throw.
+    // The robots gate (first), the permit, the breaker, the User-Agent, the timeout, the retries
+    // and the park of a 429 are all in guardedFetch (D3b: the gate moved in); a block, a deferral
+    // and an abort come back as typed results, never as a throw.
     const guarded = await guardedFetch(ctx, board, url, undefined, toyDeps(ctx));
     if (guarded.kind !== 'response') return guarded;
     const response = guarded.response;

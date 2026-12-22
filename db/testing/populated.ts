@@ -131,6 +131,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0001_company_domain_normalised': (client) => populateWithCurrentFlag(client, 'example.com'),
   // The schema of 0002 has no stored flag; the same rows otherwise.
   '0002_classification_current_from_pointer': (client) => populateWithCurrentFlag(client, 'example.com', false),
+  // 0003 added a view and one single-row settings table: the rows of 0002's schema are unchanged.
+  '0003_visible_postings': (client) => populateWithCurrentFlag(client, 'example.com', false),
 };
 
 export const verify: Record<string, Verify> = {
@@ -227,5 +229,30 @@ export const verify: Record<string, Verify> = {
     await client.query(`SELECT set_config('jb.as_of', '2026-12-20T19:00:00Z', false)`);
     expect((await client.query(`SELECT posting_id FROM visible_postings`)).rows).toEqual([]);
     await client.query(`SELECT set_config('jb.as_of', '', false)`);
+  },
+
+  '0004_robots_cache': async ({ client, before, after }) => {
+    // 0004 only adds one table: every table that existed is byte-for-byte what it was, and the new
+    // one starts empty (the cache fills from the pipeline, never from a migration).
+    expect([...after.keys()].sort()).toEqual([...before.keys(), 'robots_cache'].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    expect((await client.query(`SELECT count(*)::int AS n FROM robots_cache`)).rows).toEqual([{ n: 0 }]);
+    // The rows of the populated schema are really there (the digests above would also match two empty tables).
+    const counts = await client.query<{ postings: string; boards: string }>(`SELECT (SELECT count(*) FROM postings) AS postings, (SELECT count(*) FROM boards) AS boards`);
+    expect(counts.rows[0]).toEqual({ postings: '2', boards: '2' });
+    // The rules of the new table are enforced from now on.
+    const insert = (host: string, fetched: string, expires: string, status: number | null, body: string | null) =>
+      client.query(`INSERT INTO robots_cache (host, fetched_at, expires_at, http_status, body) VALUES ($1, $2, $3, $4, $5)`, [host, fetched, expires, status, body]);
+    await insert('boards-api.greenhouse.io', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, 'User-agent: *\nDisallow: /embed/\n');
+    await insert('aaff.recruitee.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 404, null);
+    await expect(insert('Boards.Example.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, '')).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_host_check' });
+    await expect(insert('', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, '')).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_host_check' });
+    await expect(insert('a.example.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 99, null)).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_http_status_check' });
+    await expect(insert('b.example.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 600, null)).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_http_status_check' });
+    await expect(insert('c.example.com', '2026-12-22T10:00:00Z', '2026-12-22T10:00:00Z', 200, null)).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_expiry_check' });
+    await expect(insert('d.example.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, 'x'.repeat(524_289))).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_body_check' });
+    await expect(insert('boards-api.greenhouse.io', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, '')).rejects.toMatchObject({ code: '23505' });
   },
 };

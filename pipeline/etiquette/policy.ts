@@ -13,6 +13,9 @@ export const USER_AGENT = 'ancora/1.0 (+https://ancora.so/about)';
 /** The robots.txt product token (D3b matches `User-agent:` groups against it). */
 export const ROBOTS_PRODUCT_TOKEN = 'ancora';
 
+/** The most characters a `robots_cache.body` holds (a check constraint of migration 0004). */
+export const ROBOTS_BODY_COLUMN_LIMIT = 524_288;
+
 export interface EtiquettePolicy {
   /** At most this many LIVE permits per host (§4.7: 4). */
   readonly maxPermitsPerHost: number;
@@ -32,6 +35,16 @@ export interface EtiquettePolicy {
   readonly breakerFailureThreshold: number;
   /** How long an open breaker skips the host before one half-open probe. */
   readonly breakerCooldownMs: number;
+  /** Same-host `https` redirects `guardedFetch` follows, each a full request; any other 3xx is the final response. */
+  readonly maxRedirects: number;
+  /** The most response bytes `guardedFetch` buffers for one request (5 MiB); more is `body_too_large`. */
+  readonly maxResponseBytes: number;
+  /** How long a robots.txt answer (rules, or "none" for a 4xx) is cached (§4.7: 24 h). */
+  readonly robotsTtlMs: number;
+  /** After a failed robots.txt refresh the host is not asked again, in this process, for this long. */
+  readonly robotsFailureBackoffMs: number;
+  /** RFC 9309 §2.5: at least 500 KiB are parsed; the rest is ignored. Also the robots request's byte cap. */
+  readonly maxRobotsBytes: number;
 }
 
 export const DEFAULT_ETIQUETTE: EtiquettePolicy = Object.freeze({
@@ -44,6 +57,11 @@ export const DEFAULT_ETIQUETTE: EtiquettePolicy = Object.freeze({
   retryDelaysMs: Object.freeze([1_000, 3_000]) as readonly number[],
   breakerFailureThreshold: 5,
   breakerCooldownMs: 15 * 60_000,
+  maxRedirects: 3,
+  maxResponseBytes: 5 * 1024 * 1024,
+  robotsTtlMs: 24 * 3_600_000,
+  robotsFailureBackoffMs: 5 * 60_000,
+  maxRobotsBytes: 500 * 1024,
 });
 
 function assertNumber(name: string, value: number, min: number, max = Number.POSITIVE_INFINITY): void {
@@ -62,11 +80,19 @@ export function makeEtiquettePolicy(overrides: Partial<EtiquettePolicy> = {}): E
     ['requestTimeoutMs', 1],
     ['breakerFailureThreshold', 1],
     ['breakerCooldownMs', 1],
+    ['maxResponseBytes', 1],
+    ['robotsTtlMs', 1],
+    ['robotsFailureBackoffMs', 1],
+    ['maxRobotsBytes', 1],
   ] as const) {
     assertNumber(name, policy[name], min);
     if (!Number.isInteger(policy[name])) throw new RangeError(`etiquette.${name} must be an integer, got ${policy[name]}`);
   }
+  // The cache table stores the raw body and caps it at 524288 characters (`robots_cache`, migration 0004).
+  assertNumber('maxRobotsBytes', policy.maxRobotsBytes, 1, ROBOTS_BODY_COLUMN_LIMIT);
   assertNumber('jitterRatio', policy.jitterRatio, 0, 1);
+  assertNumber('maxRedirects', policy.maxRedirects, 0);
+  if (!Number.isInteger(policy.maxRedirects)) throw new RangeError(`etiquette.maxRedirects must be an integer, got ${policy.maxRedirects}`);
   assertNumber('maxRetries', policy.maxRetries, 0);
   if (!Number.isInteger(policy.maxRetries)) throw new RangeError(`etiquette.maxRetries must be an integer, got ${policy.maxRetries}`);
   if (policy.retryDelaysMs.length < policy.maxRetries) {

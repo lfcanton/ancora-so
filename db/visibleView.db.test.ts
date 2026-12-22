@@ -543,9 +543,10 @@ describe('rollback of 0003', () => {
     try {
       const c = await other.connect();
       const ids = listMigrations().map((migration) => migration.id);
-      const id0003 = ids.at(-1) as string;
-      expect(id0003).toBe('0003_visible_postings');
-      const previous = ids.at(-2) as string;
+      // Not the last migration any more (0004 came after it): 0003 and the one before it, by name.
+      const id0003 = '0003_visible_postings';
+      expect(ids).toContain(id0003);
+      const previous = ids[ids.indexOf(id0003) - 1];
 
       await migrateTo(c, previous);
       await populate[previous](c);

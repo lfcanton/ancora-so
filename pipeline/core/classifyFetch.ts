@@ -55,6 +55,7 @@ export const REASONS = [
   'server_error',
   'timeout',
   'network_error',
+  'body_too_large',
   'unexpected_status',
   'not_found_definitive',
   'not_found_unconfirmed',
@@ -412,6 +413,8 @@ export function classifyFetch(
         board,
         policy,
       );
+    case 'body_too_large':
+      return failed('body_too_large', `the response body is larger than ${result.limitBytes} bytes`, board, policy);
     case 'http_error':
       return classifyHttpError(result, observation, board, policy);
     case 'ok':

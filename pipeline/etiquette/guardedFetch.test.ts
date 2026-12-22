@@ -4,14 +4,16 @@
  * answers are all injected, and every case asserts that the permits it took came back.
  */
 import { describe, expect, test } from 'vitest';
-import type { FetchContext, FetchLike } from '../core/adapter.ts';
-import { fakeBoard, fakeClock, fakeContext, fakeFetch, type FakeRoute } from '../core/fakes.ts';
-import { createHostBreaker } from './breaker.ts';
-import { guardedFetch, type GuardedResult } from './guardedFetch.ts';
+import { observe, type FetchContext, type FetchLike, type RobotsDecision, type RobotsGate } from '../core/adapter.ts';
+import { classifyFetch } from '../core/classifyFetch.ts';
+import { fakeBoard, fakeClock, fakeContext, fakeFetch, fakeRobots, timeoutError, type FakeRoute } from '../core/fakes.ts';
+import { createHostBreaker, type HostBreaker } from './breaker.ts';
+import { HostMismatchError, HostParkedError } from './errors.ts';
+import { guardedFetch, type GuardedResult, type GuardOptions } from './guardedFetch.ts';
 import { createHostPermits } from './limiter.ts';
 import { createMemoryPermitStore } from './memoryPermitStore.ts';
 import { makeEtiquettePolicy, USER_AGENT, type EtiquettePolicy } from './policy.ts';
-import { autoSleeper, countingPermits, flush, manualSleeper, sequentialIds, timeoutControl } from './testing/helpers.ts';
+import { autoSleeper, countingPermits, flush, manualSleeper, sequentialIds, timeoutControl, type CountingPermits } from './testing/helpers.ts';
 import { DEFAULT_POLICY } from '../core/policy.ts';
 
 const HOST = 'boards.example.com';
@@ -27,6 +29,10 @@ interface SetupOptions {
   manual?: boolean;
   signal?: AbortSignal;
   init?: RequestInit;
+  robots?: RobotsGate;
+  guard?: GuardOptions;
+  permitsWrap?: (permits: CountingPermits) => FetchContext['permits'];
+  breakerWrap?: (breaker: HostBreaker) => HostBreaker;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -37,10 +43,17 @@ function setup(options: SetupOptions = {}) {
   const permits = countingPermits(
     createHostPermits({ store, now: clock.now, sleep: sleeper, newRequestId: sequentialIds('p'), policy }),
   );
-  const breaker = createHostBreaker({ now: clock.now, policy });
+  const realBreaker = createHostBreaker({ now: clock.now, policy });
+  const breaker = options.breakerWrap ? options.breakerWrap(realBreaker) : realBreaker;
   const fetcher = fakeFetch(options.routes ?? { [URL_OF]: { status: 200, body: '{"jobs":[]}' } });
   const timeouts = timeoutControl(options.autoTimeout);
-  const ctx: FetchContext = fakeContext({ clock, fetch: options.fetch ?? fetcher, permits, ...(options.signal ? { signal: options.signal } : {}) });
+  const ctx: FetchContext = fakeContext({
+    clock,
+    fetch: options.fetch ?? fetcher,
+    permits: options.permitsWrap ? options.permitsWrap(permits) : permits,
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.robots ? { robots: options.robots } : {}),
+  });
   const deps = { breaker, policy, sleep: sleeper, timeoutSignal: timeouts.timeoutSignal, jitter: () => options.jitter ?? 0 };
   return {
     clock,
@@ -53,7 +66,7 @@ function setup(options: SetupOptions = {}) {
     timeouts,
     ctx,
     deps,
-    run: (init: RequestInit | undefined = options.init): Promise<GuardedResult> => guardedFetch(ctx, board, URL_OF, init, deps),
+    run: (init: RequestInit | undefined = options.init, url: string = URL_OF): Promise<GuardedResult> => guardedFetch(ctx, board, url, init, deps, options.guard),
     live: () => store.liveCount(HOST, clock.now()),
   };
 }
@@ -90,13 +103,13 @@ describe('guardedFetch: the happy path', () => {
     await expectBalanced(s);
   });
 
-  test('the request carries the User-Agent, follows redirects, keeps the adapter\'s method, body and other headers, and has a live signal', async () => {
+  test('the request carries the User-Agent, never lets fetch follow a redirect itself, keeps the adapter\'s method, body and other headers, and has a live signal', async () => {
     const s = setup({ init: { method: 'POST', body: '{"q":1}', headers: { accept: 'application/json', 'User-Agent': 'something-else/9' } } });
     await s.run();
     const init = s.fetcher.inits[0]!;
     expect(new Headers(init.headers).get('user-agent')).toBe(USER_AGENT);
     expect(new Headers(init.headers).get('accept')).toBe('application/json');
-    expect(init.redirect).toBe('follow');
+    expect(init.redirect).toBe('manual');
     expect(init.method).toBe('POST');
     expect(init.body).toBe('{"q":1}');
     expect(init.signal?.aborted).toBe(false);
@@ -576,5 +589,529 @@ describe('guardedFetch: 429 and 503 park the host (C2 amendment f)', () => {
     controller.abort();
     expect(await first).toEqual({ kind: 'aborted' });
     await expectBalanced(s);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Row D3b: the robots gate first, the host check, manual same-host redirects, the byte cap, the
+// probe's ownership, TimeoutError and an abort that lands while the host is parked.
+// ---------------------------------------------------------------------------------------------
+
+const decisionRobots = (decision: RobotsDecision, log: string[] = []): RobotsGate & { readonly seen: { url: string; signal: AbortSignal }[] } => {
+  const seen: { url: string; signal: AbortSignal }[] = [];
+  return {
+    seen,
+    async check(url, signal) {
+      seen.push({ url, signal });
+      log.push(`robots ${url}`);
+      return decision;
+    },
+  };
+};
+
+const spyBreaker = (log: string[]) => (breaker: HostBreaker): HostBreaker => ({
+  check(host) {
+    log.push('breaker.check');
+    return breaker.check(host);
+  },
+  record(host, outcome, check) {
+    log.push('breaker.record');
+    breaker.record(host, outcome, check);
+  },
+});
+
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+
+describe('guardedFetch: the robots gate comes first (AC-P2)', () => {
+  test('an allowed URL is checked once with the caller\'s signal, then fetched', async () => {
+    const robots = decisionRobots({ kind: 'allowed' });
+    const controller = new AbortController();
+    const s = setup({ robots, signal: controller.signal });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(robots.seen).toHaveLength(1);
+    expect(robots.seen[0].url).toBe(URL_OF);
+    expect(robots.seen[0].signal).toBe(controller.signal);
+    await expectBalanced(s);
+  });
+
+  test('the order of effects: robots, then breaker, then permit, then request', async () => {
+    const log: string[] = [];
+    const s = setup({
+      robots: decisionRobots({ kind: 'allowed' }, log),
+      breakerWrap: spyBreaker(log),
+      permitsWrap: (permits) => ({
+        acquire: async (host, signal) => {
+          log.push('permit.acquire');
+          return permits.acquire(host, signal);
+        },
+        park: (host, until) => permits.park(host, until),
+      }),
+      fetch: async () => {
+        log.push('fetch');
+        return new Response('{}');
+      },
+    });
+    await s.run();
+    expect(log).toEqual([`robots ${URL_OF}`, 'breaker.check', 'permit.acquire', 'fetch', 'breaker.record']);
+  });
+
+  test('disallowed: robots_blocked, and no breaker call, no permit, no timeout, no request', async () => {
+    const log: string[] = [];
+    const s = setup({ robots: decisionRobots({ kind: 'disallowed' }, log), breakerWrap: spyBreaker(log) });
+    expect(await s.run()).toEqual({ kind: 'robots_blocked' });
+    expect(log).toEqual([`robots ${URL_OF}`]);
+    expect(s.permits.acquired).toEqual([]);
+    expect(s.fetcher.calls).toEqual([]);
+    expect(s.timeouts.requested).toEqual([]);
+    await expectBalanced(s);
+  });
+
+  test('refresh failed and expired: robots_refresh_failed, nothing else happens', async () => {
+    const log: string[] = [];
+    const s = setup({ robots: decisionRobots({ kind: 'refresh_failed_expired' }, log), breakerWrap: spyBreaker(log) });
+    expect(await s.run()).toEqual({ kind: 'robots_refresh_failed' });
+    expect(log).toEqual([`robots ${URL_OF}`]);
+    expect(s.fetcher.calls).toEqual([]);
+    expect(s.permits.acquired).toEqual([]);
+  });
+
+  test('the gate answered aborted: aborted', async () => {
+    const s = setup({ robots: decisionRobots({ kind: 'aborted' }) });
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+    expect(s.fetcher.calls).toEqual([]);
+  });
+
+  test('an already-aborted signal never reaches the gate', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const robots = decisionRobots({ kind: 'disallowed' });
+    const s = setup({ robots, signal: controller.signal });
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+    expect(robots.seen).toEqual([]);
+  });
+
+  test('a disallowed URL is blocked even when the host breaker is open (the gate is first)', async () => {
+    const s = setup({ robots: decisionRobots({ kind: 'disallowed' }) });
+    for (let n = 0; n < 5; n += 1) s.breaker.record(HOST, 'failure');
+    expect(await s.run()).toEqual({ kind: 'robots_blocked' });
+  });
+
+  test('the gate is asked once per URL, not once per retry', async () => {
+    const robots = decisionRobots({ kind: 'allowed' });
+    const s = setup({ robots, routes: { [URL_OF]: [status(502), status(502), status(200)] } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 2 });
+    expect(robots.seen).toHaveLength(1);
+  });
+
+  test('skipRobots (the robots.txt request itself) never asks the gate', async () => {
+    const robots = decisionRobots({ kind: 'disallowed' });
+    const s = setup({ robots, guard: { skipRobots: true } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(robots.seen).toEqual([]);
+  });
+
+  test('the classifier reads the two robots results as C2 says: blocked and defer, no failure', () => {
+    const board2 = fakeBoard({ host: HOST });
+    const ctx = fakeContext();
+    const blocked = classifyFetch(observe(ctx, { kind: 'robots_blocked' }), board2);
+    expect(blocked).toMatchObject({ outcome: 'blocked', reason: 'robots_disallowed', suppressPostings: true });
+    const deferred = classifyFetch(observe(ctx, { kind: 'robots_refresh_failed' }), board2);
+    expect(deferred).toMatchObject({ outcome: 'defer', reason: 'robots_refresh_failed', receiptAdvance: false });
+  });
+});
+
+describe('guardedFetch: the URL must be on the board host (backlog 170)', () => {
+  test.each([
+    ['another host', 'https://other.example.com/v1/boards/acme/jobs'],
+    ['a sub-domain', 'https://sub.boards.example.com/x'],
+    ['a parent domain', 'https://example.com/x'],
+    ['a host that only starts like it', 'https://boards.example.com.evil.test/x'],
+    ['credentials that name the host', 'https://boards.example.com@evil.test/x'],
+  ])('%s throws HostMismatchError before anything happens', async (_name, url) => {
+    const robots = decisionRobots({ kind: 'allowed' });
+    const log: string[] = [];
+    const s = setup({ robots, breakerWrap: spyBreaker(log) });
+    await expect(s.run(undefined, url)).rejects.toBeInstanceOf(HostMismatchError);
+    expect(robots.seen).toEqual([]);
+    expect(log).toEqual([]);
+    expect(s.fetcher.calls).toEqual([]);
+    expect(s.permits.acquired).toEqual([]);
+  });
+
+  test('the error says both hosts', async () => {
+    const s = setup();
+    await expect(s.run(undefined, 'https://other.example.com/x')).rejects.toMatchObject({
+      name: 'HostMismatchError',
+      boardHost: HOST,
+      urlHost: 'other.example.com',
+    });
+  });
+
+  test('the same host passes: upper case, a port, a query', async () => {
+    const s = setup({ routes: { [`https://BOARDS.EXAMPLE.COM:8443/x?q=1`]: status(200) } });
+    expect(shape(await s.run(undefined, `https://BOARDS.EXAMPLE.COM:8443/x?q=1`))).toMatchObject({ kind: 'response', status: 200 });
+  });
+
+  test('a string that is not a URL is a TypeError, not a request', async () => {
+    const s = setup();
+    await expect(s.run(undefined, 'not a url')).rejects.toBeInstanceOf(TypeError);
+    expect(s.fetcher.calls).toEqual([]);
+  });
+});
+
+describe('guardedFetch: redirects are followed by hand, same host and https only (backlog 170)', () => {
+  const at = (path: string) => `https://${HOST}${path}`;
+  const redirect = (location: string, code = 302): FakeRoute => ({ status: code, headers: { location } });
+
+  test('a same-host redirect is a whole new request: robots, breaker, permit, fetch', async () => {
+    const log: string[] = [];
+    const s = setup({
+      robots: decisionRobots({ kind: 'allowed' }, log),
+      breakerWrap: spyBreaker(log),
+      routes: { [URL_OF]: redirect('/moved', 301), [at('/moved')]: { status: 200, body: 'there' } },
+    });
+    const result = await s.run();
+    expect(result).toMatchObject({ kind: 'response', finalUrl: at('/moved') });
+    expect(result.kind === 'response' && (await result.response.text())).toBe('there');
+    expect(s.fetcher.calls).toEqual([URL_OF, at('/moved')]);
+    expect(s.fetcher.inits.map((init) => init?.redirect)).toEqual(['manual', 'manual']);
+    expect(s.permits.acquired).toHaveLength(2);
+    expect(log).toEqual([`robots ${URL_OF}`, 'breaker.check', 'breaker.record', `robots ${at('/moved')}`, 'breaker.check', 'breaker.record']);
+    await expectBalanced(s);
+  });
+
+  test('an absolute same-host Location works, and the User-Agent goes out on every hop', async () => {
+    const s = setup({ routes: { [URL_OF]: redirect(at('/a?x=1#frag'), 307), [at('/a?x=1')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, finalUrl: at('/a?x=1') });
+    for (const init of s.fetcher.inits) expect(new Headers(init?.headers).get('user-agent')).toBe(USER_AGENT);
+  });
+
+  test('three hops are followed; the response of the third hop is the answer', async () => {
+    const s = setup({ routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: redirect('/r2'), [at('/r2')]: redirect('/r3'), [at('/r3')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, finalUrl: at('/r3') });
+    expect(s.fetcher.calls).toHaveLength(4);
+    await expectBalanced(s);
+  });
+
+  test('a fourth redirect is NOT followed: the 3xx is the final response, with its Location readable', async () => {
+    const s = setup({
+      routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: redirect('/r2'), [at('/r2')]: redirect('/r3'), [at('/r3')]: redirect('/r4'), [at('/r4')]: status(200) },
+    });
+    const result = await s.run();
+    expect(shape(result)).toMatchObject({ kind: 'response', status: 302, finalUrl: at('/r3') });
+    expect(result.kind === 'response' && result.response.headers.get('location')).toBe('/r4');
+    expect(s.fetcher.calls).toHaveLength(4);
+    await expectBalanced(s);
+  });
+
+  test('the hop limit is policy: 0 follows nothing, 1 follows one', async () => {
+    const routes = { [URL_OF]: redirect('/r1'), [at('/r1')]: redirect('/r2'), [at('/r2')]: status(200) };
+    const none = setup({ routes, policy: { maxRedirects: 0 } });
+    expect(shape(await none.run())).toMatchObject({ status: 302, finalUrl: URL_OF });
+    expect(none.fetcher.calls).toHaveLength(1);
+    const one = setup({ routes, policy: { maxRedirects: 1 } });
+    expect(shape(await one.run())).toMatchObject({ status: 302, finalUrl: at('/r1') });
+    expect(one.fetcher.calls).toHaveLength(2);
+  });
+
+  test.each([
+    ['another host', 'https://evil.example.org/x'],
+    ['a sub-domain', 'https://sub.boards.example.com/x'],
+    ['plain http on the same host', `http://${HOST}/x`],
+    ['another port', `https://${HOST}:8443/x`],
+    ['credentials', `https://user:pw@${HOST}/x`],
+    ['a protocol-relative URL to another host', '//evil.example.org/x'],
+    ['a non-http scheme', 'ftp://boards.example.com/x'],
+  ])('a redirect to %s is returned as the final response, never requested', async (_name, location) => {
+    const robots = decisionRobots({ kind: 'allowed' });
+    const s = setup({ robots, routes: { [URL_OF]: redirect(location, 301) } });
+    const result = await s.run();
+    expect(shape(result)).toMatchObject({ kind: 'response', status: 301, finalUrl: URL_OF });
+    expect(s.fetcher.calls).toEqual([URL_OF]);
+    expect(robots.seen.map((seen) => seen.url)).toEqual([URL_OF]);
+    expect(s.permits.acquired).toHaveLength(1);
+    await expectBalanced(s);
+  });
+
+  test('a redirect with no Location, an empty one and a 300 or 304 are final responses', async () => {
+    for (const route of [status(302), redirect(' '), redirect('/x', 300), status(304, { location: '/x' })]) {
+      const s = setup({ routes: { [URL_OF]: route } });
+      expect(shape(await s.run())).toMatchObject({ kind: 'response', finalUrl: URL_OF });
+      expect(s.fetcher.calls).toHaveLength(1);
+    }
+  });
+
+  test('every hop asks the gate: a hop that robots disallows is robots_blocked, the first request already made', async () => {
+    const decisions = new Map<string, RobotsDecision>([[at('/private'), { kind: 'disallowed' }]]);
+    const robots: RobotsGate = { check: async (url) => decisions.get(url) ?? { kind: 'allowed' } };
+    const s = setup({ robots, routes: { [URL_OF]: redirect('/private') } });
+    expect(await s.run()).toEqual({ kind: 'robots_blocked' });
+    expect(s.fetcher.calls).toEqual([URL_OF]);
+    await expectBalanced(s);
+  });
+
+  test('every hop takes the breaker: a host that opens mid-chain ends it as host_unavailable', async () => {
+    const s = setup({ routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: status(200) } });
+    const real = s.breaker;
+    let checks = 0;
+    const deps = { ...s.deps, breaker: { check: (host: string) => (++checks === 1 ? real.check(host) : { kind: 'open' as const, until: new Date(0) }), record: real.record } };
+    expect(await guardedFetch(s.ctx, board, URL_OF, undefined, deps)).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
+    expect(s.fetcher.calls).toEqual([URL_OF]);
+    await expectBalanced(s);
+  });
+
+  test('every hop takes a permit: on a full host the second hop waits, never overrunning the 4', async () => {
+    const s = setup({ routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: status(200) } });
+    let held = 0;
+    let most = 0;
+    const permitsSpy = {
+      acquire: async (host: string, signal: AbortSignal) => {
+        const handle = await s.ctx.permits.acquire(host, signal);
+        held += 1;
+        most = Math.max(most, held);
+        return { release: async () => { held -= 1; await handle.release(); } };
+      },
+      park: s.ctx.permits.park,
+    };
+    await guardedFetch({ ...s.ctx, permits: permitsSpy }, board, URL_OF, undefined, s.deps);
+    expect(most).toBe(1);
+    expect(held).toBe(0);
+  });
+
+  test('POST: 307 and 308 repeat method and body; 301, 302 and 303 become a GET with no body', async () => {
+    for (const [code, kept] of [[307, true], [308, true], [301, false], [302, false], [303, false]] as const) {
+      const s = setup({ routes: { [URL_OF]: redirect('/next', code), [at('/next')]: status(200) }, init: { method: 'POST', body: '{"q":1}', headers: { accept: 'application/json' } } });
+      await s.run();
+      const second = s.fetcher.inits[1]!;
+      expect(second.method, `${code}`).toBe(kept ? 'POST' : 'GET');
+      expect(second.body, `${code}`).toBe(kept ? '{"q":1}' : undefined);
+      expect(new Headers(second.headers).get('accept')).toBe('application/json');
+    }
+    const get = setup({ routes: { [URL_OF]: redirect('/next', 303), [at('/next')]: status(200) } });
+    await get.run();
+    expect(get.fetcher.inits[1]?.method ?? 'GET').toBe('GET');
+  });
+
+  test('retries on one hop are counted with the next: a 502 then a redirect then a 200 is one retry', async () => {
+    const s = setup({ routes: { [URL_OF]: [status(502), redirect('/r1')], [at('/r1')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+    await expectBalanced(s);
+  });
+
+  test('a failure on a later hop is reported as itself', async () => {
+    const s = setup({ routes: { [URL_OF]: redirect('/r1'), [at('/r1')]: boom() } });
+    expect(await s.run()).toMatchObject({ kind: 'transport_error', error: 'network' });
+    await expectBalanced(s);
+  });
+});
+
+describe('guardedFetch: the body is capped (backlog 169)', () => {
+  const stream = (chunks: string[]) => {
+    const state = { pulled: 0, cancelled: false };
+    let next = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (next < chunks.length) {
+          state.pulled += 1;
+          controller.enqueue(bytesOf(chunks[next]));
+          next += 1;
+        } else controller.close();
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { body, state };
+  };
+
+  test('a body exactly at the cap is fine, one byte more is body_too_large', async () => {
+    const at = setup({ fetch: async () => new Response('x'.repeat(100)), policy: { maxResponseBytes: 100 } });
+    const ok = await at.run();
+    expect(ok.kind === 'response' && (await ok.response.text())).toHaveLength(100);
+    await expectBalanced(at);
+    const over = setup({ fetch: async () => new Response('x'.repeat(101)), policy: { maxResponseBytes: 100 } });
+    expect(await over.run()).toEqual({ kind: 'body_too_large', limitBytes: 100 });
+    await expectBalanced(over);
+  });
+
+  test('the default cap is the policy default, 5 MiB', async () => {
+    const s = setup({ fetch: async () => new Response(new Uint8Array(5 * 1024 * 1024 + 1)) });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 5 * 1024 * 1024 });
+    const fits = setup({ fetch: async () => new Response(new Uint8Array(5 * 1024 * 1024)) });
+    expect(await fits.run()).toMatchObject({ kind: 'response' });
+  });
+
+  test('a per-call cap beats the policy', async () => {
+    const s = setup({ fetch: async () => new Response('x'.repeat(50)), guard: { maxResponseBytes: 10 } });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 10 });
+  });
+
+  test('the stream is cancelled as soon as the cap is crossed: the rest of a huge body is never pulled', async () => {
+    const { body, state } = stream(Array.from({ length: 50 }, () => 'x'.repeat(10)));
+    const s = setup({ fetch: async () => new Response(body), policy: { maxResponseBytes: 25 } });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 25 });
+    expect(state.cancelled).toBe(true);
+    expect(state.pulled).toBeLessThan(10);
+    await expectBalanced(s);
+  });
+
+  test('a Content-Length above the cap fails at once, without reading a byte', async () => {
+    const { body, state } = stream(['x'.repeat(10)]);
+    const s = setup({ fetch: async () => new Response(body, { headers: { 'content-length': '999' } }), policy: { maxResponseBytes: 100 } });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 100 });
+    expect(state.cancelled).toBe(true);
+    expect(state.pulled).toBeLessThanOrEqual(1);
+  });
+
+  test('it is not retried, the permit comes back, and the breaker hears a success (the host answered)', async () => {
+    const s = setup({ routes: { [URL_OF]: [{ body: 'x'.repeat(50) }, status(200)] }, policy: { maxResponseBytes: 10 } });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 10 });
+    expect(s.fetcher.calls).toHaveLength(1);
+    expect(s.sleeper.calls).toEqual([]);
+    expect(s.breaker.check(HOST)).toEqual({ kind: 'allow' });
+    await expectBalanced(s);
+    // Five of them in a row never open the breaker.
+    for (let n = 0; n < 8; n += 1) await s.run();
+    expect(s.breaker.check(HOST)).toEqual({ kind: 'allow' });
+  });
+
+  test('a 429 with a body that is too big still parks the host', async () => {
+    const s = setup({ routes: { [URL_OF]: { status: 429, headers: { 'retry-after': '120' }, body: 'x'.repeat(50) } }, policy: { maxResponseBytes: 10 } });
+    expect(await s.run()).toEqual({ kind: 'body_too_large', limitBytes: 10 });
+    expect(s.permits.parked).toEqual([{ host: HOST, until: new Date(s.clock.now().getTime() + 120_000) }]);
+  });
+
+  test('truncate: the first bytes come back, flagged, and the connection is cancelled', async () => {
+    const { body, state } = stream(['0123456789', 'abcdefghij', 'KLMNOPQRST']);
+    const s = setup({ fetch: async () => new Response(body, { status: 200 }), guard: { maxResponseBytes: 15, oversize: 'truncate' } });
+    const result = await s.run();
+    expect(result).toMatchObject({ kind: 'response', truncated: true });
+    expect(result.kind === 'response' && (await result.response.text())).toBe('0123456789abcde');
+    expect(state.cancelled).toBe(true);
+    await expectBalanced(s);
+  });
+
+  test('truncate with a body that fits is not flagged, and a declared length is no reason to fail', async () => {
+    const s = setup({ fetch: async () => new Response('hello', { headers: { 'content-length': '5000' } }), guard: { maxResponseBytes: 100, oversize: 'truncate' } });
+    const result = await s.run();
+    expect(result).toMatchObject({ kind: 'response', truncated: false });
+    expect(result.kind === 'response' && (await result.response.text())).toBe('hello');
+  });
+
+  test('a normal response is never flagged truncated', async () => {
+    const result = await setup().run();
+    expect(result).toMatchObject({ kind: 'response', truncated: false });
+  });
+
+  test('a null-body status and an empty body read as empty, not as an error', async () => {
+    for (const route of [status(204), status(304), { status: 200, body: '' }]) {
+      const s = setup({ routes: { [URL_OF]: route }, policy: { maxResponseBytes: 1 } });
+      expect(await s.run()).toMatchObject({ kind: 'response' });
+    }
+  });
+
+  test('the classifier reads body_too_large as failed on the ladder', () => {
+    const result = classifyFetch(observe(fakeContext(), { kind: 'body_too_large', limitBytes: 5_242_880 }), fakeBoard({ host: HOST }));
+    expect(result).toMatchObject({ outcome: 'failed', reason: 'body_too_large', retry: { kind: 'backoff', step: 1 } });
+  });
+});
+
+describe('guardedFetch: a half-open probe is owned by the request that took it (backlog 168)', () => {
+  test('an abort of a request that started before the breaker opened does not hand the probe back', async () => {
+    const shared = setup({ routes: { [URL_OF]: [{ hang: true }, { hang: true }, { hang: true }] } });
+    // A starts while the breaker is closed and hangs.
+    const controllerA = new AbortController();
+    const a = setup({ signal: controllerA.signal, routes: { [URL_OF]: { hang: true } } });
+    const pendingA = guardedFetch(a.ctx, board, URL_OF, undefined, { ...a.deps, breaker: shared.breaker });
+    await flush();
+    // The breaker opens (other failures), the cooldown passes, B takes the probe and hangs.
+    for (let n = 0; n < 5; n += 1) shared.breaker.record(HOST, 'failure');
+    shared.clock.advance(15 * 60_000);
+    const pendingB = shared.run();
+    await flush();
+    expect(shared.fetcher.calls).toHaveLength(1);
+    // A is aborted: a neutral result that must not free B's probe.
+    controllerA.abort();
+    expect(await pendingA).toEqual({ kind: 'aborted' });
+    // C must still be refused: there is one probe in flight, not two.
+    expect(await shared.run()).toMatchObject({ kind: 'host_unavailable', reason: 'breaker_open' });
+    expect(shared.fetcher.calls).toHaveLength(1);
+    // B times out (a failure): the breaker opens again for a full cooldown.
+    shared.timeouts.fire(1);
+    await pendingB;
+    expect(shared.breaker.check(HOST).kind).toBe('open');
+  });
+});
+
+describe('guardedFetch: a TimeoutError out of fetch is a timeout (backlog 171)', () => {
+  test('our own signal is not aborted and the caller\'s is not: timeout, retried like any timeout', async () => {
+    const s = setup({ routes: { [URL_OF]: { error: timeoutError() } } });
+    expect(await s.run()).toMatchObject({ kind: 'transport_error', error: 'timeout' });
+    expect(s.fetcher.calls).toHaveLength(3);
+    expect(s.sleeper.calls).toEqual([1_000, 3_000]);
+    await expectBalanced(s);
+  });
+
+  test('a TimeoutError then a 200 recovers', async () => {
+    const s = setup({ routes: { [URL_OF]: [{ error: timeoutError() }, status(200)] } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
+  });
+
+  test('a plain error is still a network error', async () => {
+    const s = setup({ routes: { [URL_OF]: { error: new Error('socket hang up') } }, policy: { maxRetries: 0, retryDelaysMs: [] } });
+    expect(await s.run()).toMatchObject({ kind: 'transport_error', error: 'network', message: 'socket hang up' });
+  });
+
+  test('the caller\'s abort wins over a TimeoutError', async () => {
+    const controller = new AbortController();
+    const s = setup({ signal: controller.signal, fetch: async () => { controller.abort(); throw timeoutError(); } });
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+  });
+});
+
+describe('guardedFetch: an abort that lands while the host is parked is an abort (backlog 173)', () => {
+  test('the limiter answers "parked" after the abort: aborted, not host_unavailable', async () => {
+    const controller = new AbortController();
+    const s = setup({ signal: controller.signal });
+    const until = new Date(s.clock.now().getTime() + 90_000);
+    await s.store.park(HOST, until, s.clock.now());
+    // The caller aborts at the moment the store reads the park.
+    const real = s.store.tryAcquire.bind(s.store);
+    s.store.tryAcquire = async (request) => {
+      controller.abort();
+      return real(request);
+    };
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+    expect(s.fetcher.calls).toEqual([]);
+    await expectBalanced(s);
+  });
+
+  test('a HostParkedError that arrives after the abort is an abort too (any HostPermits)', async () => {
+    const controller = new AbortController();
+    const s = setup({
+      signal: controller.signal,
+      permitsWrap: () => ({
+        acquire: async (host) => {
+          controller.abort();
+          throw new HostParkedError(host, new Date(0));
+        },
+        park: async () => undefined,
+      }),
+    });
+    expect(await s.run()).toEqual({ kind: 'aborted' });
+  });
+
+  test('a park nobody aborted is still host_unavailable', async () => {
+    const s = setup();
+    const until = new Date(s.clock.now().getTime() + 90_000);
+    await s.store.park(HOST, until, s.clock.now());
+    expect(await s.run()).toEqual({ kind: 'host_unavailable', reason: 'parked', until });
+  });
+});
+
+describe('guardedFetch: defaults stay what D3a built', () => {
+  test('without a robots gate in the context the fake allows everything, and the result type is unchanged for a plain 200', async () => {
+    const s = setup({ robots: fakeRobots() });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, retries: 0 });
   });
 });

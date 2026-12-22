@@ -29,7 +29,7 @@ export interface FakeRoute {
   readonly status?: number;
   readonly headers?: Record<string, string>;
   readonly body?: string;
-  /** Reject with this error instead of answering (a network failure; name "TimeoutError" is a timeout). */
+  /** Reject with this error instead of answering (a network failure; `timeoutError()` is a timeout). */
   readonly error?: Error;
   /** Never answer: the request stays open until `signal` aborts, then rejects with the signal's reason. */
   readonly hang?: boolean;
@@ -38,6 +38,11 @@ export interface FakeRoute {
 /** An `AbortError` like the one a real `fetch` rejects with when its signal aborts without a reason. */
 export function abortError(): Error {
   return new DOMException('This operation was aborted', 'AbortError');
+}
+
+/** A `TimeoutError` like the one a real `fetch` rejects with when `AbortSignal.timeout` fires (also what some runtimes throw for their own timers). */
+export function timeoutError(): Error {
+  return new DOMException('The operation timed out', 'TimeoutError');
 }
 
 /**

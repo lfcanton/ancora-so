@@ -14,12 +14,16 @@
  *   answered and parked itself, which is not a failure.
  * - A result that arrives while the breaker is already open (a request that started earlier)
  *   is ignored.
+ * - PROBE OWNERSHIP (backlog 168): `record` takes the `check` result of the request that
+ *   reports. While a half-open probe is in flight, only the probe's own result counts; a late
+ *   result of a request that checked BEFORE the breaker opened (a `neutral` abort, a `success`)
+ *   is ignored, so it can neither hand the probe back (two probes) nor close the breaker.
  */
 import type { EtiquettePolicy } from './policy.ts';
 
 export type BreakerCheck =
   | { readonly kind: 'allow' }
-  /** The cooldown is over: this caller is THE probe and must `record` its result. */
+  /** The cooldown is over: this caller is THE probe and must `record` its result, passing this very object. */
   | { readonly kind: 'probe' }
   | { readonly kind: 'open'; readonly until: Date };
 
@@ -27,7 +31,12 @@ export type BreakerRecord = 'success' | 'failure' | 'neutral';
 
 export interface HostBreaker {
   check(host: string): BreakerCheck;
-  record(host: string, outcome: BreakerRecord): void;
+  /**
+   * `check` is what `check()` answered to the request that now reports (its identity is how the
+   * probe is recognised). Leave it out only for a result that belongs to no request: it is then
+   * never the probe's.
+   */
+  record(host: string, outcome: BreakerRecord, check?: BreakerCheck): void;
 }
 
 interface HostState {
@@ -36,6 +45,8 @@ interface HostState {
   openUntil: number | null;
   probing: boolean;
   probeStartedAt: number;
+  /** The `check` answer that made its caller the probe; null when no probe is in flight. */
+  probeTicket: BreakerCheck | null;
 }
 
 export function createHostBreaker(deps: { readonly now: () => Date; readonly policy: EtiquettePolicy }): HostBreaker {
@@ -43,7 +54,7 @@ export function createHostBreaker(deps: { readonly now: () => Date; readonly pol
   const states = new Map<string, HostState>();
   const stateOf = (host: string): HostState => {
     let state = states.get(host);
-    if (!state) states.set(host, (state = { failures: 0, openUntil: null, probing: false, probeStartedAt: 0 }));
+    if (!state) states.set(host, (state = { failures: 0, openUntil: null, probing: false, probeStartedAt: 0, probeTicket: null }));
     return state;
   };
 
@@ -57,27 +68,35 @@ export function createHostBreaker(deps: { readonly now: () => Date; readonly pol
         // Another caller holds the probe: an estimate of when this host is next worth asking.
         return { kind: 'open', until: new Date(Math.max(nowMs, state.probeStartedAt + policy.breakerCooldownMs)) };
       }
+      const ticket: BreakerCheck = { kind: 'probe' };
       state.probing = true;
       state.probeStartedAt = nowMs;
-      return { kind: 'probe' };
+      state.probeTicket = ticket;
+      return ticket;
     },
 
-    record(host, outcome) {
+    record(host, outcome, check) {
       const state = stateOf(host);
       const nowMs = now().getTime();
       if (state.openUntil !== null && nowMs < state.openUntil) return;
-      if (outcome === 'neutral') {
+      // A probe is in flight and this is not its result: a request that started earlier. Ignored.
+      if (state.probing && check !== state.probeTicket) return;
+      const endProbe = () => {
         state.probing = false;
+        state.probeTicket = null;
+      };
+      if (outcome === 'neutral') {
+        endProbe();
         return;
       }
       if (outcome === 'success') {
         state.failures = 0;
         state.openUntil = null;
-        state.probing = false;
+        endProbe();
         return;
       }
       state.failures += 1;
-      state.probing = false;
+      endProbe();
       if (state.failures >= policy.breakerFailureThreshold) state.openUntil = nowMs + policy.breakerCooldownMs;
     },
   };

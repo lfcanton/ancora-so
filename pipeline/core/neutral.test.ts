@@ -7,8 +7,8 @@
  *    string does not hide the rest of its line).
  * 2. PURE (D2, D3a): no network, database, clock, randomness, timer or `next/*`; every one of
  *    them arrives through injected values. `pipeline/etiquette` has two explicit exceptions:
- *    `realTimers.ts` (timers and randomness, the production side of the injection) and
- *    `pgPermitStore.ts` (the only importer of `pg`).
+ *    `realTimers.ts` (timers and randomness, the production side of the injection) and the two
+ *    importers of `pg`: `pgPermitStore.ts` and `robots/pgRobotsCacheStore.ts` (D3b).
  *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
  *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
  *    `import()` included: backlog 164/165).
@@ -76,7 +76,7 @@ function jsonWithoutTitles(file: string): string[] {
 describe.each(AREAS)('$name is family-neutral', ({ dir }) => {
   const own = sourceFilesOf(dir);
   test('it scans something', () => {
-    expect(own.length).toBeGreaterThanOrEqual(dir === CORE ? 10 : 9);
+    expect(own.length).toBeGreaterThanOrEqual(dir === CORE ? 10 : 18);
   });
 
   test.each(own.map((file) => [relative(dir, file), file]))('no "design" in the code of %s', (_name, file) => {
@@ -154,8 +154,9 @@ export function findImpurities(sourceFile: ts.SourceFile): string[] {
 const ETIQUETTE_ALLOWED_IMPURITIES: Record<string, readonly string[]> = {
   'realTimers.ts': ['setTimeout', 'crypto.randomUUID', 'randomUUID', 'Math.random', 'AbortSignal.timeout'],
 };
-/** The one file of pipeline/etiquette that may import `pg`. */
-const PG_FILE = 'pgPermitStore.ts';
+/** The two files of pipeline/etiquette that may import `pg` (paths relative to `pipeline/etiquette`). */
+const PG_FILES = ['pgPermitStore.ts', 'robots/pgRobotsCacheStore.ts'];
+const etiquettePath = (file: string) => relative(ETIQUETTE, file).split('\\').join('/');
 
 /** Why an import specifier is acceptable for `file` in `area`, or a sentence on why not. */
 function importProblem(area: Area, file: string, name: string): string | null {
@@ -165,8 +166,8 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const target = join(file, '..', name);
     return !relative(CORE, target).startsWith('..') || target === DB_INPUT_HASH ? null : `${name} leaves pipeline/core`;
   }
-  // pipeline/etiquette: itself, pipeline/core, `pg` in one file, `vitest` in test support.
-  if (name === 'pg') return basename(file) === PG_FILE ? null : `only ${PG_FILE} may import pg`;
+  // pipeline/etiquette: itself, pipeline/core, `pg` in two files, `vitest` in test support.
+  if (name === 'pg') return PG_FILES.includes(etiquettePath(file)) ? null : `only ${PG_FILES.join(' and ')} may import pg`;
   if (name === 'vitest') return relative(ETIQUETTE, file).startsWith('testing') ? null : 'vitest is for test support only';
   if (!name.startsWith('.')) return `${name} is not allowed in pipeline/etiquette`;
   const target = join(file, '..', name);
@@ -176,7 +177,7 @@ function importProblem(area: Area, file: string, name: string): string | null {
 
 describe.each(AREAS)('$name is pure', (area) => {
   const own = sourceFilesOf(area.dir);
-  const label = area.dir === CORE ? 'zod, node:crypto, files of pipeline/core and db/inputHash.ts' : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts)';
+  const label = area.dir === CORE ? 'zod, node:crypto, files of pipeline/core and db/inputHash.ts' : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
 
   test.each(own.map((file) => [relative(area.dir, file), file]))(`%s imports only ${label}`, (_name, file) => {
     parse(file).forEachChild((node) => {
@@ -204,17 +205,33 @@ describe('the purity rules of pipeline/etiquette are as narrow as the brief says
     }
   });
 
-  test('only realTimers.ts uses a timer or randomness, and only pgPermitStore.ts imports pg', () => {
+  test('only realTimers.ts uses a timer or randomness, and only the two pg files import pg', () => {
     const own = sourceFilesOf(ETIQUETTE);
     const withImpurity = own.filter((file) => findImpurities(parse(file)).length > 0).map((file) => basename(file));
     expect(withImpurity).toEqual(['realTimers.ts']);
-    const importsPg = own.filter((file) => /from 'pg'/.test(readFileSync(file, 'utf8'))).map((file) => basename(file));
-    expect(importsPg).toEqual([PG_FILE]);
+    const importsPg = own.filter((file) => /from 'pg'/.test(readFileSync(file, 'utf8'))).map(etiquettePath).sort();
+    expect(importsPg).toEqual([...PG_FILES].sort());
   });
 
   test('the allow-list names files that exist', () => {
     const names = sourceFilesOf(ETIQUETTE).map((file) => basename(file));
-    for (const name of [...Object.keys(ETIQUETTE_ALLOWED_IMPURITIES), PG_FILE]) expect(names).toContain(name);
+    const paths = sourceFilesOf(ETIQUETTE).map(etiquettePath);
+    for (const name of Object.keys(ETIQUETTE_ALLOWED_IMPURITIES)) expect(names).toContain(name);
+    for (const path of PG_FILES) expect(paths).toContain(path);
+  });
+
+  test('the robots files are inside the scans (a subfolder cannot hide a file from them)', () => {
+    const paths = sourceFilesOf(ETIQUETTE).map(etiquettePath);
+    for (const path of ['robots/parse.ts', 'robots/gate.ts', 'robots/cacheStore.ts', 'robots/fetchRobots.ts', 'robots/pgRobotsCacheStore.ts', 'testing/robotsCacheStoreContract.ts']) {
+      expect(paths).toContain(path);
+    }
+  });
+
+  test('a pg import anywhere else would be refused', () => {
+    const area = AREAS.find((candidate) => candidate.dir === ETIQUETTE) as Area;
+    expect(importProblem(area, join(ETIQUETTE, 'robots/gate.ts'), 'pg')).toMatch(/may import pg/);
+    expect(importProblem(area, join(ETIQUETTE, 'robots/pgRobotsCacheStore.ts'), 'pg')).toBeNull();
+    expect(importProblem(area, join(ETIQUETTE, 'pgPermitStore.ts'), 'pg')).toBeNull();
   });
 });
 

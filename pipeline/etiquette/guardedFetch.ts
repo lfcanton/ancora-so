@@ -1,27 +1,41 @@
 /**
  * `guardedFetch`: THE one call an adapter makes for a request (architecture §4.7 "Etiquette",
- * contracts C2 amendments e and f). Per attempt, in this order:
+ * contracts C2 amendments e and f). For every URL it fetches, in this order:
  *
- *   abort check -> circuit breaker -> permit acquire -> `fetch` (redirect follow, User-Agent,
- *   a signal that is `ctx.signal` OR the 20 s timeout) -> body read -> permit release (finally)
- *   -> breaker record -> retry rules.
+ *   host check (a programmer error throws) -> abort check -> robots gate -> per attempt: abort
+ *   check -> circuit breaker -> permit acquire -> `fetch` (manual redirects, User-Agent, a signal
+ *   that is `ctx.signal` OR the 20 s timeout) -> capped body read -> permit release (finally) ->
+ *   breaker record -> retry rules. A same-host `https` redirect is a new URL: the whole sequence
+ *   again.
  *
  * It returns `{ kind: 'response' }` for ANY final HTTP status (the adapter keeps its own
  * `http_error` mapping, and its own 404 predicate), or a terminal `FetchResult`: `aborted`,
- * `host_unavailable` (parked or breaker open) and `transport_error` (network or timeout).
- * It never throws an `AbortError`: an abort at any of the three points (permit wait, request
- * and body read, retry sleep) is `aborted`, and a request that timed out on its own timer is a
- * `timeout`, told apart by `ctx.signal.aborted`.
+ * `host_unavailable` (parked or breaker open), `transport_error` (network or timeout),
+ * `body_too_large`, `robots_blocked` and `robots_refresh_failed`. It never throws an
+ * `AbortError`: an abort at any point (robots wait, permit wait, request and body read, retry
+ * sleep) is `aborted`, and a request that timed out on its own timer, or that `fetch` itself
+ * reports as a `TimeoutError`, is a `timeout`, told apart by `ctx.signal.aborted`.
  *
- * THE BODY IS READ INSIDE THE PERMIT AND THE TIMEOUT. The returned `Response` is a buffered copy
- * (status, headers and bytes; `finalUrl` carries the URL after redirects), so a slow body cannot
- * hold more than 4 connections to a host and cannot outlive the 20 s timeout.
+ * THE HOST IS CHECKED (backlog 170). Permits, breaker, parks and robots all key on `board.host`:
+ * a URL on another host would escape every one of them, so `new URL(url).hostname !== board.host`
+ * throws `HostMismatchError` (a bug in the caller, not a condition). Redirects are NEVER
+ * followed by `fetch` itself (`redirect: 'manual'`): `guardedFetch` follows at most
+ * `policy.maxRedirects` (3) hops, and only to an `https` URL on the same host and port, each hop
+ * a full request (robots, breaker, permit). Any other 3xx, a cross-host one included, is handed
+ * back as the final response (the adapter maps it to `http_error`; the classifier: `unexpected_status`).
+ *
+ * THE BODY IS READ INSIDE THE PERMIT AND THE TIMEOUT, AND IT IS CAPPED (backlog 169). It is read
+ * as a stream and cut at `maxResponseBytes` (default `policy.maxResponseBytes`, 5 MiB): a longer
+ * body is `body_too_large`, never buffered whole (`oversize: 'truncate'` hands back the first
+ * bytes instead, flagged `truncated`: what the robots.txt request wants). The returned `Response`
+ * is a buffered copy (status, headers and bytes; `finalUrl` is the URL of the last request), so a
+ * slow body cannot hold more than 4 connections to a host and cannot outlive the 20 s timeout.
  *
  * Retries (within one request): at most `policy.maxRetries` (2), after 1 s then 3 s plus injected
  * jitter, ONLY for a transport error, a timeout, a 502, a 504 and a 503 without a valid
- * `Retry-After`. Never a 429, never a 503 with `Retry-After`, never another 4xx or 5xx, never
- * after an abort. Each retry takes a fresh permit and consults the breaker again; a breaker that
- * opened meanwhile ends the request as `host_unavailable`.
+ * `Retry-After`. Never a 429, never a 503 with `Retry-After`, never another 4xx or 5xx, never an
+ * oversize body, never after an abort. Each retry takes a fresh permit and consults the breaker
+ * again; a breaker that opened meanwhile ends the request as `host_unavailable`.
  *
  * A final 429, or a 503 with a valid `Retry-After`, parks the HOST for the header window (same
  * `parseRetryAfter`, floored at `minRateLimitWaitMs`, never capped, also when it exceeds
@@ -32,8 +46,8 @@
 import type { BoardRef, FetchContext, FetchResult, PermitHandle } from '../core/adapter.ts';
 import { DEFAULT_POLICY, type FetchPolicy } from '../core/policy.ts';
 import { parseRetryAfter } from '../core/retryAfter.ts';
-import type { BreakerRecord, HostBreaker } from './breaker.ts';
-import { HostParkedError, isAbortError } from './errors.ts';
+import type { BreakerCheck, BreakerRecord, HostBreaker } from './breaker.ts';
+import { HostMismatchError, HostParkedError, isAbortError } from './errors.ts';
 import type { Sleep } from './limiter.ts';
 import { jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
 
@@ -49,27 +63,126 @@ export interface GuardDeps {
   readonly fetchPolicy?: FetchPolicy;
 }
 
+/** What differs for one call; every field is optional and the defaults are an adapter's. */
+export interface GuardOptions {
+  /** Skip the robots gate for this call. Only the robots.txt request itself sets it (no recursion). */
+  readonly skipRobots?: boolean;
+  /** The body byte cap; default `policy.maxResponseBytes`. */
+  readonly maxResponseBytes?: number;
+  /** A body above the cap is `body_too_large` (default) or is cut there and handed back flagged `truncated`. */
+  readonly oversize?: 'fail' | 'truncate';
+}
+
 export type GuardedResult =
   | {
       readonly kind: 'response';
       /** A buffered copy: safe to read after the permit is gone. */
       readonly response: Response;
-      /** The URL after redirects (`response.url` of the real response). */
+      /** The URL of the last request (after any same-host redirect). */
       readonly finalUrl: string;
-      /** Retries used by this request (0, 1 or 2). */
+      /** Retries used by this request, redirect hops included. */
       readonly retries: number;
+      /** The body was longer than the cap and was cut there (`oversize: 'truncate'` only). */
+      readonly truncated: boolean;
     }
-  | Extract<FetchResult, { kind: 'aborted' | 'host_unavailable' | 'transport_error' }>;
+  | Extract<
+      FetchResult,
+      { kind: 'aborted' | 'host_unavailable' | 'transport_error' | 'body_too_large' | 'robots_blocked' | 'robots_refresh_failed' }
+    >;
 
 /** Statuses a `Response` cannot be built with a body for. */
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
+/** The redirects `guardedFetch` may follow (a Location header is also needed). */
+const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
 
 type Attempt =
-  | { readonly t: 'response'; readonly response: Response; readonly finalUrl: string; readonly retryable: boolean }
+  | { readonly t: 'response'; readonly response: Response; readonly finalUrl: string; readonly retryable: boolean; readonly truncated: boolean }
   | { readonly t: 'transport'; readonly error: 'network' | 'timeout'; readonly message: string }
+  | { readonly t: 'too_large'; readonly limitBytes: number }
   | { readonly t: 'done'; readonly result: Extract<FetchResult, { kind: 'aborted' | 'host_unavailable' }> };
 
 const ABORTED: Attempt = { t: 'done', result: { kind: 'aborted' } };
+
+/** A `TimeoutError` out of `fetch` itself (a runtime's own timer), as opposed to our timeout signal. */
+function isTimeoutError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'TimeoutError';
+}
+
+interface BodyRead {
+  readonly bytes: Uint8Array | null;
+  readonly truncated: boolean;
+  readonly tooLarge: boolean;
+}
+
+/** Reads `response` as a stream, never holding more than `limit` bytes. */
+async function readCapped(response: Response, limit: number, mode: 'fail' | 'truncate'): Promise<BodyRead> {
+  if (NULL_BODY_STATUS.has(response.status)) return { bytes: null, truncated: false, tooLarge: false };
+  const body = response.body;
+  if (body === null) return { bytes: new Uint8Array(0), truncated: false, tooLarge: false };
+  const declared = Number(response.headers.get('content-length'));
+  if (mode === 'fail' && Number.isFinite(declared) && declared > limit) {
+    await body.cancel().catch(() => undefined);
+    return { bytes: null, truncated: false, tooLarge: true };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const room = limit - total;
+    if (value.byteLength > room) {
+      await reader.cancel().catch(() => undefined);
+      if (mode === 'fail') return { bytes: null, truncated: false, tooLarge: true };
+      chunks.push(value.subarray(0, room));
+      total = limit;
+      return { bytes: join(chunks, total), truncated: true, tooLarge: false };
+    }
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  return { bytes: join(chunks, total), truncated: false, tooLarge: false };
+}
+
+function join(chunks: Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out;
+}
+
+/** The URL and request to follow a redirect `response` with, or null when it is not one we follow. */
+function followTarget(
+  response: Response,
+  from: string,
+  init: RequestInit | undefined,
+  boardHost: string,
+): { readonly url: string; readonly init: RequestInit | undefined } | null {
+  if (!REDIRECT_STATUS.has(response.status)) return null;
+  const location = response.headers.get('location');
+  if (location === null || location.trim() === '') return null;
+  let target: URL;
+  let origin: URL;
+  try {
+    origin = new URL(from);
+    target = new URL(location, origin);
+  } catch {
+    return null;
+  }
+  if (target.protocol !== 'https:' || target.hostname !== boardHost || target.host !== origin.host) return null;
+  if (target.username !== '' || target.password !== '') return null;
+  target.hash = '';
+  const method = (init?.method ?? 'GET').toUpperCase();
+  // 303 always becomes a GET; 301 and 302 turn a POST into one (the browsers' rule). 307 and 308 repeat the request.
+  const toGet = response.status === 303 ? method !== 'GET' && method !== 'HEAD' : (response.status === 301 || response.status === 302) && method === 'POST';
+  if (!toGet) return { url: target.href, init };
+  const rest: RequestInit = { ...init, method: 'GET' };
+  delete rest.body;
+  return { url: target.href, init: rest };
+}
 
 export async function guardedFetch(
   ctx: FetchContext,
@@ -77,16 +190,21 @@ export async function guardedFetch(
   url: string,
   init: RequestInit | undefined,
   deps: GuardDeps,
+  options: GuardOptions = {},
 ): Promise<GuardedResult> {
   const { policy } = deps;
   const host = board.host;
+  const urlHost = new URL(url).hostname;
+  if (urlHost !== host) throw new HostMismatchError(host, urlHost);
   const draw = deps.jitter ?? (() => 0);
   const fetchPolicy = deps.fetchPolicy ?? DEFAULT_POLICY;
+  const limit = options.maxResponseBytes ?? policy.maxResponseBytes;
+  const oversize = options.oversize ?? 'fail';
 
   /** One attempt: breaker, permit, request, body, park. Every exit gives the breaker its answer. */
-  async function attempt(): Promise<Attempt> {
+  async function attempt(target: string, request: RequestInit | undefined): Promise<Attempt> {
     if (ctx.signal.aborted) return ABORTED;
-    const check = deps.breaker.check(host);
+    const check: BreakerCheck = deps.breaker.check(host);
     if (check.kind === 'open') return { t: 'done', result: { kind: 'host_unavailable', reason: 'breaker_open', until: check.until } };
 
     // Anything that leaves without a verdict (an abort, a parked host, a throw) is `neutral`:
@@ -97,30 +215,31 @@ export async function guardedFetch(
       try {
         permit = await ctx.permits.acquire(host, ctx.signal);
       } catch (error) {
+        // An abort that landed while the limiter answered "parked" is an abort (backlog 173).
+        if (ctx.signal.aborted) return ABORTED;
         if (error instanceof HostParkedError) {
           return { t: 'done', result: { kind: 'host_unavailable', reason: 'parked', until: error.until } };
         }
-        if (ctx.signal.aborted || isAbortError(error)) return ABORTED;
+        if (isAbortError(error)) return ABORTED;
         throw error;
       }
       try {
         const timeout = deps.timeoutSignal(policy.requestTimeoutMs);
-        const headers = new Headers(init?.headers);
+        const headers = new Headers(request?.headers);
         headers.set('user-agent', USER_AGENT);
         let real: Response;
-        let bytes: ArrayBuffer | null;
+        let read: BodyRead;
         try {
-          real = await ctx.fetch(url, { ...init, headers, redirect: 'follow', signal: AbortSignal.any([ctx.signal, timeout]) });
-          bytes = NULL_BODY_STATUS.has(real.status) ? null : await real.arrayBuffer();
+          real = await ctx.fetch(target, { ...request, headers, redirect: 'manual', signal: AbortSignal.any([ctx.signal, timeout]) });
+          read = await readCapped(real, limit, oversize);
         } catch (error) {
           if (ctx.signal.aborted) return ABORTED;
           verdict = 'failure';
-          if (timeout.aborted) return { t: 'transport', error: 'timeout', message: `no complete response within ${policy.requestTimeoutMs} ms` };
+          if (timeout.aborted || isTimeoutError(error)) return { t: 'transport', error: 'timeout', message: `no complete response within ${policy.requestTimeoutMs} ms` };
           return { t: 'transport', error: 'network', message: error instanceof Error ? error.message : String(error) };
         }
 
         const status = real.status;
-        const response = new Response(bytes, { status, statusText: real.statusText, headers: real.headers });
         const retryAfter = parseRetryAfter(real.headers.get('retry-after'), ctx.now());
         const handledByPark = status === 429 || (status === 503 && retryAfter.kind === 'delay');
         if (handledByPark) {
@@ -132,32 +251,71 @@ export async function guardedFetch(
         } else {
           verdict = status >= 500 ? 'failure' : 'success';
         }
+        // The host answered, so the breaker hears about it even when the body was too big to keep.
+        if (read.tooLarge) return { t: 'too_large', limitBytes: limit };
+        const response = new Response(read.bytes as BodyInit | null, { status, statusText: real.statusText, headers: real.headers });
         const retryable = status === 502 || status === 504 || (status === 503 && !handledByPark);
-        return { t: 'response', response, finalUrl: real.url || url, retryable };
+        return { t: 'response', response, finalUrl: real.url || target, retryable, truncated: read.truncated };
       } finally {
         await permit.release();
       }
     } finally {
-      deps.breaker.record(host, verdict);
+      deps.breaker.record(host, verdict, check);
     }
   }
 
+  /** The robots gate for one URL: null to go on, or the result that ends the request. */
+  async function robotsStep(target: string): Promise<GuardedResult | null> {
+    if (options.skipRobots === true) return null;
+    if (ctx.signal.aborted) return { kind: 'aborted' };
+    const decision = await ctx.robots.check(target, ctx.signal);
+    switch (decision.kind) {
+      case 'allowed':
+        return null;
+      case 'disallowed':
+        return { kind: 'robots_blocked' };
+      case 'refresh_failed_expired':
+        return { kind: 'robots_refresh_failed' };
+      case 'aborted':
+        return { kind: 'aborted' };
+    }
+  }
+
+  /** One URL: the robots gate, then the attempts and their retries. */
+  async function request(target: string, requestInit: RequestInit | undefined, retriesSoFar: number): Promise<GuardedResult> {
+    const blocked = await robotsStep(target);
+    if (blocked) return blocked;
+    let retries = retriesSoFar;
+    for (;;) {
+      const outcome = await attempt(target, requestInit);
+      if (outcome.t === 'done') return outcome.result;
+      if (outcome.t === 'too_large') return { kind: 'body_too_large', limitBytes: outcome.limitBytes };
+      const retryable = outcome.t === 'transport' || outcome.retryable;
+      if (!retryable || retries - retriesSoFar >= policy.maxRetries) {
+        return outcome.t === 'response'
+          ? { kind: 'response', response: outcome.response, finalUrl: outcome.finalUrl, retries, truncated: outcome.truncated }
+          : { kind: 'transport_error', error: outcome.error, message: outcome.message };
+      }
+      try {
+        await deps.sleep(jittered(policy.retryDelaysMs[retries - retriesSoFar], draw(), policy), ctx.signal);
+      } catch (error) {
+        if (ctx.signal.aborted) return { kind: 'aborted' };
+        throw error;
+      }
+      retries += 1;
+    }
+  }
+
+  let current = url;
+  let currentInit = init;
   let retries = 0;
-  for (;;) {
-    const outcome = await attempt();
-    if (outcome.t === 'done') return outcome.result;
-    const retryable = outcome.t === 'transport' || outcome.retryable;
-    if (!retryable || retries >= policy.maxRetries) {
-      return outcome.t === 'response'
-        ? { kind: 'response', response: outcome.response, finalUrl: outcome.finalUrl, retries }
-        : { kind: 'transport_error', error: outcome.error, message: outcome.message };
-    }
-    try {
-      await deps.sleep(jittered(policy.retryDelaysMs[retries], draw(), policy), ctx.signal);
-    } catch (error) {
-      if (ctx.signal.aborted) return { kind: 'aborted' };
-      throw error;
-    }
-    retries += 1;
+  for (let hops = 0; ; hops += 1) {
+    const result = await request(current, currentInit, retries);
+    if (result.kind !== 'response' || hops >= policy.maxRedirects) return result;
+    const next = followTarget(result.response, current, currentInit, host);
+    if (next === null) return result;
+    retries = result.retries;
+    current = next.url;
+    currentInit = next.init;
   }
 }

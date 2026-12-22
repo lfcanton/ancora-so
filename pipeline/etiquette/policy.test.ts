@@ -11,6 +11,11 @@ describe('the etiquette policy (architecture §4.7)', () => {
       retryDelaysMs: [1_000, 3_000],
       breakerFailureThreshold: 5,
       breakerCooldownMs: 15 * 60_000,
+      maxRedirects: 3,
+      maxResponseBytes: 5 * 1024 * 1024,
+      robotsTtlMs: 24 * 3_600_000,
+      robotsFailureBackoffMs: 5 * 60_000,
+      maxRobotsBytes: 500 * 1024,
     });
     expect(Object.isFrozen(DEFAULT_ETIQUETTE)).toBe(true);
     expect(Object.isFrozen(DEFAULT_ETIQUETTE.retryDelaysMs)).toBe(true);
@@ -46,10 +51,22 @@ describe('the etiquette policy (architecture §4.7)', () => {
     ['a negative retry delay', { retryDelaysMs: [-1, 3_000] }],
     ['breakerFailureThreshold 0', { breakerFailureThreshold: 0 }],
     ['breakerCooldownMs 0', { breakerCooldownMs: 0 }],
+    ['maxRedirects negative', { maxRedirects: -1 }],
+    ['maxRedirects 1.5', { maxRedirects: 1.5 }],
+    ['maxResponseBytes 0', { maxResponseBytes: 0 }],
+    ['maxResponseBytes 1.5', { maxResponseBytes: 1.5 }],
+    ['robotsTtlMs 0', { robotsTtlMs: 0 }],
+    ['robotsFailureBackoffMs NaN', { robotsFailureBackoffMs: Number.NaN }],
+    ['maxRobotsBytes 0', { maxRobotsBytes: 0 }],
+    ['maxRobotsBytes above what the cache column holds', { maxRobotsBytes: 524_289 }],
     ['a permit TTL not longer than the timeout', { permitTtlMs: 20_000 }],
     ['a timeout longer than the permit TTL', { requestTimeoutMs: 90_000 }],
   ])('rejects %s', (_name, overrides) => {
     expect(() => makeEtiquettePolicy(overrides as Partial<EtiquettePolicy>)).toThrow(RangeError);
+  });
+
+  test('zero redirects is allowed (every 3xx is then the final response)', () => {
+    expect(makeEtiquettePolicy({ maxRedirects: 0 }).maxRedirects).toBe(0);
   });
 
   test('zero retries is allowed (the delays list may then be empty)', () => {

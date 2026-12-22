@@ -121,6 +121,8 @@ const cases: Case[] = [
   { id: 'R5-599', name: '599', result: httpError(599), expect: { ...FAILED, reason: 'server_error' } },
   { id: 'R5-timeout', name: 'timeout', result: { kind: 'transport_error', error: 'timeout', message: '20 s' }, expect: { ...FAILED, reason: 'timeout' } },
   { id: 'R5-network', name: 'network error', result: { kind: 'transport_error', error: 'network', message: 'ECONNRESET' }, expect: { ...FAILED, reason: 'network_error' } },
+  { id: 'R5-too-large', name: 'a body above the byte cap (D3b): failed on the ladder, nothing about the board changed', result: { kind: 'body_too_large', limitBytes: 5_242_880 }, expect: { ...FAILED, reason: 'body_too_large', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
+  { id: 'R5-too-large-ladder-2', name: 'an oversize body on the second failure in a row waits 6 h', board: { consecutiveFailures: 1 }, result: { kind: 'body_too_large', limitBytes: 5_242_880 }, expect: { ...FAILED, reason: 'body_too_large', retry: { kind: 'backoff', step: 2, afterMs: 6 * HOUR } } },
   { id: 'R5-500-ladder-3', name: '500 on the third failure in a row', board: { consecutiveFailures: 2 }, result: httpError(500), expect: { ...FAILED, retry: { kind: 'backoff', step: 3, afterMs: 24 * HOUR } } },
   { id: 'R5-500-ladder-9', name: '500 after many failures stays at 24 h', board: { consecutiveFailures: 9 }, result: httpError(500), expect: { ...FAILED, retry: { kind: 'backoff', step: 3, afterMs: 24 * HOUR } } },
   { id: 'R5-nan-failures', name: 'a nonsense failure counter reads as 0', board: { consecutiveFailures: Number.NaN }, result: httpError(500), expect: { ...FAILED, retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },

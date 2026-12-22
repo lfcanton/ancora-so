@@ -1,7 +1,7 @@
 /**
  * The adapter interface (D2). INTERFACES AND TYPES ONLY: the adapters themselves are D7 and
  * later; the per-host limiter that implements `HostPermits` is `pipeline/etiquette` (D3a) and
- * the robots cache that implements `RobotsGate` is D3b. Nothing here touches the network, a
+ * the robots cache that implements `RobotsGate` is D3b (`pipeline/etiquette/robots`). Nothing here touches the network, a
  * clock or randomness: everything arrives through `FetchContext`.
  */
 import type { RawPosting } from './rawPosting.ts';
@@ -41,14 +41,20 @@ export interface HostPermits {
   park(host: string, until: Date): Promise<void>;
 }
 
+/**
+ * `detail` is a human sentence for the run summary. `crawlDelaySeconds` is set when the host's
+ * robots.txt states a `Crawl-delay` for us: it is reported, never acted on (the Lead decides).
+ */
 export type RobotsDecision =
-  | { readonly kind: 'allowed' }
+  | { readonly kind: 'allowed'; readonly crawlDelaySeconds?: number; readonly detail?: string }
   /** robots.txt now disallows our path (C2: blocked). */
-  | { readonly kind: 'disallowed' }
+  | { readonly kind: 'disallowed'; readonly crawlDelaySeconds?: number; readonly detail?: string }
   /** The refresh failed and the cached rules are expired (C2: defer). */
-  | { readonly kind: 'refresh_failed_expired' };
+  | { readonly kind: 'refresh_failed_expired'; readonly detail?: string }
+  /** The caller's signal aborted before there was an answer. Never thrown: a typed result. */
+  | { readonly kind: 'aborted' };
 
-/** D3 implements this with the 24 h robots cache. */
+/** D3b implements this with the 24 h robots cache (`pipeline/etiquette/robots/gate.ts`). */
 export interface RobotsGate {
   check(url: string, signal: AbortSignal): Promise<RobotsDecision>;
 }
@@ -116,6 +122,8 @@ export type FetchResult =
       readonly definitiveNotFound: boolean;
     }
   | { readonly kind: 'transport_error'; readonly error: 'network' | 'timeout'; readonly message: string }
+  /** D3b: the body is larger than `maxResponseBytes`; it was cut off, never buffered whole. Class `failed`. */
+  | { readonly kind: 'body_too_large'; readonly limitBytes: number }
   | { readonly kind: 'robots_blocked' }
   | { readonly kind: 'robots_refresh_failed' }
   | { readonly kind: 'aborted' }

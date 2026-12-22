@@ -20,3 +20,19 @@ export class HostParkedError extends Error {
     this.until = until;
   }
 }
+
+/**
+ * A programmer error, never a runtime condition: `guardedFetch` was asked to request a URL whose
+ * host is not the host of the board it was given (permits, breaker, parks and robots all key on
+ * `board.host`, so a different host would escape every one of them). Backlog 170.
+ */
+export class HostMismatchError extends Error {
+  readonly boardHost: string;
+  readonly urlHost: string;
+  constructor(boardHost: string, urlHost: string) {
+    super(`guardedFetch: the URL host "${urlHost}" is not the board host "${boardHost}"`);
+    this.name = 'HostMismatchError';
+    this.boardHost = boardHost;
+    this.urlHost = urlHost;
+  }
+}
