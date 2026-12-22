@@ -5,6 +5,11 @@
  *    the code or fixtures, except inside comments and inside test titles. Like D1a did
  *    for SQL. Comments are skipped by walking the TypeScript syntax tree (a "//" inside a URL
  *    string does not hide the rest of its line).
+ *    `pipeline/adapters` (D7b) is scanned the same way for its NON-test `.ts` files. The recorded JSON
+ *    fixtures in the `fixtures` folder of each adapter are third-party data (a real company's own job
+ *    titles and department names) and are exempt: the scan reads `.ts` files only, on purpose. The
+ *    exemption is enforced (D7b-6): a `.json` file anywhere under `pipeline/adapters` must sit under a
+ *    `fixtures` directory, or the scan fails (`jsonOutsideFixtures`).
  * 2. PURE (D2, D3a): no network, database, clock, randomness, timer or `next/*`; every one of
  *    them arrives through injected values. `pipeline/etiquette` has two explicit exceptions:
  *    `realTimers.ts` (timers and randomness, the production side of the injection) and the two
@@ -39,6 +44,7 @@ const LIFECYCLE = join(CORE, '../lifecycle');
 const ACCEPTANCE = join(CORE, '../acceptance');
 const COMMIT = join(CORE, '../commit');
 const CLAIM = join(CORE, '../claim');
+const ADAPTERS = join(CORE, '../adapters');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
 const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
 const DB_POSTINGS_SCHEMA = join(CORE, '../../db/schema/postings.ts');
@@ -55,8 +61,9 @@ const AREAS: Area[] = [
   { name: 'pipeline/acceptance', dir: ACCEPTANCE },
   { name: 'pipeline/commit', dir: COMMIT },
   { name: 'pipeline/claim', dir: CLAIM },
+  { name: 'pipeline/adapters', dir: ADAPTERS },
 ];
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 8 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -227,6 +234,13 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const inside = [CLAIM, CORE, SCHEDULING].some((dir) => !relative(dir, target).startsWith('..'));
     return inside ? null : `${name} leaves pipeline/claim and the machines it composes`;
   }
+  if (area.dir === ADAPTERS) {
+    // pipeline/adapters: itself, pipeline/core and pipeline/etiquette (the guarded request, and its test doubles). No `pg`, no allow-list.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/adapters`;
+    const target = join(file, '..', name);
+    const inside = [ADAPTERS, CORE, ETIQUETTE].some((dir) => !relative(dir, target).startsWith('..'));
+    return inside ? null : `${name} leaves pipeline/adapters, pipeline/core and pipeline/etiquette`;
+  }
   // pipeline/etiquette: itself, pipeline/core, `pg` in two files, `vitest` in test support.
   if (name === 'pg') return PG_FILES.includes(etiquettePath(file)) ? null : `only ${PG_FILES.join(' and ')} may import pg`;
   if (name === 'vitest') return relative(ETIQUETTE, file).startsWith('testing') ? null : 'vitest is for test support only';
@@ -251,6 +265,8 @@ describe.each(AREAS)('$name is pure', (area) => {
               ? 'files of pipeline/commit, core, scheduling, lifecycle and acceptance (no pg)'
               : area.dir === CLAIM
                 ? 'files of pipeline/claim, core and scheduling, and db/schema/boards.ts (no pg)'
+                : area.dir === ADAPTERS
+                  ? 'files of pipeline/adapters, pipeline/core and pipeline/etiquette (no pg)'
                 : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
 
   test.each(own.map((file) => [relative(area.dir, file), file]))(`%s imports only ${label}`, (_name, file) => {
@@ -464,6 +480,76 @@ describe('pipeline/claim (D6) is as narrow as the brief says', () => {
       parse(file).forEachChild((node) => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
           expect(join(file, '..', node.moduleSpecifier.text).startsWith(CLAIM), `${relative(CORE, file)} imports claim`).toBe(false);
+        }
+      });
+    }
+  });
+});
+
+/** The JSON files of `files` (paths relative to `root`) that are NOT under a `fixtures` directory: the exemption covers recorded data only. */
+export function jsonOutsideFixtures(root: string, files: readonly string[]): string[] {
+  return files
+    .filter((file) => file.toLowerCase().endsWith('.json'))
+    .map((file) => relative(root, file).split('\\').join('/'))
+    .filter((path) => !path.split('/').slice(0, -1).includes('fixtures'));
+}
+
+describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
+  const adapters = AREAS.find((candidate) => candidate.dir === ADAPTERS) as Area;
+  const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
+
+  test('the scan covers the files of the row, with no allow-list for impurities', () => {
+    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'index.ts']) {
+      expect(own(ADAPTERS)).toContain(name);
+    }
+    expect(sourceFilesOf(ADAPTERS).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('JSON is allowed only under a fixtures directory (D7b-6): the neutrality exemption covers recorded data and nothing else', () => {
+    const all = walk(ADAPTERS);
+    expect(all.filter((file) => file.endsWith('.json')).length).toBeGreaterThan(0);
+    expect(jsonOutsideFixtures(ADAPTERS, all)).toEqual([]);
+  });
+
+  test('the detector sees a scratch JSON beside an adapter, and in a folder that only looks like fixtures', () => {
+    const root = join(ADAPTERS, '..', 'scratch-adapters'); // nothing is read: only path strings
+    const files = [
+      join(root, 'greenhouse/fixtures/real-index.json'), // recorded data: fine
+      join(root, 'greenhouse/fixtures/nested/deeper/case.json'), // under fixtures at any depth: fine
+      join(root, 'greenhouse/fixtures/notes.md'), // not JSON: not this scan's business
+      join(root, 'greenhouse/department-map.json'), // beside the adapter: refused
+      join(root, 'common/data.JSON'), // any case: refused
+      join(root, 'greenhouse/testing/cases.json'), // a testing folder is not fixtures: refused
+      join(root, 'greenhouse/my-fixtures/case.json'), // a name that merely contains the word: refused
+      join(root, 'fixtures.json'), // a file named fixtures is not a directory: refused
+    ];
+    expect(jsonOutsideFixtures(root, files)).toEqual(['greenhouse/department-map.json', 'common/data.JSON', 'greenhouse/testing/cases.json', 'greenhouse/my-fixtures/case.json', 'fixtures.json']);
+  });
+
+  test('no file of pipeline/adapters imports pg, vitest, the file system or a network module (the fixtures are read by the tests)', () => {
+    const importsOutside = sourceFilesOf(ADAPTERS).filter((file) => /from 'pg'|require\('pg'\)|from 'vitest'|from 'node:|from 'fs'|from 'http/.test(readFileSync(file, 'utf8')));
+    expect(importsOutside.map((file) => relative(ADAPTERS, file))).toEqual([]);
+  });
+
+  test('adapters may import core and etiquette (and their test doubles), never pg, commit, scheduling or the rest of db/', () => {
+    const file = join(ADAPTERS, 'greenhouse/adapter.ts');
+    for (const ok of ['../../core/adapter.ts', '../../etiquette/guardedFetch.ts', '../../etiquette/testing/helpers.ts', './parse.ts', '../common/htmlText.ts']) {
+      expect(importProblem(adapters, file, ok), ok).toBeNull();
+    }
+    expect(importProblem(adapters, file, 'pg')).toMatch(/not allowed/);
+    expect(importProblem(adapters, file, 'node:fs')).toMatch(/not allowed/);
+    expect(importProblem(adapters, file, '../../commit/types.ts')).toMatch(/leaves pipeline\/adapters/);
+    expect(importProblem(adapters, file, '../../scheduling/tier.ts')).toMatch(/leaves pipeline\/adapters/);
+    expect(importProblem(adapters, file, '../../claim/types.ts')).toMatch(/leaves pipeline\/adapters/);
+    expect(importProblem(adapters, file, '../../../db/migrate.ts')).toMatch(/leaves pipeline\/adapters/);
+  });
+
+  test('the dependency points one way: nothing below imports adapters', () => {
+    const below = [...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE), ...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT), ...sourceFilesOf(CLAIM)];
+    for (const file of below) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(ADAPTERS), `${relative(CORE, file)} imports adapters`).toBe(false);
         }
       });
     }

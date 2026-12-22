@@ -4186,3 +4186,132 @@ No open should findings from this round. D7a-1 remains deferred by the Lead.
 **Docs:** contracts C2/C3 amendments ae, af, ag; backlog 169, 170, 171, 175, 185 closed, new 194 to 198.
 
 **Unproven:** a real Greenhouse feed (D7b), more than one process (the `known` snapshot races a second writer; it surfaces as `UnchangedMismatchError`), a network database.
+
+## Row D7b (Checker, 2026-12-22)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Both exit 0. Lint emitted no warnings. |
+| `npm test -- --maxWorkers=2` | 155 files, 3,616 passed, 1 skipped. |
+| `npm run check:stories` | 50 of 50 component files have a sibling story. |
+| `npm run test:db` | 13 files, 390 passed. |
+| `npm run test:db -- pipeline/adapters/greenhouse/endToEnd.db.test.ts` | 15 passed again. |
+| Same DB suite with two mutations in a scratch copy | Exit 1 for both. All unchanged fails on the first insert with `UnchangedMismatchError`. All new makes 8 requests where poll 2 expects 1 and breaks the changed- and missing-job request counts. |
+| Scratch DB and Node probes | Confirmed the missing-description write, core URL round trip, 404 classification, stream abort and timeout, date parsing, text conversion, and the 152-title audit. |
+| Scratch `neutral.test.ts` mutations | Global `fetch`, `Date.now()`, `setTimeout`, `import 'pg'` and a production string containing `design` each fail. JSON beside the adapter and JSON under `fixtures/` both pass. |
+
+Test commands used `nice -n 10` and at most two Vitest workers. The adapter used fakes, and the database checks used the local test harness.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D7b-1 | **Must** | `pipeline/adapters/greenhouse/adapter.ts:62–72`, `pipeline/etiquette/guardedFetch.ts:258` | The index probe can count two kinds of unconfirmed 404 toward `gone`. A same-host redirect from the index to a detail URL followed by the captured 404 yields `not_found_definitive`. The adapter discards `finalUrl`. A 404 whose first 2,000 characters are the captured JSON plus padding also becomes definitive when trailing text makes the complete body invalid JSON. Require board-endpoint provenance and a complete body within the probe cap. |
+| D7b-2 | **Must** | `pipeline/adapters/greenhouse/parse.ts:150–154`, `pipeline/adapters/greenhouse/posting.ts:29–34`, `pipeline/commit/postingWrites.ts:104–110` | A changed detail with its `content` key omitted passes as a complete observation. In scratch Postgres it renewed the receipt, cleared an existing excerpt and hash, stored the new revision, and hid the posting from `visible_postings`. The next poll made one request and skipped the detail. Decision 5 explicitly maps an absent key to empty, which conflicts with the review's description-preservation gate. Resolve that rule before merge. An explicit empty description can represent a confirmed source edit. |
+| D7b-3 | **Must** | `pipeline/adapters/common/htmlText.ts:24–43`, `:55–117` | Valid HTML can leak markup or lose real text. `<a title="x > y">link</a>` yields `y">link`. The raw-text matcher treats `</script-extra>` as the end of a script, exposing script text, and treats `<script-custom>` as a script, deleting its visible text. The numeric entity scan also leaves valid zero-padded references such as `&#000000065;` encoded. Preserve quote boundaries, full tag names and valid numeric references while keeping the scan linear. |
+| D7b-4 | **Must** | `pipeline/adapters/greenhouse/parse.ts:60–61`, `:82–88` | The ISO pattern and `Date.parse` accept an impossible calendar date. `2026-02-30T10:01:00Z` becomes March 2 with precision `exact`. Validate the calendar date before converting the supplied offset. |
+| D7b-5 | **Must** | `pipeline/adapters/greenhouse/parse.ts:91–107` | Two parser rules diverge from decisions 2 and 5. A whitespace-only `location.name` becomes null before the verbatim `RawPosting` mapping. A finite numeric `requisition_id` such as `342.5` fails the whole board even though the brief accepts numbers. The Lead should explicitly settle an integer-only identifier rule if that constraint is intended. |
+| D7b-6 | Should | `pipeline/core/neutral.test.ts:71–74`, `:114–126` | The code scans cover the adapter. JSON is omitted everywhere under it. A scratch JSON with a family-specific department passes outside `fixtures/` too, so placement of the recorded-data exemption is unenforced. |
+| D7b-7 | Should | `pipeline/adapters/common/htmlText.ts:47`, `:115–117` | Adjacent table cells are concatenated, so two separate facts `A` and `B` become `AB`. Current output follows decision 6's listed breaks. Add cell separation to the shared helper's backlog. |
+| D7b-8 | Should | `db/schema/postings.ts:43–71`, `pipeline/commit/columns.ts:55–68`, `docs/contracts.md:89–94`, `docs/plan.md:53`, `:74` | The adapter and normalizer supply requisition ID and date precision. Architecture §3 and the current write schema store only the nullable instant. Persist requisition ID in D9 so C4 can cluster by corroborated identity. Arrange a refetch for preexisting rows whose cached stamps would skip that new write. Preserve date precision by D26d, when Workday introduces day-level dates, and carry it into the D14a projection when that source is enabled. Greenhouse supplies exact or unknown, both recoverable from the nullable instant. |
+| D7b-9 | Note | `pipeline/core/rawPosting.ts:20–21`, `:49–54`, `pipeline/core/url.ts:25–49` | A 501-character detail title yields `validation_failed` with `invalid_posting`, and the whole board fails under C2(d). Keep this fail-closed behavior unless the Lead changes the contract. Backlog 164's known URL case was reproduced in Postgres. A lone surrogate passes validation and is stored as U+FFFD in both URLs. Update 164 with this round-trip evidence. |
+
+### Judgement of the Builder's ambiguities
+
+- Require an explicit offset for an `exact` Greenhouse timestamp. The capture has offsets, and treating an offset-less date-time as a valid instant would make it machine-dependent. Keep `schema_changed` for ambiguous date-times and document the narrower contract. A date-only value could use `day` once the source supports that shape. D7b-4 covers a separate calendar validation defect. `2026-12-03T00:13:59+05:30` correctly becomes `2026-12-02T18:43:59.000Z`. An absent or null date is unknown.
+- Compact and reserialized 404 JSON both work. For a real `Retry-After` delay, a detail 429 or 503 parks the host without requesting another job. An invalid 503 header triggers the guard's two retries under C2, then `server_error` if it persists. The Builder's “at once” claim for that special case fails at the HTTP request level.
+- Absent location maps to unknown. Ordinary `location.name` text and surrounding spaces survive intact, and departments keep order with duplicates removed. Blank named locations are D7b-5. Derived descriptions can remove actual NUL and repair lone surrogates. NUL in title, location, requisition or revision of a fetched detail fails validation for the board. The 300 KB probe kept exactly 100,000 code points, including a complete emoji at the boundary, and the result passed `isWellFormed()`.
+- Collapsing consecutive block closes and using a plain bullet for nested items fit the text contract. A bare comparison character stays text. Unterminated comments and tag prefixes currently remain literal, including unfinished `<script` text. Distinguish recognizable incomplete markup from literal text when addressing D7b-3. Adjacent table cells are D7b-7.
+- D7b-8 is a persistence gap in later rows. D7b meets the mapping requirement, and the D7b database test proves the exact posting instant is stored. The schema and commit both omit the other two values.
+
+#### cleanTitle audit (backlog 163)
+
+Ran `cleanTitle` on all 152 captured title/location pairs. There were 48 changes, comprising 36 location removals and 12 whitespace-only changes. All 152 were idempotent on a second pass. The Builder's total was right, but the split of 28 and 8 omitted 12 changes from its judgement. Each role below lost only the parenthesized location shown in its row. The two New York removals match the posting's combined `New York, NY • United States` location. All 36 removals are appropriate.
+
+| Location removed | Clean titles |
+|---|---|
+| Bengaluru, India | Account Executive, Enterprise · Product Support Specialist |
+| Berlin, Germany | Account Executive, Enterprise · Account Executive, Mid-Market · Account Executive, SMB · Designer Advocate · Manager, Mid-Market Sales · Senior Inside Sales Representative |
+| Dublin, Ireland | Senior Manager, Technical Revenue Accounting |
+| New York, United States | Manager, Sales - Figma Weave · Senior Account Executive, Expansion - Figma Weave |
+| Paris, France | Account Executive, Mid-Market · Account Executive, Strategic · Senior Inside Sales Representative |
+| São Paulo, Brazil | Account Executive, Enterprise · Account Executive, Strategic · Communications Manager · Customer Activation Manager · Customer Success Manager · Executive Assistant, Sales |
+| Seoul, South Korea | Account Executive, Enterprise · Account Executive, Mid Market · Account Executive, Strategic · Customer Activation Manager · Senior Customer Success Manager · Senior Solutions Consultant |
+| Singapore | Account Executive, Mid-Market, Mandarin Speaking · Senior Account Executive - Figma Weave |
+| Tel Aviv, Israel | Motion Designer - Figma Weave · Product Designer - Figma Weave · Product Marketing Manager - Figma Weave · Software Engineer - Figma Weave |
+| Tokyo, Japan | Account Executive, Enterprise · Customer Activation Manager · Manager, Customer Success · Senior Account Executive - Figma Weave |
+
+Whitespace changes were safe for all twelve titles.
+
+| Whitespace change | Clean titles |
+|---|---|
+| Trimmed trailing space | Account Executive, SMB · Account Executive, Strategic (London, United Kingdom) · Director, Product Design - Systems & Infrastructure · Growth Marketing Manager - Figma Weave (New York, United States) · Manager, Mid-Market Sales · Manager, Mid-Market Sales (London, United Kingdom) · Product Manager, Figma Pattern Library · Senior Counsel (London, United Kingdom) · Senior Inside Sales Representative · Software Engineer Intern (London, United Kingdom) (Summer 2027) · Technical Program Manager, Business Systems |
+| Collapsed a double space | Customer Success Manager - Figma Weave (London, United Kingdom) |
+
+There are 21 retained location markers, comprising 18 London and 3 New York spellings that differ from their location field. The London internship also has a season qualifier that correctly survives. The sample shows zero over-strips. Keep backlog 163 open for its existing cases. The seven full index records and seven full detail records validate with zero issues. The 152-title capture supplies only titles and locations, which also validate when wrapped in synthetic job records.
+
+### Checked and fine
+
+- Wrong ATS or host and invalid slugs throw before any request. This includes slash, dots, question mark, hash, percent-encoded slash, Unicode, newline, empty and 101-character slugs. The ordinary fake call log contains the exact HTTPS index and detail paths with no query or `content=true`. Every request passes through the real guard.
+- Exact stamp equality drives presence-only updates. Missing or differing stamps fetch details, mismatching detail IDs fail the observation, and detail content and revision come from the same response. Verified 1 request when all are unchanged, 4 for three owed, and 21 for twenty of 732. Postgres proves unchanged description, department, hashes, revision and visibility, plus one-edit isolation, miss and close, reopen and refill, repost, poll replay, and failed-detail rollback.
+- The status and shape matrix reaches the expected classifier branches. Empty valid indexes are healthy or suspect based on prior count. Invalid JSON, invalid shapes, duplicates and total mismatch fail. Extra keys and nullable fields pass. The parser handled 50,000 minimal entries in 18 ms, with the guard's separate 5 MiB cap tested at the request boundary. Proxy HTML under a 200 is malformed. Syntactically valid JSON under a 200 is parsed even with a non-JSON media type, consistent with decision 2's body-based rule.
+- The direct index 404, generic 404, unrelated JSON, 410 and direct detail 404 follow their specified routes, subject to D7b-1. Confirmed detail 404 as `details_failed` with no gone count, 429/503 parking when the delay is usable, 503 retries without a delay, a cross-host redirect stopping in the guard, an abort between details, an abort during a stream read, a body-read timeout, oversize, and both robots outcomes before a feed request. Core rejects non-HTTPS, spaced and backslash URLs. Unicode in a valid path is accepted.
+- The captured details map the original title, URL, location, requisition, exact timestamp and revision, with workplace, employment type, salary and team unknown. The shared intro text agrees across the seven captured excerpts. The double decode preserves literal `<b>`, resolves nested `&amp;nbsp;` and ampersands, and leaves invalid references including NUL, surrogate and out-of-range code points as written. Ordinary scripts and styles drop and nested lists retain their line breaks. Probes from 0.5 to 2 MiB covered repeated angle brackets, tag starts, ampersands and numeric prefixes, unclosed scripts and comments, and deep tags. All 1 MiB cases finished below 60 ms in the independent probe, with no super-linear path found in the scan. Adapter tests route the captured host URLs through fakes. Live crawling, live 429s and disabled boards, and real first-poll latency remain unverified.
+
+### Lead amendments and handoff
+
+- Extend C2 after ae–ag with the Greenhouse index and sequential detail rules, exact revision comparison, detail failure precedence, 429 and usable-503 handling, and the confirmed board-only 404 rule. Record the settled date, raw-field and missing-content policies. In C3 record the integration proof that a skipped detail preserves stored content and visibility, failed details leave postings and receipt unchanged, and replay uses the same poll key. Amend the D5b write-column list when D9 or D26d introduces durable fields.
+- Update 163 with the title audit and 164 with the DB URL evidence. Mark 169–171 and 185 verified through D7b. Keep 194 as recorded. Keep 197 for measured sequential first-poll performance and extend 198 with `ai_*`. Track the table-cell and scan items and schedule D7b-8 under D9 and D26d.
+- For D15a, carry both parsed lists into classification and commit, and load `known` by board before fetching. On `UnchangedMismatchError`, reload and retry the same poll as a run error (196). Use stored titles for scope sightings of unchanged IDs (195), a single policy for guard/classifier/scheduling, and the claimed lease deadline as the fetch abort boundary. Defer a board with expired robots per 177, avoid re-claiming it in the same shard, and surface permit and cache store exceptions as run errors.
+
+### Verdict
+
+**BLOCKED**. Five must findings (D7b-1 to D7b-5) and three should findings (D7b-6 to D7b-8).
+
+## Row D7b (Re-check, 2026-12-22)
+
+### Findings
+
+- **Must · D7b-3 remains open.** The filter exposes script source when an HTML script enters the double-escaped tokenizer state. The first matching `</script>` ends that state, and the script itself closes at the later end tag. The filter resumes at the first one and emits the JavaScript that follows. A DOM fragment kept the whole body in the script and yielded only `Visible role` after removing that element. The extractor yielded `";\nconst internal = 42;\n//-->\nVisible role`. The script body also passed a JavaScript syntax check. Keep the existing name and quoted-attribute handling and cover this script state in the forward scan. [Raw-text scan](../../pipeline/adapters/common/htmlText.ts#L185)
+
+  ```html
+  <script><!--
+  const demo = "<script></script>";
+  const internal = 42;
+  //-->
+  </script><p>Visible role</p>
+  ```
+- **Should · D7b-3.** Track CDATA in foreign HTML content for the shared extractor. `<svg><text><![CDATA[a > b < c]]></text></svg> tail` yields `b < c]]> tail` instead of `a > b < c tail`. The generic declaration branch consumes through the first `>`. Ordinary HTML comments, including ones containing fake tags, worked. A CDATA-like declaration in ordinary HTML matched the DOM's first-`>` behavior. [Declaration scan](../../pipeline/adapters/common/htmlText.ts#L170)
+
+### Independent verification
+
+| Finding | Result |
+|---|---|
+| D7b-1 | Confirmed 1,999 and 2,000 characters are definitive at the index URL. A 2,001-character stream with only trailing whitespace, an extra chunk of text beyond character 2,000, and a short invalid suffix all fail the JSON probe. A same-host redirect to a detail path is non-definitive. An index → same-host detail path → index chain with the captured shape is definitive. A guarded response reporting a different final URL is non-definitive. |
+| D7b-2 | Missing, null, boolean, numeric, object and array content fail at `detail.content`. In a separate local Postgres test, two revisions changed and the first detail succeeded before the second returned missing, null or array content. Every failed poll preserved both descriptions, description hashes, input hashes, revisions, the healthy receipt and both visible rows. An explicit `""` in the second detail produced a healthy commit and cleared its previous excerpt and hash to SQL NULL, the core representation of empty text. The new revision was stored and the old classification no longer matched. |
+| D7b-3 | Mixed single and double quotes with embedded `>` and `<`, unbalanced attribute quotes (literal fallback), exact case-insensitive script/style tag names, lookalike names, closing delimiters, comments, literal comparisons and 50,000 nested elements met the tested contract. Decimal and hex references with 50,000 leading zeros decoded valid points up to U+10FFFF and preserved NUL, surrogates, out-of-range points and semicolonless tokens. Fourteen 1/2/4 MiB input families took at most 38/82/208 ms by three-run medians on this Mac. The scanner advances monotonically. The largest timings came from repeated malformed tag starts and literal angle brackets. |
+| D7b-4 | 26 cases each through index and detail. Leap-year and day bounds, 24:00, minute 60, second 60 and invalid offset parts behaved as specified. Offset conversion handled `+05:30`, `-00:00` and compact offsets. Lowercase `t` and `z` were rejected under the existing uppercase syntax. One to nine fractional digits were accepted and converted to millisecond precision. Years 0000 and 9999 were preserved, including offsets that cross either boundary. |
+| D7b-5 | Whitespace-only locations became null and surrounding spaces on nonblank locations survived. Finite fractions, the smallest positive number and the largest finite number used JavaScript's round-trip strings. Overflow, arrays, objects and booleans failed. |
+| D7b-6 | Ran the production test detector's directory walk on a six-file scratch tree. It allowed nested JSON under `fixtures/`, ignored non-JSON, and reported stray uppercase-extension JSON, JSON under `Fixtures/` and `fixtures.js/`, and a standalone `fixtures.json`. |
+| Captures and detail loop | All seven fixture detail objects matched the original captures. Description text matched independent DOM extraction after aligning whitespace and list formatting. All seven passed validation with source titles, URLs, dates and revisions intact. The adapter made 8 requests for the first poll, 1 for an exact match of all stored revisions, and 4 when three details were owed. A 404 on the second owed detail stopped before the third and classified `details_failed`. A mismatched detail ID failed at the first owed detail. Successful edits retained the newer detail revision. |
+
+### Checks
+
+- `npm run lint` exited 0 with one warning for an anonymous export in the temporary review config. Repository files emitted zero warnings. `npm run typecheck` exited 0.
+- `npm test -- --maxWorkers=2` passed 3,730 tests with one skipped across 155 files. `npm run test:db` passed 393 tests across 14 files, including the independent Postgres probe. Both Vitest configurations disabled environment file loading. The DB harness stopped its isolated local Postgres. All feed requests were faked.
+
+**Verdict: BLOCKED.** D7b-3 has one remaining must. D7b-1, D7b-2 and D7b-4 through D7b-6 passed the re-check.
+
+## Row D7b (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** after one fix round, with the Lead's triage. Codex full review: BLOCKED with 5 musts (an unconfirmed 404 counting toward `gone`; a detail without `content` erasing a stored description; the HTML extractor leaking markup; an impossible calendar date stored as exact; the numeric requisition id rule) and 3 shoulds. The Lead settled the policies in `docs/briefs/fix-row-d7b.md` (a missing `content` is `schema_changed`; a blank location stays null; a finite numeric requisition id is accepted). Re-check: all fixes verified except the extractor's HTML "script data double escaped" state (the JavaScript after a `</script>` inside `<script><!-- "<script></script>"` leaks into the internal-only excerpt), which the Lead **downgraded to a should (backlog 199)**: pathological in a job ad, internal text only, no displayed value; the Checker agrees the rest holds. **No third review** (stated here).
+
+**Times (J88, UTC, 2026-12-22):** Builder 17:05 to 17:20 (15 min); Codex Checker 17:20 to 17:28 (8 min); fix round 17:28 to 17:34 (6 min); re-check 17:34 to 17:41 (7 min). Brief to accepted about 40 min (D7a and D7b together about 1 h 15 min).
+
+**Gates:** lint 0 warnings, typecheck, `npm test` 3730 passed (1 skipped), `check:stories` 50 of 50, `npm run test:db` 393 passed. The end-to-end suite proves: poll 2 makes ONE request and keeps description, department, hashes and visibility of all 7 postings; one edited job makes 2 requests; a failing detail leaves every posting byte-identical (AC-F3); reopen refills the description; a repost under a new id is a new posting.
+
+**Docs:** contracts C2 amendments ah to al; backlog 163 and 164 updated, 169 to 171 verified, 198 extended, new 199 to 202.
+
+**Unproven:** a live crawl, a real 429 and a switched-off board (fixtures are synthetic), first-poll latency of a large board (sequential details, backlog 197), a second adapter reusing `htmlText.ts`.
