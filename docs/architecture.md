@@ -61,9 +61,11 @@ docs/                Brief, research, concept, decisions, spec, architecture, st
 
 **The single visibility rule** is the view `visible_postings`, and the snapshot is built from it alone. A posting is visible when all of these hold:
 - lifecycle = `open`;
-- its **current** classification has status `classified`, its role's family is `enabled` in `role_taxonomy`, and role confidence is at or above the threshold;
-- `board.last_healthy_fetch_at > now() − 8 h`;
-- the company is not blocked.
+- its **current** classification (the one whose `version` equals `active_policy_version.version`, C6) has status `classified`, its `input_hash` equals the posting's current `input_hash`, its role's family is `enabled` in `role_taxonomy`, and role confidence is at or above the threshold (`visibility_settings.min_role_confidence`, 0.8 to start);
+- `board.last_healthy_fetch_at > jb_as_of() − 8 h` (`visibility_settings.board_max_age`; `jb_as_of()` is `now()` unless a pipeline or test session sets `jb.as_of`, D1b);
+- the board's tier is `active` (§4.1: every visible posting comes from an active board), it is not `blocked_by_robots` (C2), and the company is not blocked.
+
+D1b built the view with these conditions (`db/migrations/0003_visible_postings.sql`). The view exposes `verified_at` and `expires_at = verified_at + 8 h` for C1 and never the description excerpt. `field_policy` (AC-Q6) is not applied in the view: D10/D14a apply it.
 
 Enabling a role family is a `role_taxonomy` update plus one backfill scan, with no schema change (J17).
 
