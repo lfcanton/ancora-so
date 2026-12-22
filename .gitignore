@@ -45,3 +45,4 @@ prototypes/local-brand.js
 
 # local PostgreSQL data directory (D1a, scripts/pg-local.mjs)
 /.pgdata/
+.vitest/
