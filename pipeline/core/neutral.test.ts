@@ -1,5 +1,5 @@
 /**
- * Two source scans that keep `pipeline/core` and `pipeline/etiquette` what the brief says they are:
+ * Two source scans that keep `pipeline/core`, `pipeline/etiquette` and `pipeline/scheduling` what the brief says they are:
  *
  * 1. FAMILY-NEUTRAL (J17, J111, research-marketing §5.6): the word "design" appears nowhere in
  *    the code or fixtures, except inside comments and inside test titles. Like D1a did
@@ -9,6 +9,8 @@
  *    them arrives through injected values. `pipeline/etiquette` has two explicit exceptions:
  *    `realTimers.ts` (timers and randomness, the production side of the injection) and the two
  *    importers of `pg`: `pgPermitStore.ts` and `robots/pgRobotsCacheStore.ts` (D3b).
+ *    `pipeline/scheduling` (D4) has NO exception: it imports only itself, `pipeline/core` and the
+ *    `BOARD_TIERS` constant of `db/schema/boards.ts`, never `pg`, and reads no clock or randomness.
  *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
  *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
  *    `import()` included: backlog 164/165).
@@ -21,7 +23,9 @@ import { describe, expect, test } from 'vitest';
 
 const CORE = fileURLToPath(new URL('.', import.meta.url));
 const ETIQUETTE = join(CORE, '../etiquette');
+const SCHEDULING = join(CORE, '../scheduling');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
+const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
 
 interface Area {
   readonly name: string;
@@ -30,7 +34,9 @@ interface Area {
 const AREAS: Area[] = [
   { name: 'pipeline/core', dir: CORE },
   { name: 'pipeline/etiquette', dir: ETIQUETTE },
+  { name: 'pipeline/scheduling', dir: SCHEDULING },
 ];
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -76,7 +82,7 @@ function jsonWithoutTitles(file: string): string[] {
 describe.each(AREAS)('$name is family-neutral', ({ dir }) => {
   const own = sourceFilesOf(dir);
   test('it scans something', () => {
-    expect(own.length).toBeGreaterThanOrEqual(dir === CORE ? 10 : 18);
+    expect(own.length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[dir]);
   });
 
   test.each(own.map((file) => [relative(dir, file), file]))('no "design" in the code of %s', (_name, file) => {
@@ -166,6 +172,13 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const target = join(file, '..', name);
     return !relative(CORE, target).startsWith('..') || target === DB_INPUT_HASH ? null : `${name} leaves pipeline/core`;
   }
+  if (area.dir === SCHEDULING) {
+    // pipeline/scheduling: itself, pipeline/core, and the tier constant of the boards schema. No `pg`, no allow-list.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/scheduling`;
+    const target = join(file, '..', name);
+    if (target === DB_BOARDS_SCHEMA) return null;
+    return !relative(SCHEDULING, target).startsWith('..') || !relative(CORE, target).startsWith('..') ? null : `${name} leaves pipeline/scheduling and pipeline/core`;
+  }
   // pipeline/etiquette: itself, pipeline/core, `pg` in two files, `vitest` in test support.
   if (name === 'pg') return PG_FILES.includes(etiquettePath(file)) ? null : `only ${PG_FILES.join(' and ')} may import pg`;
   if (name === 'vitest') return relative(ETIQUETTE, file).startsWith('testing') ? null : 'vitest is for test support only';
@@ -177,7 +190,12 @@ function importProblem(area: Area, file: string, name: string): string | null {
 
 describe.each(AREAS)('$name is pure', (area) => {
   const own = sourceFilesOf(area.dir);
-  const label = area.dir === CORE ? 'zod, node:crypto, files of pipeline/core and db/inputHash.ts' : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
+  const label =
+    area.dir === CORE
+      ? 'zod, node:crypto, files of pipeline/core and db/inputHash.ts'
+      : area.dir === SCHEDULING
+        ? 'files of pipeline/scheduling, pipeline/core and db/schema/boards.ts'
+        : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
 
   test.each(own.map((file) => [relative(area.dir, file), file]))(`%s imports only ${label}`, (_name, file) => {
     parse(file).forEachChild((node) => {
@@ -232,6 +250,36 @@ describe('the purity rules of pipeline/etiquette are as narrow as the brief says
     expect(importProblem(area, join(ETIQUETTE, 'robots/gate.ts'), 'pg')).toMatch(/may import pg/);
     expect(importProblem(area, join(ETIQUETTE, 'robots/pgRobotsCacheStore.ts'), 'pg')).toBeNull();
     expect(importProblem(area, join(ETIQUETTE, 'pgPermitStore.ts'), 'pg')).toBeNull();
+  });
+});
+
+describe('pipeline/scheduling (D4) is as narrow as the brief says', () => {
+  const area = AREAS.find((candidate) => candidate.dir === SCHEDULING) as Area;
+  const own = sourceFilesOf(SCHEDULING).map((file) => relative(SCHEDULING, file));
+
+  test('the scan covers the files of the row, with no allow-list', () => {
+    for (const name of ['applyObservation.ts', 'policy.ts', 'selectDue.ts', 'tier.ts', 'types.ts', 'index.ts']) expect(own).toContain(name);
+    expect(sourceFilesOf(SCHEDULING).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('it may import the tier constant of the boards schema and nothing else of db/, never pg', () => {
+    const file = join(SCHEDULING, 'types.ts');
+    expect(importProblem(area, file, '../../db/schema/boards.ts')).toBeNull();
+    expect(importProblem(area, file, '../../db/schema/postings.ts')).toMatch(/leaves pipeline\/scheduling/);
+    expect(importProblem(area, file, '../../db/migrate.ts')).toMatch(/leaves pipeline\/scheduling/);
+    expect(importProblem(area, file, 'pg')).toMatch(/not allowed/);
+    expect(importProblem(area, file, '../etiquette/limiter.ts')).toMatch(/leaves pipeline\/scheduling/);
+    expect(importProblem(area, file, '../core/classifyFetch.ts')).toBeNull();
+  });
+
+  test('the dependency points one way: core and etiquette never import scheduling', () => {
+    for (const file of [...sourceFiles, ...sourceFilesOf(ETIQUETTE)]) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(SCHEDULING), relative(CORE, file)).toBe(false);
+        }
+      });
+    }
   });
 });
 
