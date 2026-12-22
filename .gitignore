@@ -42,3 +42,6 @@ yarn-error.log*
 # Local-only brand mark for prototypes (svolta logo, used as an example; never committed)
 prototypes/local-brand.js
 .neon
+
+# local PostgreSQL data directory (D1a, scripts/pg-local.mjs)
+/.pgdata/

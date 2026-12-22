@@ -136,7 +136,7 @@ open ──healthy miss──▶ missing ──healthy miss──▶ closed
 
 **Idempotency:**
 - Postings are upserted by (board_id, external_id).
-- Classifications are keyed by (posting_id, version, input_hash).
+- Classifications are keyed by (posting_id, version) (D1a: a changed `input_hash` under the same version updates the row; the hash is also compared by the view, C6).
 - A replay of the same feed changes nothing.
 
 **Publish:** every run ends by rebuilding the snapshot from `visible_postings`, uploading it to Blob, and calling the web app's authenticated revalidate endpoint. This happens on every run, changed or not, so the snapshot's age is the time since the last run.

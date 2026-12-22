@@ -1,0 +1,377 @@
+// Row D1a: the migrations on a REAL local PostgreSQL (npm run test:db).
+// (a) empty database to the latest migration, (b) latest down to zero and up again,
+// (c) from a prior populated schema, (d) see constraints.db.test.ts.
+
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { appliedIds, listMigrations, migrateTo } from './migrate.ts';
+import {
+  expectedFromDrizzle,
+  readActual,
+  schemaSignature,
+  tableDigests,
+} from './testing/introspect.ts';
+import { CHANGED_COLUMNS, CURRENT_CLASSIFICATIONS, populate, verify } from './testing/populated.ts';
+import { createTestDatabase, failure, type TestDatabase } from './testing/testDatabase.ts';
+
+const migrations = listMigrations();
+const ids = migrations.map((migration) => migration.id);
+const databases: TestDatabase[] = [];
+
+async function freshDatabase(): Promise<{ db: TestDatabase; client: pg.Client }> {
+  const db = await createTestDatabase();
+  databases.push(db);
+  return { db, client: await db.connect() };
+}
+
+afterAll(async () => {
+  await Promise.all(databases.map((db) => db.drop()));
+});
+
+/** Every table architecture.md §3 names (the (R2) alerts tables are deferred) and its named columns. */
+const ARCHITECTURE_SECTION_3: Record<string, string[]> = {
+  companies: [
+    'id', 'name', 'canonical_domain', 'country', 'blocked', 'logo_blocked', 'industry', 'logo_path',
+    'logo_fetched_at', 'wikidata_id', 'founded', 'hq', 'size_band', 'website',
+  ],
+  boards: [
+    'id', 'company_id', 'ats', 'slug', 'host', 'tier', 'next_due_at', 'last_fetch_at', 'last_healthy_fetch_at',
+    'last_job_count', 'consecutive_failures', 'not_found_count', 'first_not_found_at', 'last_in_scope_seen_at',
+    'suspect_since', 'suspect_streak', 'lease_owner', 'lease_until', 'discovered_via',
+  ],
+  fetches: ['id', 'board_id', 'run_id', 'started_at', 'outcome', 'http_status', 'job_count', 'error'],
+  postings: [
+    'id', 'board_id', 'external_id', 'url', 'apply_url', 'title_raw', 'location_raw', 'workplace_raw',
+    'employment_type_raw', 'salary_raw', 'department_raw', 'desc_excerpt', 'desc_hash', 'ats_posted_at',
+    'first_seen_at', 'last_seen_at', 'lifecycle', 'miss_count', 'closed_at', 'input_hash', 'cluster_key',
+  ],
+  role_taxonomy: ['family', 'role', 'enabled'],
+  classifications: [
+    'posting_id', 'version', 'input_hash', 'status', 'role_family', 'role', 'track', 'experience_min',
+    'experience_max', 'languages', 'visa', 'relocation', 'tools', 'remote_hours', 'key_skills', 'reports_to',
+    'portfolio', 'interview_process', 'equity', 'apply_by', 'summary', 'focus_tags', 'seniority',
+    'employment_type', 'work_mode', 'remote_regions', 'remote_countries', 'countries', 'city_ids',
+    'salary_min', 'salary_max', 'salary_currency', 'salary_period', 'field_meta', 'cost_usd',
+  ],
+  recheck_requests: ['id', 'ip_hash'],
+  suggestions: ['id', 'ip_hash'],
+  counters: ['day', 'kind', 'key', 'n'],
+  model_spend: ['billed_usd', 'reserved_usd', 'calls'],
+  geo_cities: ['geoname_id'],
+  ats_terms: ['ats', 'allow_summary', 'terms_checked_at', 'notes'],
+};
+
+/** Tables the contracts imply beyond §3 (C1, C2, C3, C5, C6). */
+const CONTRACT_TABLES = [
+  'scheduled_polls', 'drained_batches', 'snapshot_pointer', 'active_policy_version', 'host_permits',
+  'attempts', 'reservations',
+];
+
+describe('(a) empty database to the latest migration', () => {
+  let client: pg.Client;
+
+  beforeAll(async () => {
+    ({ client } = await freshDatabase());
+    const result = await migrateTo(client, 'latest');
+    expect(result.up).toEqual(ids);
+  });
+
+  test('the ledger lists every migration, in order', async () => {
+    expect(await appliedIds(client)).toEqual(ids);
+  });
+
+  test('extensions unaccent and pg_trgm are enabled and usable', async () => {
+    const actual = await readActual(client);
+    expect(actual.extensions.has('unaccent')).toBe(true);
+    expect(actual.extensions.has('pg_trgm')).toBe(true);
+    const probe = await client.query<{ plain: string; score: number }>(
+      `SELECT unaccent('Zürich Málaga') AS plain, similarity('designer', 'designers') AS score`,
+    );
+    expect(probe.rows[0].plain).toBe('Zurich Malaga');
+    expect(probe.rows[0].score).toBeGreaterThan(0.5);
+  });
+
+  test('tables, columns, indexes, constraints and sequences are exactly what db/schema says', async () => {
+    const expected = expectedFromDrizzle();
+    const actual = await readActual(client);
+
+    expect([...actual.tables.keys()].sort()).toEqual([...expected.tables.keys()].sort());
+    expect([...actual.sequences].sort()).toEqual([...expected.sequences].sort());
+
+    for (const [name, table] of expected.tables) {
+      const found = actual.tables.get(name);
+      expect(found, `table ${name} is missing`).toBeDefined();
+      if (!found) continue;
+      expect(Object.fromEntries(found.columns), `columns of ${name}`).toEqual(Object.fromEntries(table.columns));
+      expect(Object.fromEntries(found.indexes), `indexes of ${name}`).toEqual(Object.fromEntries(table.indexes));
+      expect([...found.checks].sort(), `checks of ${name}`).toEqual([...table.checks].sort());
+      expect([...found.foreignKeys].sort(), `foreign keys of ${name}`).toEqual([...table.foreignKeys].sort());
+      expect([...found.uniqueConstraints].sort(), `unique constraints of ${name}`).toEqual([...table.uniqueConstraints].sort());
+      expect(found.primaryKey, `primary key of ${name}`).toEqual(table.primaryKey);
+    }
+  });
+
+  test('every table and column named in architecture §3 exists (independent of the Drizzle schema)', async () => {
+    const actual = await readActual(client);
+    for (const [table, columns] of Object.entries(ARCHITECTURE_SECTION_3)) {
+      const found = actual.tables.get(table);
+      expect(found, `table ${table}`).toBeDefined();
+      for (const column of columns) {
+        expect(found?.columns.has(column), `${table}.${column}`).toBe(true);
+      }
+    }
+    for (const table of CONTRACT_TABLES) expect(actual.tables.has(table), table).toBe(true);
+  });
+
+  test('the four indexes of §3 and the contract indexes have the documented shape', async () => {
+    const actual = await readActual(client);
+    const index = (table: string, name: string) => actual.tables.get(table)?.indexes.get(name);
+    expect(index('postings', 'postings_board_id_lifecycle_idx')).toEqual({ unique: false, columns: ['board_id', 'lifecycle'], partial: false });
+    expect(index('boards', 'boards_tier_next_due_at_idx')).toEqual({ unique: false, columns: ['tier', 'next_due_at'], partial: false });
+    // "Current" is derived from the pointer (D1a-1): one candidate per posting and version, no stored flag.
+    expect(index('classifications', 'classifications_posting_version_uq')).toEqual({ unique: true, columns: ['posting_id', 'version'], partial: false });
+    expect(index('classifications', 'classifications_current_posting_uq')).toBeUndefined();
+    expect(actual.tables.get('classifications')?.columns.has('is_current')).toBe(false);
+    expect(index('fetches', 'fetches_started_at_idx')).toEqual({ unique: false, columns: ['started_at'], partial: false });
+    expect(index('fetches', 'fetches_poll_id_uq')).toEqual({ unique: true, columns: ['poll_id'], partial: false });
+    expect(index('drained_batches', 'drained_batches_pkey')).toEqual({ unique: true, columns: ['batch_id'], partial: false });
+    expect(index('postings', 'postings_board_id_external_id_uq')).toEqual({ unique: true, columns: ['board_id', 'external_id'], partial: false });
+    expect(index('companies', 'companies_canonical_domain_uq')).toEqual({ unique: true, columns: ['canonical_domain'], partial: false });
+  });
+
+  test('the two single-row tables hold their initial row', async () => {
+    const pointer = await client.query(`SELECT id, g::text, cut_at::text FROM snapshot_pointer`);
+    expect(pointer.rows).toEqual([{ id: true, g: '0', cut_at: '-infinity' }]);
+    const policy = await client.query(`SELECT id, version, field_policy FROM active_policy_version`);
+    expect(policy.rows).toEqual([{ id: true, version: '0', field_policy: {} }]);
+    // The generation sequence is usable.
+    const next = await client.query(`SELECT nextval('snapshot_generation_seq')::text AS g`);
+    expect(next.rows[0].g).toBe('1');
+  });
+
+  test('the migrations create no seed data (role_taxonomy and ats_terms are empty)', async () => {
+    const counts = await client.query(`SELECT (SELECT count(*) FROM role_taxonomy)::int AS roles, (SELECT count(*) FROM ats_terms)::int AS ats`);
+    expect(counts.rows[0]).toEqual({ roles: 0, ats: 0 });
+  });
+});
+
+describe('(b) rollback: latest down to zero and back up', () => {
+  test('down to zero leaves nothing but the ledger, and up again restores an equivalent schema', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const first = await schemaSignature(client);
+
+    const down = await migrateTo(client, 'zero');
+    expect(down.down).toEqual([...ids].reverse());
+    const actual = await readActual(client);
+    expect([...actual.tables.keys()]).toEqual([]);
+    expect([...actual.sequences]).toEqual([]);
+    expect(actual.extensions.has('unaccent')).toBe(false);
+    expect(actual.extensions.has('pg_trgm')).toBe(false);
+    expect(await appliedIds(client)).toEqual([]);
+
+    await migrateTo(client, 'latest');
+    expect(await schemaSignature(client)).toBe(first);
+  });
+
+  test('every migration rolls back to the schema it started from, one step at a time', async () => {
+    const { client } = await freshDatabase();
+    const signatures: string[] = [];
+    for (const id of ids) {
+      await migrateTo(client, id);
+      signatures.push(await schemaSignature(client));
+    }
+    for (let index = ids.length - 1; index > 0; index -= 1) {
+      await migrateTo(client, ids[index - 1]);
+      expect(await schemaSignature(client), `after rolling back ${ids[index]}`).toBe(signatures[index - 1]);
+    }
+  });
+
+  test('a failing migration rolls back whole and leaves the ledger alone', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, ids[0]);
+    // Two companies that differ only by case: 0001 cannot normalise them.
+    await client.query(`INSERT INTO companies (name, canonical_domain) VALUES ('A', 'Dup.com'), ('B', 'dup.com')`);
+    const failed = await failure(migrateTo(client, 'latest'));
+    expect(failed.code).toBe('23505');
+    expect(await appliedIds(client)).toEqual([ids[0]]);
+    const rows = await client.query(`SELECT canonical_domain FROM companies ORDER BY id`);
+    expect(rows.rows.map((row) => row.canonical_domain)).toEqual(['Dup.com', 'dup.com']);
+    const actual = await readActual(client);
+    expect(actual.tables.get('companies')?.checks.has('companies_canonical_domain_check')).toBe(false);
+  });
+});
+
+describe('extensions: a rollback removes only what 0000_init installed (D1a-4)', () => {
+  async function extensionMarker(client: pg.Client) {
+    const rows = await client.query(`SELECT extension, installed_by_init FROM migration_extensions ORDER BY extension`);
+    return rows.rows;
+  }
+
+  test('preinstalled and populated: up to latest and down to zero keeps both extensions', async () => {
+    const { client } = await freshDatabase();
+    await client.query('CREATE EXTENSION unaccent');
+    await client.query('CREATE EXTENSION pg_trgm');
+    await migrateTo(client, ids[0]);
+    expect(await extensionMarker(client)).toEqual([
+      { extension: 'pg_trgm', installed_by_init: false },
+      { extension: 'unaccent', installed_by_init: false },
+    ]);
+    await populate[ids[0]](client);
+    await migrateTo(client, 'latest');
+    expect(Number((await client.query(`SELECT count(*) FROM postings`)).rows[0].count)).toBeGreaterThan(0);
+
+    await migrateTo(client, 'zero');
+    const actual = await readActual(client);
+    expect(actual.extensions.has('unaccent')).toBe(true);
+    expect(actual.extensions.has('pg_trgm')).toBe(true);
+    expect([...actual.tables.keys()]).toEqual([]);
+    // The marker went with the rollback; the extensions still work.
+    expect((await client.query(`SELECT to_regclass('migration_extensions') AS marker`)).rows[0].marker).toBeNull();
+    expect((await client.query(`SELECT unaccent('Málaga') AS plain`)).rows[0].plain).toBe('Malaga');
+  });
+
+  test('installed by 0000: down to zero removes both, and a second up records them again', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, ids[0]);
+    expect(await extensionMarker(client)).toEqual([
+      { extension: 'pg_trgm', installed_by_init: true },
+      { extension: 'unaccent', installed_by_init: true },
+    ]);
+    await migrateTo(client, 'latest');
+    await migrateTo(client, 'zero');
+    const actual = await readActual(client);
+    expect(actual.extensions.has('unaccent')).toBe(false);
+    expect(actual.extensions.has('pg_trgm')).toBe(false);
+    await migrateTo(client, ids[0]);
+    expect((await extensionMarker(client)).map((row) => row.installed_by_init)).toEqual([true, true]);
+  });
+
+  test('one preinstalled, one installed by 0000: only the second is removed', async () => {
+    const { client } = await freshDatabase();
+    await client.query('CREATE EXTENSION unaccent');
+    await migrateTo(client, 'latest');
+    expect(await extensionMarker(client)).toEqual([
+      { extension: 'pg_trgm', installed_by_init: true },
+      { extension: 'unaccent', installed_by_init: false },
+    ]);
+    await migrateTo(client, 'zero');
+    const actual = await readActual(client);
+    expect(actual.extensions.has('unaccent')).toBe(true);
+    expect(actual.extensions.has('pg_trgm')).toBe(false);
+  });
+
+  test('no CASCADE: an object outside this schema that uses an extension makes the rollback fail whole', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    await client.query(`CREATE TABLE outside_use (x text DEFAULT unaccent('Á'))`);
+    const failed = await failure(migrateTo(client, 'zero'));
+    expect(failed.code).toBe('2BP01');
+    // The failed step rolled back: the ledger still lists 0000 and its tables are intact.
+    expect(await appliedIds(client)).toContain(ids[0]);
+    const actual = await readActual(client);
+    expect(actual.tables.has('classifications')).toBe(true);
+    expect(actual.extensions.has('unaccent')).toBe(true);
+  });
+});
+
+describe('(c) from a prior populated schema', () => {
+  test('every migration has populated data for the schema before it, and checks for itself', () => {
+    for (const [index, id] of ids.entries()) {
+      if (index < ids.length - 1) {
+        expect(populate[id], `db/testing/populated.ts needs populate["${id}"] (data at the schema before ${ids[index + 1]})`).toBeDefined();
+      }
+      if (index > 0) {
+        expect(verify[id], `db/testing/populated.ts needs verify["${id}"] (or 'schema-only')`).toBeDefined();
+      }
+    }
+  });
+
+  test.each(ids.slice(1).map((id, index) => ({ id, previous: ids[index] })))(
+    'rows inserted at $previous survive $id with correct values',
+    async ({ id, previous }) => {
+      const { client } = await freshDatabase();
+      await migrateTo(client, previous);
+      await populate[previous](client);
+
+      const exclude = CHANGED_COLUMNS[id] ?? {};
+      const before = await tableDigests(client, exclude);
+      const rowsBefore = await client.query(`SELECT (SELECT count(*) FROM postings) AS postings, (SELECT count(*) FROM companies) AS companies`);
+      expect(Number(rowsBefore.rows[0].postings)).toBeGreaterThan(0);
+
+      await migrateTo(client, id);
+      const after = await tableDigests(client, exclude);
+
+      const check = verify[id];
+      expect(check).toBeDefined();
+      if (check === 'schema-only') {
+        expect(after).toEqual(before);
+      } else {
+        await check({ client, before, after });
+      }
+
+      // The populated database still reaches the latest schema and its signature matches an empty one.
+      await migrateTo(client, 'latest');
+      const reference = await freshDatabase();
+      await migrateTo(reference.client, 'latest');
+      expect(await schemaSignature(client, { singletons: false })).toBe(await schemaSignature(reference.client, { singletons: false }));
+    },
+  );
+});
+
+describe('0002 classification currentness on a populated database (D1a-1)', () => {
+  const id2 = '0002_classification_current_from_pointer';
+
+  test('up: every row survives; current is exactly the rows at the active version', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, ids[1]);
+    await populate[ids[1]](client);
+    // Before: the old flag marks rows 1 and 3 current; the pointer says 'rules-1'.
+    const flagged = await client.query(`SELECT id FROM classifications WHERE is_current ORDER BY id`);
+    expect(flagged.rows).toEqual([{ id: '1' }, { id: '3' }]);
+    const versions = await client.query(`SELECT id, version FROM classifications ORDER BY id`);
+
+    await migrateTo(client, id2);
+    // Row 2 (older version, never current) and row 3 (flagged current at a version the pointer
+    // does not name) are kept unchanged and read as not current; only the row at 'rules-1' is current.
+    expect((await client.query(`SELECT id, version FROM classifications ORDER BY id`)).rows).toEqual(versions.rows);
+    expect((await client.query(CURRENT_CLASSIFICATIONS)).rows).toEqual([{ id: '1' }]);
+  });
+
+  test('up fails whole when a posting has two rows for one version (the old key allowed it)', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, ids[1]);
+    await populate[ids[1]](client);
+    await client.query(
+      `INSERT INTO classifications (id, posting_id, version, input_hash, status) VALUES (900, 1, 'rules-1', $1, 'pending')`,
+      ['b'.repeat(64)],
+    );
+    const failed = await failure(migrateTo(client, id2));
+    expect(failed.code).toBe('23505');
+    expect(await appliedIds(client)).toEqual([ids[0], ids[1]]);
+    expect((await readActual(client)).tables.get('classifications')?.columns.has('is_current')).toBe(true);
+  });
+
+  test('down: the flag returns as (version = active version) and the old keys come back', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, ids[1]);
+    await populate[ids[1]](client);
+    await migrateTo(client, id2);
+    // Roll the pointer to another version first: the restored flag follows the pointer as it is.
+    await client.query(`UPDATE active_policy_version SET version = 'rules-2'`);
+    await migrateTo(client, ids[1]);
+    const flagged = await client.query(`SELECT id FROM classifications WHERE is_current ORDER BY id`);
+    expect(flagged.rows).toEqual([{ id: '3' }]);
+    const actual = await readActual(client);
+    expect(actual.tables.get('classifications')?.indexes.get('classifications_current_posting_uq')).toEqual({
+      unique: true,
+      columns: ['posting_id'],
+      partial: true,
+    });
+    expect(actual.tables.get('classifications')?.uniqueConstraints.has('classifications_posting_version_input_uq')).toBe(true);
+    expect(actual.tables.get('classifications')?.uniqueConstraints.has('classifications_posting_version_uq')).toBe(false);
+    // And up again is clean.
+    await migrateTo(client, id2);
+    expect((await client.query(CURRENT_CLASSIFICATIONS)).rows).toEqual([{ id: '3' }]);
+  });
+});

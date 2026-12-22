@@ -3366,3 +3366,111 @@ Observation, not filed (unverified, probably older): at the end of the Roles scr
 - The J101-2 fix removed the root `overflow-anchor: none` (it protected the J56 quick return). The re-review compared the old and new behaviour with real wheel scrolling at 1280 and 390, sampled every frame: same bar states, no flicker, no re-show while scrolling down, jump per frame equals the wheel delta; the End key and Tab now reach the footer in 28 cases. The Peek keeps its own `overflow-anchor: none`.
 - Operator name: `CONTROLLER_DETAILS` is `{ legalName: 'Luis Fernando Cantón Balcázar', postalAddress: null }` (J106 O1). No postal address anywhere in the repo or its git history (Checker grep of both). The "draft pending legal review" line stays.
 - Contrast of the footer links 6.28:1 light, 8.31:1 dark; phone hit area 44 px; one `footer` and one `main` on 7 routes.
+
+## Row D1a (Checker, 2026-12-22)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Exit 0, zero warnings |
+| `npm run typecheck` | Exit 0 |
+| `npm test -- --maxWorkers=2` | 114 files, 1,396 passed, 1 skipped. Ran with Postgres stopped and excluded `*.db.test.ts`. |
+| `npm run check:stories` | All 50 component files have a sibling story |
+| `npm run test:db` | 3 files, 43 passed on PostgreSQL 17.12. Started and stopped PID 44585. |
+| `npm run build` | Exit 0 on Next.js 16.5.3. The first run loaded `.env.local` through Next's default loader. I did not inspect its contents and reran successfully with that file excluded from the loader. |
+| `npm run db:generate` | 19 tables. “No schema changes, nothing to migrate.” |
+| Independent local Postgres and process probes | Empty → latest → zero → latest produced matching catalog signatures, excluding the ledger. Populated 0000 → 0001 → 0000 preserved linked rows and retained the normalized domain. The test catalog query caught an injected design-only CHECK in a scratch DB. Two sessions claimed different boards, and the wall-clock check rejected an expired lease. Test failure and SIGINT at Vitest startup stopped their own PIDs. The injected startup fault and CLI probes reproduced findings below. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D1a-1 | must | `db/schema/classifications.ts:119`, `db/schema/policy.ts:27`, `docs/contracts.md:91` | Updating the active version leaves v1 marked current and hides the posting if the read joins both the pointer and the stored flag. C6 simultaneously requires a base-table partial index and currentness derived from the active version without rewriting history. The Lead must settle that conflict for D1b and D10c. The activation test only reads the pointer back. |
+| D1a-2 | must | `db/connection.ts:20` | The URL guard checks the authority host. The driver accepts a query parameter that overrides that host. A URL the guard accepted resolved to a non-loopback host in the driver's connection parameters. No connection was attempted. Validate the effective driver host for every entry point. |
+| D1a-3 | must | `scripts/pg-local.mjs:141`, `scripts/test-db.mjs:27` | If startup fails after launching PostgreSQL, the wrapper has no ownership flag to trigger cleanup. A simulated port-file write failure returned exit 1 and left the server alive. Cleanup also reloads the shared PID instead of using the PID returned by this invocation. Carry the captured identity through startup and shutdown. |
+| D1a-4 | must | `db/migrations/0000_init.sql:2`, `db/migrations/0000_init.down.sql:26` | 0000 accepts preinstalled extensions. Down-to-zero removed both on a populated scratch database that had them before D1a. The rollback must preserve extensions it did not install. Without CASCADE, a dependency can also prevent the whole rollback. |
+| D1a-5 | must | `db/migrate.ts:143`, `db/migrate.ts:171` | The CLI forwards both directions to a bidirectional target. In scratch, `up zero` dropped every D1a table and `down 0001_company_domain_normalised` applied a pending migration. Reject targets in the wrong direction before running SQL. A valueless `--url` also silently falls back to the default. |
+| D1a-6 | should | `db/migrations/0000_init.sql:335`, `db/migrations/0000_init.sql:353` | The prescribed C1 UPDATE rejects older and equal cuts. The trigger alone permits a different generation at the same cut. The singleton guards cover DELETE and leave TRUNCATE unguarded. Tighten before D14b relies on the database guard. |
+| D1a-7 | should | `db/schema/atsTerms.ts:8`, `db/schema/classifications.ts:99` | Missing terms is only a comment today. A summary can be stored for a source with no row, and a switch can be enabled without a check date. For J102, gate extraction in D25 and summary projection on explicit true, including the missing-row case. The switch can preserve stored text and postings. |
+| D1a-8 | should | `db/schema/spend.ts:55` | A reservation can disagree with its attempt on period, kind or run. D12 should enforce one source of truth for these fields and account for optional eval calls under both the optional and eval caps. |
+| D1a-9 | should | `db/testing/introspect.ts:37`, `db/reference.db.test.ts:89` | The schema comparison checks constraint names and whether an index is partial. It can miss changes to CHECK/FK definitions, defaults or predicates. The role-neutrality scan caught the injected CHECK and has gaps for defaults and view bodies. |
+| D1a-10 | should | `db/schema/classifications.ts:93`, `docs/research-marketing.md:307` | The Builder described `portfolio` as nullable. It is required with `not_stated` as the default. Marketing inserts work with that sentinel. Align the column or the documented nullability check before marketing consumes family-specific facts. |
+
+### Judgement of the Builder's 13 ambiguities
+
+1. **Accept** — Include department in the hash and bring C6's field list up to date.
+2. **Lead decides** — Reconcile stored `is_current` with C6's single-switch activation and rollback (D1a-1).
+3. **Accept** — C5 wins for the period and USD columns. `calls` can stay.
+4. **Accept** — The attempt/reservation split supports D12. Guard their shared identity and cap dimensions there (D1a-8).
+5. **Accept** — Nullable `cadence_seconds` represents an unscheduled board and supports C7.
+6. **Accept** — Reported total, timestamps, role confidence and family JSON have identified consumers.
+7. **Accept** — Close-time/excerpt rules, the 8,000-character limit, all-or-none leases, role/status pairing and the 15 frozen industries fit the documented states.
+8. **Accept** — The board key allows the same slug on distinct hosts. The global role key follows C1/GC-3.
+9. **Accept** — Explicit `not_stated` and nullable seniority/work mode are representable. Resolve the portfolio documentation mismatch in D1a-10.
+10. **Accept** — C3 requires unique `fetches.poll_id` and a persisted poll before dispatch. D5b must validate the poll and board when writing a receipt. A foreign key can wait for a retention decision.
+11. **Accept** — A board may exist before terms review. Missing rows must fail closed at the summary consumers (D1a-7).
+12. **Accept** — D3 must serialize permit acquisition per host and persist host parking across shards. The permit table supports the signed per-request limit.
+13. **Accept** — Plain `text[]` columns support both families. D10a/D10b own selection and validation against the family's vocabularies.
+
+### Checked and fine
+
+- All 19 D1a tables, architecture §3 columns as amended by C5, four required indexes, and C1–C7 schema fields are present. Board receipt times support C1 expiry, and C7 cadence and recheck state can be read separately. D1b owns the view, D3 owns the robots cache and R2 owns alerts. D2/D9 need to preserve any separately supplied requisition ID for C4.
+- The constraint suite checks real SQL errors, including bad lifecycle, duplicate polls and drained batches, and a second current classification. The populated migration test compares table contents and explicitly checks normalization. 0001's down restores the earlier schema and keeps normalized values. Case collisions fail atomically. Rolling all the way to zero removes D1a data by design.
+- Marketing can be enabled and classified through data changes. The seed is separate and all five source switches start false. The seven-field hash uses deterministic UTF-8 byte lengths and fixed field order. Field boundaries are unambiguous. NFC and NFD spellings are distinct by the documented adapter-normalization choice.
+- The tier/due index serves tier-scoped oldest-due claims. Benchmark cross-tier ordering if D6 uses it. UUID tokens and `timestamptz` permit both C3 wall-clock checks under row lock and atomic lease release or closure. D5b/D6 still own end-to-end replay, expiry and crash tests.
+- `.pgdata/` is ignored, the index is empty, and the DB scripts reference no Neon variables or env files. No network database was contacted. All review-owned server PIDs were stopped and scratch databases dropped.
+
+**Verdict — BLOCKED** (5 must, 5 should).
+
+## Row D1a re-review (Checker, 2026-12-22)
+
+Fallback Checker (Gemini; Codex hit its usage limit; different model family from the Sonnet Builder). Read-only on code; this section is the only edit. Ignored `docs/playbook.md`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Exit 0, zero warnings |
+| `npm run typecheck` | Exit 0 |
+| `npm test -- --maxWorkers=2` | 114 files, 1,420 passed, 1 skipped (Postgres stopped; `*.db.test.ts` excluded) |
+| `npm run check:stories` | All 50 component files have a sibling story |
+| `npm run test:db` | 5 files, 65 passed on PostgreSQL 17; started and stopped PID 79162 |
+| `npm run db:generate` | 19 tables; "No schema changes, nothing to migrate" |
+| `npm run build` | Exit 0 on Next.js 16.5.3 (did not read `.env.local`) |
+| Independent probes (scratch DBs, URL guard, process/signal) | All five musts (D1a-1 to D1a-5) verified live; all scratch DBs dropped and review-owned Postgres PIDs stopped (`pg-local.mjs url` confirms stopped) |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D1aR-1 | should | `scripts/pg-local.mjs:142`, `scripts/pg-local.mjs:273` | `stop()` and `runningState()` skip the start-time check when `.pgdata/pid` has no second line (`recorded.startTime === null`). Probed with a decoy process: if a truncated 1-line `.pgdata/pid` and a stale `postmaster.pid` share a reused PID, `stop()` signals it. `start()` always writes two lines, so normal runs are safe; tighten `stop()` to refuse when `recorded.startTime === null`. Backlog. |
+| D1aR-2 | should | `db/seed.ts:43-44` | `db/seed.ts` still parses `--url` with `indexOf` and falls back to `JB_DATABASE_URL` or the local server when `--url` has no value (probed: `node db/seed.ts --url` exited 0 and seeded 8 roles, 5 sources). Bad hosts are still blocked by `resolveDatabaseUrl`. Share strict `--url` parsing with `db/migrate.ts`. Backlog. |
+| D1aR-3 | note | `db/migrate.ts:70`, `db/migrate.ts:227` | On an empty database, `main()` calls `appliedIds()` (`CREATE TABLE IF NOT EXISTS schema_migrations`) before `migrateTo()` refuses `up zero`. No migration SQL runs and no D1a tables are created, only the empty ledger table. Acceptable as noted by the Builder. |
+| D1aR-4 | note | `db/schema/classifications.ts:132`, `docs/architecture.md:139` | Dropping `classifications_posting_version_input_uq` in 0002 (restored by `0002.down.sql`) is the right call: `(posting_id, version)` strictly implies the 3-column key and avoids a redundant index. For D10, an edited posting (`input_hash` change under the same version) must upsert (`ON CONFLICT (posting_id, version) DO UPDATE`) rather than insert a second row; `visible_postings` still hides the edited posting until that upsert lands. Lead: update `docs/architecture.md:139` (§4.4 still names the 3-column key). |
+| D1aR-5 | note | `scripts/local-url-guard.mjs:52-89` | Pure-JS `pg` ignores `?service=` and reads `PGHOST` only when `config.host` is empty (which the guard rejects). If libpq/`pg-native` or `psql` is ever fed a validated URL, also reject `?service=` and check `PGHOSTADDR`. Not applicable today. |
+
+### Checked and fine
+
+- **D1a-1 (closed).** Probed `0002_classification_current_from_pointer` up and down on empty and populated scratch DBs: exact 0001/0002 catalog parity; all four pre-0002 `(is_current, version)` states survive and currentness derives cleanly from `active_policy_version`; `v1 -> v2 -> v1` flips switch derived reads while `xmin`, `ctid` and row hashes of every classification row stay identical; duplicate `(posting_id, version)` with a new `input_hash` fails with `23505`; `0002.down.sql` restores `is_current = (version = active version)` and the old keys. No stale `is_current` column remains in `db/schema/` or `docs/contracts.md`/`docs/architecture.md`. A `visible_postings`-style query joining postings, boards, companies, `active_policy_version`, classifications (on `version` and `input_hash`), `role_taxonomy` and `ats_terms` works against this schema (D1b is unblocked).
+- **D1a-2 (closed).** Probed 50+ URL bypass vectors against `scripts/local-url-guard.mjs` and `pg.Client` with `PGHOST=evil-env.example`, `PGHOSTADDR=203.0.113.99` and `PGSERVICE=evil-service`: `host`/`hostaddr` in any case, percent-encoded or duplicated, empty host, `localhost.`, non-loopback IPv4/IPv6, `sslcert`/`sslkey`/`sslrootcert` (any case or percent-encoded, rejected before `pg-connection-string` touches disk), `..`/sibling unix sockets and non-postgres schemes are all rejected. Accepted loopback (`127.0.0.1`, `localhost`, `[::1]`, `[0:0:0:0:0:0:0:1]`, `u@evil@localhost`) and `.pgdata/sock` URLs all resolved to local hosts in `pg.Client.connectionParameters` with `PGHOST` ignored. Every entry point (`db/connection.ts`, `db/migrate.ts`, `db/seed.ts`, `db/testing/testDatabase.ts`, `scripts/test-db.mjs`, `scripts/pg-local.mjs`) calls the guard.
+- **D1a-3 (closed).** Probed `JB_PG_FAULT_INJECT=port-file` and `pid-file` in a scratch cluster: both exited 1, stopped their launched PID, left `pg_ctl status = 3` and zero state files. Stale/reused PID in `.pgdata/pid` with a real start time did not signal a decoy process (both with and without matching `postmaster.pid`). `SIGINT` and `SIGTERM` during startup (fresh `initdb` and existing cluster) and during Vitest all exited 130 and stopped only their owned Postgres; an interrupted run over a pre-started server left it running.
+- **D1a-4 (closed).** Probed all four extension cases plus reverse mixed and preinstalled-with-dependent-object: both preinstalled + populated kept both; both 0000-installed dropped both; mixed (either direction) dropped only the 0000-installed one; external `gin_trgm_ops` index failed rollback with `2BP01` and rolled back whole without `CASCADE` (no `DROP ... CASCADE` anywhere in `db/migrations/*.down.sql`).
+- **D1a-5 (closed).** Probed `db/migrate.ts` CLI: `up zero` (empty and migrated), `up <earlier>`, `down <pending>` and `down latest` (at 0001 and at latest) all exit 1 before any migration SQL runs; equal-state targets and `down` on empty exit 0 with `nothing to do`; valueless `--url` and unknown options exit 1 before connecting.
+- **Regressions.** Single copy of `pg-connection-string` `2.14.1` in `package-lock.json` (shared with `pg` `8.23.1`); `npm test` remains Postgres-free; `tsconfig.json`, `vitest*.mts` and `npm run build` are clean.
+
+**Verdict — ACCEPTED** (0 must, 2 should, 3 note).
+
+## Row D1a (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** after one fix round and a short re-review. The five musts (D1a-1 to D1a-5) are closed and independently verified in scratch databases. The shoulds went to the backlog (150 to 154, and 155, 156 from the re-review).
+
+**Fallback (CLAUDE.md J87):** the usual Checker for Sonnet work (Codex `gpt-6.2-sol`) did the full review, then hit its usage limit at the re-review start (the run failed in its first minute with "usage limit reached"). The re-review moved to Gemini (Antigravity `gemini-4-neon`, reported as `gemini-4-neon-high`): a different family than the Builder, so independence holds. Codex returns at the next row boundary if it has allowance.
+
+**Times (J88, thread createdAt/updatedAt, UTC, 2026-12-22):** Builder (Sonnet) 11:53 to 12:12 (19 min); full Checker (Codex) 12:11 to 12:19 (8 min); fix round (Sonnet) 12:18 to 12:30 (12 min); re-review (Gemini, after the failed Codex attempt 12:30 to 12:31) 12:31 to 12:40 (9 min). Brief to accepted about 50 min plus the Lead's contract amendment.
+
+**Lead decision recorded (D1a-1, option B).** `classifications.is_current` is gone; a classification is current when its `version` equals `active_policy_version.version`; the key is `(posting_id, version)`; activation and rollback are one UPDATE of the pointer and rewrite no row (xmin and row digests tested). `docs/contracts.md` C6 and `docs/architecture.md` §3 and §4.2 amended to match. The Builder also dropped `classifications_posting_version_input_uq` (the stricter key makes it redundant); the Gemini re-review judged that right; D10 must upsert on `(posting_id, version)` when `input_hash` changes (backlog 156).
+
+**Gates (re-review):** lint, typecheck, `npm test` 1420 passed (1 skipped, Postgres stopped), `check:stories` 50 of 50, `npm run test:db` 65 passed on PostgreSQL 17.12, `npm run db:generate` no drift, `npm run build` OK.
+
+**Unproven until L1 (Neon):** `fsync` is off and the C locale locally; connection limits, suspend and resume, and whether Neon lets the migration role create `unaccent` and `pg_trgm` and run `DROP EXTENSION` in the 0000 down. Concurrent migrators and the `FOR UPDATE` lease commit (C3) are for D5b and D6 to test. Local Postgres: PostgreSQL 17.12 installed with Homebrew (keg-only, no service), data in `.pgdata/` (git-ignored).

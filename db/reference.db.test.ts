@@ -1,0 +1,119 @@
+// Row D1a: the taxonomy is data (J17, J111, research-marketing §5.6) and the per-source
+// summary switch is data (J102). Real local PostgreSQL (npm run test:db).
+
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { computeInputHash } from './inputHash.ts';
+import { migrateTo } from './migrate.ts';
+import { seedReferenceData, SEEDED_SOURCES } from './seed.ts';
+import { createTestDatabase, type TestDatabase } from './testing/testDatabase.ts';
+import { FIELDS, ROLES } from '../lib/taxonomy.ts';
+
+let db: TestDatabase;
+let client: pg.Client;
+
+beforeAll(async () => {
+  db = await createTestDatabase();
+  client = await db.connect();
+  await migrateTo(client, 'latest');
+});
+
+afterAll(async () => {
+  await db?.drop();
+});
+
+describe('seed', () => {
+  test('seeds the design family enabled and nothing else, outside the migrations', async () => {
+    const result = await seedReferenceData(client);
+    expect(result.roles).toBe(ROLES.length);
+    const rows = await client.query<{ family: string; role: string; enabled: boolean }>(`SELECT family, role, enabled FROM role_taxonomy ORDER BY role`);
+    expect(rows.rows.map((row) => row.role).sort()).toEqual(ROLES.map((role) => role.key).sort());
+    expect(new Set(rows.rows.map((row) => row.family))).toEqual(new Set(FIELDS.map((field) => field.key)));
+    expect(rows.rows.every((row) => row.enabled)).toBe(true);
+  });
+
+  test('seeding again is a no-op and never flips an enabled flag someone changed', async () => {
+    await client.query(`UPDATE role_taxonomy SET enabled = false WHERE role = 'product'`);
+    expect(await seedReferenceData(client)).toEqual({ roles: 0, sources: 0 });
+    const row = await client.query(`SELECT enabled FROM role_taxonomy WHERE role = 'product'`);
+    expect(row.rows[0].enabled).toBe(false);
+    await client.query(`UPDATE role_taxonomy SET enabled = true WHERE role = 'product'`);
+  });
+
+  test('every seeded source has allow_summary = false; nothing is seeded true (J102)', async () => {
+    const rows = await client.query<{ ats: string; allow_summary: boolean; terms_checked_at: string | null }>(`SELECT ats, allow_summary, terms_checked_at FROM ats_terms ORDER BY ats`);
+    expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
+    expect(rows.rows.every((row) => row.allow_summary === false && row.terms_checked_at === null)).toBe(true);
+  });
+
+  test('a source defaults to no summary, and switching it off or on never touches its postings', async () => {
+    await client.query(`INSERT INTO ats_terms (ats) VALUES ('workable')`);
+    expect((await client.query(`SELECT allow_summary FROM ats_terms WHERE ats = 'workable'`)).rows[0].allow_summary).toBe(false);
+
+    await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (900, 'W', 'w.example')`);
+    await client.query(`INSERT INTO boards (id, company_id, ats, slug, host) VALUES (900, 900, 'lever', 'w', 'api.lever.co')`);
+    await client.query(
+      `INSERT INTO postings (board_id, external_id, url, title_raw, input_hash) VALUES (900, 'x', 'https://w.example/x', 'Designer', $1)`,
+      [computeInputHash({ titleRaw: 'Designer' })],
+    );
+    const count = async () => (await client.query(`SELECT count(*)::int AS n FROM postings WHERE board_id = 900`)).rows[0].n;
+    await client.query(`UPDATE ats_terms SET allow_summary = true, terms_checked_at = now() WHERE ats = 'lever'`);
+    expect(await count()).toBe(1);
+    await client.query(`UPDATE ats_terms SET allow_summary = false WHERE ats = 'lever'`);
+    expect(await count()).toBe(1);
+  });
+});
+
+describe('role-agnostic schema (research-marketing §5.6, D1a checks)', () => {
+  test('a second family is enabled by data alone, with no migration', async () => {
+    const before = (await client.query(`SELECT count(*)::int AS n FROM schema_migrations`)).rows[0].n;
+    await client.query(`INSERT INTO role_taxonomy (family, role, enabled) VALUES ('marketing', 'growth', true), ('marketing', 'brand', false)`);
+    await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (901, 'M', 'm.example')`);
+    await client.query(`INSERT INTO boards (id, company_id, ats, slug, host) VALUES (901, 901, 'greenhouse', 'm', 'boards-api.greenhouse.io')`);
+    const hash = computeInputHash({ titleRaw: 'Growth Marketing Manager', departmentRaw: 'Marketing' });
+    await client.query(`INSERT INTO postings (id, board_id, external_id, url, title_raw, department_raw, input_hash) VALUES (901, 901, 'm1', 'https://m.example/1', 'Growth Marketing Manager', 'Marketing', $1)`, [hash]);
+    // role_family and role are text with a foreign key to role_taxonomy; a family-specific fact fits the JSON column.
+    await client.query(
+      `INSERT INTO classifications (posting_id, version, input_hash, status, role_family, role, role_confidence, family_facts)
+       VALUES (901, 'rules-1', $1, 'classified', 'marketing', 'growth', 0.95, '{"marketing": {"channels": ["paid", "lifecycle"]}}')`,
+      [hash],
+    );
+    const enabled = await client.query<{ family: string; role: string }>(`SELECT family, role FROM role_taxonomy WHERE enabled AND family = 'marketing'`);
+    expect(enabled.rows).toEqual([{ family: 'marketing', role: 'growth' }]);
+    // Enabling and disabling a family is an update, nothing else.
+    await client.query(`UPDATE role_taxonomy SET enabled = true WHERE family = 'marketing'`);
+    await client.query(`UPDATE role_taxonomy SET enabled = false WHERE family = 'marketing'`);
+    expect((await client.query(`SELECT count(*)::int AS n FROM schema_migrations`)).rows[0].n).toBe(before);
+  });
+
+  test('no table, column, index, constraint, function or trigger name or definition says "design"', async () => {
+    const hits = await client.query<{ kind: string; name: string }>(
+      `SELECT 'relation' AS kind, c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname ILIKE '%design%'
+       UNION ALL SELECT 'column', a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND a.attnum > 0 AND a.attname ILIKE '%design%'
+       UNION ALL SELECT 'constraint', k.conname || ' ' || pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace
+         WHERE n.nspname = 'public' AND (k.conname || pg_get_constraintdef(k.oid)) ILIKE '%design%'
+       UNION ALL SELECT 'index', indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexdef ILIKE '%design%'
+       UNION ALL SELECT 'function', p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND (p.proname || p.prosrc) ILIKE '%design%'
+       UNION ALL SELECT 'trigger', t.tgname FROM pg_trigger t WHERE NOT t.tgisinternal AND t.tgname ILIKE '%design%'
+       UNION ALL SELECT 'type', t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e'`,
+    );
+    expect(hits.rows).toEqual([]);
+  });
+
+  test('there is no Postgres enum anywhere in the schema (taxonomy values are data)', async () => {
+    const enums = await client.query(`SELECT typname FROM pg_type WHERE typtype = 'e'`);
+    expect(enums.rows).toEqual([]);
+  });
+
+  test('the migrations insert no taxonomy rows: a migrated database starts with an empty role_taxonomy', async () => {
+    const fresh = await createTestDatabase();
+    try {
+      const other = await fresh.connect();
+      await migrateTo(other, 'latest');
+      expect((await other.query(`SELECT count(*)::int AS n FROM role_taxonomy`)).rows[0].n).toBe(0);
+    } finally {
+      await fresh.drop();
+    }
+  });
+});

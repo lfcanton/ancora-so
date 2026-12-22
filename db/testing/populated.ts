@@ -1,0 +1,202 @@
+import { expect } from 'vitest';
+import type { Queryable } from '../migrate.ts';
+import { computeInputHash } from '../inputHash.ts';
+
+/**
+ * Staged-migration test data (C6: tests "from the previous populated schema").
+ *
+ * For every migration but the last, `populate[id]` inserts representative rows into a
+ * database whose schema is exactly at `id`. The test then applies the NEXT migration and runs
+ * `verify[next]`. A migration with no entry here fails `migrations.db.test.ts`: add the
+ * data for the migration before it, and the checks for the migration itself, in the same change.
+ *
+ * A `verify` entry may also be `'schema-only'` for a migration that touches no data
+ * (say so in the migration file's header).
+ */
+export interface PopulatedContext {
+  /** Digest of every table's contents before the migration under test, by table name. */
+  before: Map<string, string>;
+  /** Same, taken after it. */
+  after: Map<string, string>;
+  client: Queryable;
+}
+
+export type Verify = ((context: PopulatedContext) => Promise<void>) | 'schema-only';
+
+/** Columns a migration is allowed to change, per table, per migration id. */
+export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
+  '0001_company_domain_normalised': { companies: ['canonical_domain'] },
+  // 0002 drops classifications.is_current; every other column of every row must be untouched.
+  '0002_classification_current_from_pointer': { classifications: ['is_current'] },
+};
+
+/** "Current" is derived (D1a-1): the classification at the version the pointer names. */
+export const CURRENT_CLASSIFICATIONS = `SELECT c.id FROM classifications c
+  JOIN active_policy_version a ON a.version = c.version ORDER BY c.id`;
+
+const TITLE = 'Senior Product Designer (m/f/d)';
+const POSTING_HASH_INPUT = {
+  titleRaw: TITLE,
+  locationRaw: 'Berlin, Germany',
+  workplaceRaw: 'hybrid',
+  employmentTypeRaw: 'Full-time',
+  salaryRaw: '€75k–90k',
+  departmentRaw: 'Design',
+  descHash: 'abc123',
+} as const;
+
+export const POPULATED_INPUT_HASH = computeInputHash(POSTING_HASH_INPUT);
+
+/**
+ * Representative rows for the schema of 0000 and 0001 (both have `classifications.is_current`).
+ * `companyDomain` is the one value that differs: 0000's schema accepts a mixed-case domain
+ * (which 0001 normalises), 0001's schema does not.
+ */
+async function populateWithCurrentFlag(client: Queryable, companyDomain: string): Promise<void> {
+  const q = (text: string, values?: unknown[]) => client.query(text, values);
+  await q(`INSERT INTO role_taxonomy (family, role, enabled) VALUES ('design', 'product', true), ('design', 'research', true), ('marketing', 'growth', false)`);
+  await q(`INSERT INTO ats_terms (ats, allow_summary, terms_checked_at, notes) VALUES ('greenhouse', false, NULL, 'seeded off'), ('lever', true, '2026-12-01T00:00:00Z', 'checked')`);
+  await q(
+    `INSERT INTO companies (id, name, canonical_domain, country, industry, wikidata_id, founded)
+     VALUES (1, 'Example GmbH', $1, 'DE', 'Fintech', 'Q42', 2014),
+            (2, 'Other Ltd', 'other.io', 'GB', NULL, NULL, NULL)`,
+    [companyDomain],
+  );
+  await q(
+    `INSERT INTO boards (id, company_id, ats, slug, host, tier, last_healthy_fetch_at, last_job_count, consecutive_failures,
+                         lease_owner, lease_token, lease_until, cadence_seconds)
+     VALUES (1, 1, 'greenhouse', 'example', 'boards-api.greenhouse.io', 'active', '2026-12-20T10:00:00Z', 12, 0,
+             'run-1', '00000000-0000-4000-8000-000000000001', '2026-12-20T10:30:00Z', 7200),
+            (2, 2, 'lever', 'other', 'api.lever.co', 'watching', NULL, NULL, 2, NULL, NULL, NULL, NULL)`,
+  );
+  await q(
+    `INSERT INTO scheduled_polls (poll_id, board_id, reason, due_at) VALUES
+       ('10000000-0000-4000-8000-000000000001', 1, 'cadence', '2026-12-20T10:00:00Z'),
+       ('10000000-0000-4000-8000-000000000002', 1, 'recheck', '2026-12-20T10:05:00Z')`,
+  );
+  await q(
+    `INSERT INTO fetches (id, board_id, poll_id, run_id, started_at, outcome, http_status, job_count, reported_total)
+     VALUES (1, 1, '10000000-0000-4000-8000-000000000001', 'gh-1', '2026-12-20T10:00:00Z', 'healthy', 200, 12, 12)`,
+  );
+  await q(`INSERT INTO host_permits (host, request_id, expires_at) VALUES ('boards-api.greenhouse.io', 'req-1', '2026-12-20T10:01:00Z')`);
+  await q(
+    `INSERT INTO postings (id, board_id, external_id, url, apply_url, title_raw, location_raw, workplace_raw, employment_type_raw,
+                           salary_raw, department_raw, desc_excerpt, desc_hash, lifecycle, miss_count, input_hash, cluster_key)
+     VALUES (1, 1, 'ext-1', 'https://example.com/jobs/1', 'https://example.com/apply/1', $1, 'Berlin, Germany', 'hybrid', 'Full-time',
+             '€75k–90k', 'Design', 'We are looking for a designer…', 'abc123', 'open', 0, $2, 'ck-1')`,
+    [TITLE, POPULATED_INPUT_HASH],
+  );
+  await q(
+    `INSERT INTO postings (id, board_id, external_id, url, title_raw, desc_excerpt, lifecycle, miss_count, closed_at, input_hash)
+     VALUES (2, 1, 'ext-2', 'https://example.com/jobs/2', 'UX Researcher', NULL, 'closed', 2, '2026-12-19T10:00:00Z', $1)`,
+    [computeInputHash({ titleRaw: 'UX Researcher' })],
+  );
+  await q(
+    `INSERT INTO classifications (id, posting_id, version, input_hash, status, role_family, role, role_confidence, track,
+                                  experience_min, experience_max, languages, visa, key_skills, seniority, work_mode,
+                                  salary_min, salary_max, salary_currency, salary_period, field_meta, cost_usd, is_current)
+     VALUES (1, 1, 'rules-1', $1, 'classified', 'design', 'product', 0.97, 'ic', 3, 6, ARRAY['en','de'], 'sponsors',
+             ARRAY['figma','research'], 'senior', 'hybrid', 75000, 90000, 'EUR', 'year',
+             '{"role": {"source": "rule", "confidence": 0.97}}', 0.000123, true)`,
+    [POPULATED_INPUT_HASH],
+  );
+  // The three states the old flag could be in besides "current at the active version" (D1a-1):
+  // an older version of the same posting (not current, not at the active version), and a row
+  // flagged current for another posting at a version the pointer does not name.
+  await q(
+    `INSERT INTO classifications (id, posting_id, version, input_hash, status, track, field_meta, cost_usd, is_current)
+     VALUES (2, 1, 'rules-0', $1, 'pending', 'not_stated', '{}', 0.000050, false),
+            (3, 2, 'rules-2', $2, 'pending', 'ic', '{}', 0, true)`,
+    [POPULATED_INPUT_HASH, computeInputHash({ titleRaw: 'UX Researcher' })],
+  );
+  await q(`INSERT INTO recheck_requests (id, posting_id, status, ip_hash) VALUES (1, 1, 'pending', '0123456789abcdef')`);
+  await q(`INSERT INTO suggestions (id, name, careers_url, note, ip_hash) VALUES (1, 'Acme', 'https://acme.example/careers', 'please add', 'fedcba9876543210')`);
+  await q(`INSERT INTO counters (day, kind, key, n) VALUES ('2026-12-20', 'view', 'view:2026-12-20:eu', 41)`);
+  await q(`INSERT INTO drained_batches (batch_id) VALUES ('batch-1')`);
+  await q(`INSERT INTO geo_cities (geoname_id, name, ascii_name, country_code, population, latitude, longitude, timezone)
+           VALUES (2950159, 'Berlin', 'Berlin', 'DE', 3426354, 52.52437, 13.41053, 'Europe/Berlin')`);
+  await q(`INSERT INTO model_spend (provider_period, billed_usd, reserved_usd, calls) VALUES ('2026-12', 0.25, 0.05, 3)`);
+  await q(`INSERT INTO attempts (attempt_id, provider_period, kind, run_id, state) VALUES ('20000000-0000-4000-8000-000000000001', '2026-12', 'core', 'gh-1', 'sent')`);
+  await q(`INSERT INTO reservations (attempt_id, provider_period, kind, run_id, amount_usd) VALUES ('20000000-0000-4000-8000-000000000001', '2026-12', 'core', 'gh-1', 0.05)`);
+  await q(`UPDATE snapshot_pointer SET g = 7, cut_at = '2026-12-20T10:00:00Z' WHERE cut_at < '2026-12-20T10:00:00Z'`);
+  await q(`UPDATE active_policy_version SET version = 'rules-1', field_policy = '{"summary": false}'`);
+}
+
+export const populate: Record<string, (client: Queryable) => Promise<void>> = {
+  // Mixed-case domain with a trailing blank: exactly what 0001 must normalise.
+  '0000_init': (client) => populateWithCurrentFlag(client, 'Example.COM '),
+  '0001_company_domain_normalised': (client) => populateWithCurrentFlag(client, 'example.com'),
+};
+
+export const verify: Record<string, Verify> = {
+  '0001_company_domain_normalised': async ({ client, before, after }) => {
+    const companies = await client.query<{ id: string; canonical_domain: string; name: string }>(
+      `SELECT id, canonical_domain, name FROM companies ORDER BY id`,
+    );
+    // The mixed-case domain with a trailing blank is normalised; the clean one is untouched.
+    expect(companies.rows).toEqual([
+      { id: '1', canonical_domain: 'example.com', name: 'Example GmbH' },
+      { id: '2', canonical_domain: 'other.io', name: 'Other Ltd' },
+    ]);
+    // Every other column of every table, and every other table, is byte-for-byte what it was.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Rows are really there (the digests above would also match two empty tables).
+    const counts = await client.query<{ postings: string; classifications: string; fetches: string }>(
+      `SELECT (SELECT count(*) FROM postings) AS postings, (SELECT count(*) FROM classifications) AS classifications,
+              (SELECT count(*) FROM fetches) AS fetches`,
+    );
+    expect(counts.rows[0]).toEqual({ postings: '2', classifications: '3', fetches: '1' });
+    const classification = await client.query(
+      `SELECT role_family, role, role_confidence::text, key_skills, cost_usd::text, is_current FROM classifications WHERE id = 1`,
+    );
+    expect(classification.rows[0]).toEqual({
+      role_family: 'design',
+      role: 'product',
+      role_confidence: '0.970',
+      key_skills: ['figma', 'research'],
+      cost_usd: '0.000123',
+      is_current: true,
+    });
+    // And the new rule is enforced from now on.
+    await expect(
+      client.query(`INSERT INTO companies (name, canonical_domain) VALUES ('Bad', 'Upper.COM')`),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'companies_canonical_domain_check' });
+  },
+
+  '0002_classification_current_from_pointer': async ({ client, before, after }) => {
+    // Nothing was rewritten: with is_current excluded (CHANGED_COLUMNS) every table digest is equal.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Every classification survived with its values.
+    const rows = await client.query(
+      `SELECT id, posting_id, version, status, track, cost_usd::text FROM classifications ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { id: '1', posting_id: '1', version: 'rules-1', status: 'classified', track: 'ic', cost_usd: '0.000123' },
+      { id: '2', posting_id: '1', version: 'rules-0', status: 'pending', track: 'not_stated', cost_usd: '0.000050' },
+      { id: '3', posting_id: '2', version: 'rules-2', status: 'pending', track: 'ic', cost_usd: '0.000000' },
+    ]);
+    // The flag is gone. Before the migration rows 1 and 3 were flagged current; the pointer says
+    // 'rules-1', so now only row 1 reads as current. Row 2 (an older version, never current) and
+    // row 3 (flagged current at a version the pointer does not name) are kept as they were and
+    // read as not current until the pointer names their version.
+    const column = await client.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'classifications' AND column_name = 'is_current'`,
+    );
+    expect(column.rows).toEqual([]);
+    const current = await client.query(CURRENT_CLASSIFICATIONS);
+    expect(current.rows).toEqual([{ id: '1' }]);
+    // The new key is enforced from now on.
+    await expect(
+      client.query(
+        `INSERT INTO classifications (id, posting_id, version, input_hash, status) VALUES (900, 1, 'rules-1', $1, 'pending')`,
+        [POPULATED_INPUT_HASH.replace(/^./, 'f')],
+      ),
+    ).rejects.toMatchObject({ code: '23505', constraint: 'classifications_posting_version_uq' });
+  },
+};

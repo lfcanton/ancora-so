@@ -13,10 +13,12 @@ export default defineConfig({
     include: [
       'app/**/*.test.{ts,tsx}',
       'components/**/*.test.{ts,tsx}',
+      'db/**/*.test.ts',
       'lib/**/*.test.{ts,tsx}',
       'tests/**/*.test.{ts,tsx}',
     ],
-    exclude: ['node_modules/**', '.next/**', 'e2e/**'],
+    // Tests that need a real PostgreSQL run through `npm run test:db`, never through `npm test`.
+    exclude: ['node_modules/**', '.next/**', 'e2e/**', '**/*.db.test.ts'],
     maxWorkers: 2,
   },
 });
