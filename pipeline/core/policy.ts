@@ -24,6 +24,8 @@ export interface FetchPolicy {
   readonly suspectAcceptObservations: number;
   /** D5b: the span those observations must cover (C2: 6 h). */
   readonly suspectAcceptSpanMs: number;
+  /** D5b: two consecutive counted suspect observations further apart than this end the streak (12 h; failed ones are not counted). */
+  readonly suspectStreakMaxGapMs: number;
   /** Backoff after a failed fetch: 2 h, then 6 h, then 24 h for every later one (C2). */
   readonly backoffMs: readonly [number, number, number];
   /**
@@ -54,6 +56,7 @@ export const DEFAULT_POLICY: FetchPolicy = Object.freeze({
   suspectRefetchMs: 3 * HOUR,
   suspectAcceptObservations: 3,
   suspectAcceptSpanMs: 6 * HOUR,
+  suspectStreakMaxGapMs: 12 * HOUR,
   backoffMs: Object.freeze([2 * HOUR, 6 * HOUR, 24 * HOUR]) as unknown as readonly [number, number, number],
   jitterFraction: 0,
   jitterMaxRatio: 0.2,
@@ -79,6 +82,11 @@ export function makePolicy(overrides: Partial<FetchPolicy> = {}): FetchPolicy {
   assertNumber('suspectRefetchMs', policy.suspectRefetchMs, 1);
   assertNumber('suspectAcceptObservations', policy.suspectAcceptObservations, 1);
   assertNumber('suspectAcceptSpanMs', policy.suspectAcceptSpanMs, 0);
+  assertNumber('suspectStreakMaxGapMs', policy.suspectStreakMaxGapMs, 1);
+  // Otherwise no streak could ever span `suspectAcceptSpanMs` and a suspect count would never be accepted.
+  if (policy.suspectStreakMaxGapMs * (policy.suspectAcceptObservations - 1) < policy.suspectAcceptSpanMs) {
+    throw new RangeError('policy.suspectStreakMaxGapMs is too small: the accepting observations could never span suspectAcceptSpanMs');
+  }
   assertNumber('jitterFraction', policy.jitterFraction, 0, 1);
   assertNumber('jitterMaxRatio', policy.jitterMaxRatio, 0, 1);
   assertNumber('parkAfterMs', policy.parkAfterMs, 1);

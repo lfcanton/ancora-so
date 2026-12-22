@@ -1,5 +1,5 @@
 /**
- * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling` and `pipeline/lifecycle` what the brief says they are:
+ * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling`, `pipeline/lifecycle`, `pipeline/acceptance` and `pipeline/commit` what the brief says they are:
  *
  * 1. FAMILY-NEUTRAL (J17, J111, research-marketing §5.6): the word "design" appears nowhere in
  *    the code or fixtures, except inside comments and inside test titles. Like D1a did
@@ -13,6 +13,11 @@
  *    `BOARD_TIERS` constant of `db/schema/boards.ts`, never `pg`, and reads no clock or randomness.
  *    `pipeline/lifecycle` (D5a) is the same: NO exception; itself, `pipeline/core` and the `LIFECYCLES`
  *    constant of `db/schema/postings.ts` only.
+ *    `pipeline/acceptance` (D5b) is fully pure: itself and `pipeline/core` only. `pipeline/commit` (D5b)
+ *    is pure too, with NO `pg` import at all (the pool is a structural interface a `pg.Pool` satisfies,
+ *    stricter than the brief's "only the new files may import pg"): itself, `pipeline/core`,
+ *    `pipeline/scheduling`, `pipeline/lifecycle` and `pipeline/acceptance`. Its time is the database's
+ *    `clock_timestamp()` or an injected `fenceClock`, never a JS clock.
  *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
  *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
  *    `import()` included: backlog 164/165).
@@ -27,6 +32,8 @@ const CORE = fileURLToPath(new URL('.', import.meta.url));
 const ETIQUETTE = join(CORE, '../etiquette');
 const SCHEDULING = join(CORE, '../scheduling');
 const LIFECYCLE = join(CORE, '../lifecycle');
+const ACCEPTANCE = join(CORE, '../acceptance');
+const COMMIT = join(CORE, '../commit');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
 const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
 const DB_POSTINGS_SCHEMA = join(CORE, '../../db/schema/postings.ts');
@@ -40,8 +47,10 @@ const AREAS: Area[] = [
   { name: 'pipeline/etiquette', dir: ETIQUETTE },
   { name: 'pipeline/scheduling', dir: SCHEDULING },
   { name: 'pipeline/lifecycle', dir: LIFECYCLE },
+  { name: 'pipeline/acceptance', dir: ACCEPTANCE },
+  { name: 'pipeline/commit', dir: COMMIT },
 ];
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -191,6 +200,19 @@ function importProblem(area: Area, file: string, name: string): string | null {
     if (target === DB_POSTINGS_SCHEMA) return null;
     return !relative(LIFECYCLE, target).startsWith('..') || !relative(CORE, target).startsWith('..') ? null : `${name} leaves pipeline/lifecycle and pipeline/core`;
   }
+  if (area.dir === ACCEPTANCE) {
+    // pipeline/acceptance: itself and pipeline/core. Nothing else, no `pg`, no allow-list.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/acceptance`;
+    const target = join(file, '..', name);
+    return !relative(ACCEPTANCE, target).startsWith('..') || !relative(CORE, target).startsWith('..') ? null : `${name} leaves pipeline/acceptance and pipeline/core`;
+  }
+  if (area.dir === COMMIT) {
+    // pipeline/commit: itself and the pure machines it composes. No `pg` (a pool is a structural interface), no allow-list.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/commit`;
+    const target = join(file, '..', name);
+    const inside = [COMMIT, CORE, SCHEDULING, LIFECYCLE, ACCEPTANCE].some((dir) => !relative(dir, target).startsWith('..'));
+    return inside ? null : `${name} leaves pipeline/commit and the machines it composes`;
+  }
   // pipeline/etiquette: itself, pipeline/core, `pg` in two files, `vitest` in test support.
   if (name === 'pg') return PG_FILES.includes(etiquettePath(file)) ? null : `only ${PG_FILES.join(' and ')} may import pg`;
   if (name === 'vitest') return relative(ETIQUETTE, file).startsWith('testing') ? null : 'vitest is for test support only';
@@ -209,7 +231,11 @@ describe.each(AREAS)('$name is pure', (area) => {
         ? 'files of pipeline/scheduling, pipeline/core and db/schema/boards.ts'
         : area.dir === LIFECYCLE
           ? 'files of pipeline/lifecycle, pipeline/core and db/schema/postings.ts'
-          : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
+          : area.dir === ACCEPTANCE
+            ? 'files of pipeline/acceptance and pipeline/core'
+            : area.dir === COMMIT
+              ? 'files of pipeline/commit, core, scheduling, lifecycle and acceptance (no pg)'
+              : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
 
   test.each(own.map((file) => [relative(area.dir, file), file]))(`%s imports only ${label}`, (_name, file) => {
     parse(file).forEachChild((node) => {
@@ -324,6 +350,64 @@ describe('pipeline/lifecycle (D5a) is as narrow as the brief says', () => {
           expect(join(file, '..', node.moduleSpecifier.text).startsWith(LIFECYCLE), relative(CORE, file)).toBe(false);
         }
       });
+    }
+  });
+});
+
+describe('pipeline/acceptance and pipeline/commit (D5b) are as narrow as the brief says', () => {
+  const acceptance = AREAS.find((candidate) => candidate.dir === ACCEPTANCE) as Area;
+  const commit = AREAS.find((candidate) => candidate.dir === COMMIT) as Area;
+  const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
+
+  test('the scans cover the files of the row, with no allow-list for impurities', () => {
+    for (const name of ['evaluateSuspect.ts', 'index.ts']) expect(own(ACCEPTANCE)).toContain(name);
+    for (const name of ['commitObservation.ts', 'postingWrites.ts', 'boardWrite.ts', 'columns.ts', 'errors.ts', 'policyGuard.ts', 'types.ts', 'index.ts', 'testing/fixtures.ts']) {
+      expect(own(COMMIT)).toContain(name);
+    }
+    expect([...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT)].flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('no file of pipeline/commit or pipeline/acceptance imports pg (the pool is a structural interface)', () => {
+    const importsPg = [...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT)].filter((file) => /from 'pg'|require\('pg'\)/.test(readFileSync(file, 'utf8')));
+    expect(importsPg).toEqual([]);
+  });
+
+  test('acceptance may import itself and core, nothing else', () => {
+    const file = join(ACCEPTANCE, 'evaluateSuspect.ts');
+    expect(importProblem(acceptance, file, '../core/policy.ts')).toBeNull();
+    expect(importProblem(acceptance, file, './index.ts')).toBeNull();
+    expect(importProblem(acceptance, file, 'pg')).toMatch(/not allowed/);
+    expect(importProblem(acceptance, file, '../commit/types.ts')).toMatch(/leaves pipeline\/acceptance/);
+    expect(importProblem(acceptance, file, '../lifecycle/plan.ts')).toMatch(/leaves pipeline\/acceptance/);
+    expect(importProblem(acceptance, file, '../scheduling/tier.ts')).toMatch(/leaves pipeline\/acceptance/);
+    expect(importProblem(acceptance, file, '../../db/schema/boards.ts')).toMatch(/leaves pipeline\/acceptance/);
+  });
+
+  test('commit may import the pure machines it composes, never pg, etiquette or db/', () => {
+    const file = join(COMMIT, 'commitObservation.ts');
+    for (const ok of ['../core/classifyFetch.ts', '../acceptance/evaluateSuspect.ts', '../lifecycle/plan.ts', '../scheduling/applyObservation.ts', './columns.ts']) {
+      expect(importProblem(commit, file, ok), ok).toBeNull();
+    }
+    expect(importProblem(commit, file, 'pg')).toMatch(/not allowed/);
+    expect(importProblem(commit, file, 'vitest')).toMatch(/not allowed/);
+    expect(importProblem(commit, file, '../etiquette/limiter.ts')).toMatch(/leaves pipeline\/commit/);
+    expect(importProblem(commit, file, '../../db/schema/postings.ts')).toMatch(/leaves pipeline\/commit/);
+    expect(importProblem(commit, file, '../../db/migrate.ts')).toMatch(/leaves pipeline\/commit/);
+  });
+
+  test('the dependency points one way: nothing below imports the layers above it', () => {
+    const below: Array<[string[], string, string]> = [
+      [[...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE)], ACCEPTANCE, 'acceptance'],
+      [[...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE), ...sourceFilesOf(ACCEPTANCE)], COMMIT, 'commit'],
+    ];
+    for (const [files, forbidden, name] of below) {
+      for (const file of files) {
+        parse(file).forEachChild((node) => {
+          if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+            expect(join(file, '..', node.moduleSpecifier.text).startsWith(forbidden), `${relative(CORE, file)} imports ${name}`).toBe(false);
+          }
+        });
+      }
     }
   });
 });
