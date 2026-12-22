@@ -1,0 +1,368 @@
+/**
+ * The fetch-outcome classifier (D2, contracts C2, architecture §4.3): a PURE function from one
+ * observation of one board to what that observation means. It encodes the C2 retry matrix
+ * row by row (see `classifyFetch.test.ts`, one case per row).
+ *
+ * BOUNDARY with later rows (declared, not built here):
+ * - D5b owns the multi-observation rules: accepting a suspect count (3 consecutive comparable
+ *   observations spanning at least 6 h, a conflicting one resets the streak, the receipt then
+ *   advances to the accepting observation) and the `gone` rule (two definitive not-found
+ *   observations at least 24 h apart, reset by a healthy fetch). This function only reports
+ *   what ONE observation says about them: `comparable` (board, pagination total, validation
+ *   flag, count), `notFoundCountsTowardGone` and `resetsNotFoundCount`.
+ * - D3 owns permits, the robots cache and the real clock; D4 owns the board tier machine and
+ *   `gone` itself; D5a owns the lifecycle machine that `applyMisses` feeds.
+ * - Nothing here reads a clock, a random source or the network: time comes from the
+ *   observation (`observedAt`), jitter from `policy.jitterFraction`.
+ *
+ * Precedence for a body that arrived (2xx): failed beats suspect, and suspect beats healthy.
+ * A body that does not validate, a schema change, an incomplete or disagreeing pagination and
+ * missing details are `failed` whatever the count says; only a complete, validated body is
+ * compared with the previous count.
+ *
+ * Nothing in this file knows what a posting is about: no role, no family (J17, J111).
+ */
+import type { BoardRef, FetchObservation, FetchResult } from './adapter.ts';
+import { DEFAULT_POLICY, type FetchPolicy } from './policy.ts';
+import { parseRetryAfter } from './retryAfter.ts';
+import { listedPostings, validatePostings, type ValidationIssue } from './validate.ts';
+
+/** The four outcomes the `fetches` table stores, plus the two that change no fetch row (C2). */
+export const FETCH_OUTCOMES = ['healthy', 'suspect', 'failed', 'not_found', 'defer', 'blocked'] as const;
+export type FetchOutcome = (typeof FETCH_OUTCOMES)[number];
+
+export const REASONS = [
+  'healthy',
+  'suspect_drop_to_zero',
+  'suspect_large_drop',
+  'body_malformed',
+  'schema_changed',
+  'validation_failed',
+  'pagination_incomplete',
+  'pagination_total_mismatch',
+  'details_failed',
+  'inconsistent_result',
+  'rate_limited',
+  'rate_limited_parked',
+  'rate_limited_no_retry_after',
+  'server_error',
+  'timeout',
+  'network_error',
+  'unexpected_status',
+  'not_found_definitive',
+  'not_found_unconfirmed',
+  'robots_refresh_failed',
+  'robots_disallowed',
+] as const;
+export type Reason = (typeof REASONS)[number];
+
+export type RetryPlan =
+  /** Next scheduled poll of the board's tier. */
+  | { readonly kind: 'cadence' }
+  /** Suspect: refetch; D5b decides acceptance. */
+  | { readonly kind: 'refetch_suspect'; readonly afterMs: number }
+  /** The 2 h / 6 h / 24 h ladder, jitter included. `step` is 1, 2 or 3. */
+  | { readonly kind: 'backoff'; readonly step: 1 | 2 | 3; readonly afterMs: number }
+  /** 429: the FULL `Retry-After` (floored, never capped). */
+  | { readonly kind: 'retry_after'; readonly afterMs: number; readonly until: Date }
+  /** 429 with `Retry-After` beyond 24 h: the board is parked and reported. */
+  | { readonly kind: 'park_board'; readonly afterMs: number; readonly until: Date }
+  /** A definitive 404 or 410: look again after the `gone` spacing. */
+  | { readonly kind: 'recheck_not_found'; readonly afterMs: number }
+  /** robots.txt refresh failed: no feed fetch until the refresh succeeds. */
+  | { readonly kind: 'after_robots_refresh' }
+  /** robots.txt disallows our path: recheck daily, without crawling. */
+  | { readonly kind: 'recheck_robots'; readonly afterMs: number };
+
+/**
+ * What D5b compares across observations: two observations are comparable when they are the
+ * same board, report the same pagination total, and both validated. `count` is what they must
+ * then agree on. Only complete, validated bodies (healthy and suspect) carry one.
+ */
+export interface Comparable {
+  readonly boardId: number | string;
+  readonly totalReported: number | null;
+  readonly validated: true;
+  readonly count: number;
+}
+
+export function comparableKey(comparable: Comparable): string {
+  return `${comparable.boardId}|${comparable.totalReported ?? 'none'}|validated`;
+}
+
+export interface FetchClassification {
+  readonly outcome: FetchOutcome;
+  readonly reason: Reason;
+  /** One human sentence for the run summary and the `fetches.error` column. */
+  readonly detail: string;
+  /** Set `last_healthy_fetch_at` to this observation. Only a healthy outcome does. */
+  readonly receiptAdvance: boolean;
+  /** Apply miss counters to postings not seen. Only a healthy outcome does. */
+  readonly applyMisses: boolean;
+  readonly retry: RetryPlan;
+  /** A definitive 404 or 410: D5b counts it toward `gone` (two, at least 24 h apart). */
+  readonly notFoundCountsTowardGone: boolean;
+  /** A complete, validated body (healthy or suspect) proves the board exists: D5b resets the not-found count. */
+  readonly resetsNotFoundCount: boolean;
+  /** robots now disallows our path: suppress the board's postings (`boards.blocked_by_robots`). */
+  readonly suppressPostings: boolean;
+  /** 429: park the host for the whole window; the caller also releases that host's in-flight permits (C2). */
+  readonly parkHost: { readonly host: string; readonly until: Date } | null;
+  /** 429 with `Retry-After` above 24 h: park the BOARD (C2). */
+  readonly parkBoard: boolean;
+  /** The caller must report this observation (a parked board). */
+  readonly report: boolean;
+  /** Listed postings in a body that validated; null when there is no usable body. */
+  readonly count: number | null;
+  readonly comparable: Comparable | null;
+  /** Validation problems (only for `validation_failed`), duplicates named. */
+  readonly issues: readonly ValidationIssue[];
+}
+
+const HEALTHY_RETRY: RetryPlan = { kind: 'cadence' };
+
+interface Parts extends Partial<Omit<FetchClassification, 'outcome' | 'reason' | 'detail' | 'retry'>> {
+  readonly outcome: FetchOutcome;
+  readonly reason: Reason;
+  readonly detail: string;
+  readonly retry: RetryPlan;
+}
+
+function build(parts: Parts): FetchClassification {
+  return {
+    receiptAdvance: false,
+    applyMisses: false,
+    notFoundCountsTowardGone: false,
+    resetsNotFoundCount: false,
+    suppressPostings: false,
+    parkHost: null,
+    parkBoard: false,
+    report: false,
+    count: null,
+    comparable: null,
+    issues: [],
+    ...parts,
+  };
+}
+
+function jittered(baseMs: number, policy: FetchPolicy): number {
+  return Math.round(baseMs * (1 + policy.jitterMaxRatio * policy.jitterFraction));
+}
+
+function backoff(board: BoardRef, policy: FetchPolicy): Extract<RetryPlan, { kind: 'backoff' }> {
+  const failures = Number.isFinite(board.consecutiveFailures) ? Math.max(0, Math.floor(board.consecutiveFailures)) : 0;
+  const index = Math.min(failures, policy.backoffMs.length - 1);
+  return { kind: 'backoff', step: (index + 1) as 1 | 2 | 3, afterMs: jittered(policy.backoffMs[index], policy) };
+}
+
+function failed(reason: Reason, detail: string, board: BoardRef, policy: FetchPolicy, extra: Partial<Parts> = {}): FetchClassification {
+  return build({ outcome: 'failed', reason, detail, retry: backoff(board, policy), ...extra });
+}
+
+/**
+ * Is a count of `count` suspect against the previous accepted count? (C2, architecture §4.3.)
+ * Pure and exported so D5b can reuse it. `previous` null (never fetched) is never suspect.
+ */
+export function suspectReason(
+  previous: number | null,
+  count: number,
+  policy: FetchPolicy = DEFAULT_POLICY,
+): 'suspect_drop_to_zero' | 'suspect_large_drop' | null {
+  if (previous === null || !Number.isFinite(previous) || previous <= 0 || count >= previous) return null;
+  if (count === 0) return 'suspect_drop_to_zero';
+  if (previous >= policy.suspectMinPreviousCount && (previous - count) / previous > policy.suspectDropFraction) {
+    return 'suspect_large_drop';
+  }
+  return null;
+}
+
+function classifyBody(
+  result: Extract<FetchResult, { kind: 'ok' }>,
+  board: BoardRef,
+  policy: FetchPolicy,
+): FetchClassification {
+  const body = result.body;
+  if (typeof body !== 'object' || body === null) return failed('inconsistent_result', 'an ok result has no body', board, policy);
+  if (!Number.isInteger(result.status) || result.status < 200 || result.status > 299) {
+    return failed('inconsistent_result', `an ok result carries status ${result.status}`, board, policy);
+  }
+  if (body.kind === 'malformed') return failed('body_malformed', `body is malformed: ${body.message}`, board, policy);
+  if (body.kind === 'schema_changed') return failed('schema_changed', `schema changed: ${body.message}`, board, policy);
+  if (body.kind !== 'parsed') return failed('inconsistent_result', 'unknown body outcome', board, policy);
+
+  const { pagination, details } = body;
+  const factsOk =
+    Number.isInteger(pagination.pagesFetched) && pagination.pagesFetched >= 0 &&
+    Number.isInteger(pagination.skippedByAdapter) && pagination.skippedByAdapter >= 0 &&
+    (pagination.totalReported === null || (Number.isInteger(pagination.totalReported) && pagination.totalReported >= 0)) &&
+    Number.isInteger(details.required) && details.required >= 0 &&
+    Number.isInteger(details.succeeded) && details.succeeded >= 0 && details.succeeded <= details.required;
+  if (!factsOk) return failed('inconsistent_result', 'pagination or details facts are not valid numbers', board, policy);
+
+  const validation = validatePostings(body.postings, { source: board.ats });
+  if (!validation.ok) {
+    const duplicates = validation.issues.filter((issue) => issue.code === 'duplicate_external_id');
+    const named = duplicates.length > 0 ? `; duplicate ids: ${duplicates.map((d) => (d as { externalId: string }).externalId).join(', ')}` : '';
+    return failed('validation_failed', `${validation.issueCount} validation issue(s)${named}`, board, policy, {
+      issues: validation.issues,
+    });
+  }
+  if (!pagination.complete) {
+    return failed('pagination_incomplete', `pagination stopped after ${pagination.pagesFetched} page(s)`, board, policy);
+  }
+  if (pagination.totalReported !== null && pagination.totalReported !== body.postings.length + pagination.skippedByAdapter) {
+    return failed(
+      'pagination_total_mismatch',
+      `feed reports ${pagination.totalReported}, adapter returned ${body.postings.length} (+${pagination.skippedByAdapter} skipped)`,
+      board,
+      policy,
+    );
+  }
+  if (details.succeeded < details.required) {
+    return failed('details_failed', `details failed for ${details.required - details.succeeded} of ${details.required} revision(s)`, board, policy);
+  }
+
+  const count = listedPostings(validation.postings).length;
+  const comparable: Comparable = { boardId: board.id, totalReported: pagination.totalReported, validated: true, count };
+  const suspect = suspectReason(board.lastJobCount, count, policy);
+  if (suspect !== null) {
+    return build({
+      outcome: 'suspect',
+      reason: suspect,
+      detail: `count went from ${board.lastJobCount} to ${count}`,
+      retry: { kind: 'refetch_suspect', afterMs: policy.suspectRefetchMs },
+      resetsNotFoundCount: true,
+      count,
+      comparable,
+    });
+  }
+  return build({
+    outcome: 'healthy',
+    reason: 'healthy',
+    detail: `${count} listed posting(s)`,
+    retry: HEALTHY_RETRY,
+    receiptAdvance: true,
+    applyMisses: true,
+    resetsNotFoundCount: true,
+    count,
+    comparable,
+  });
+}
+
+function until(observedAt: Date, afterMs: number): Date {
+  return new Date(observedAt.getTime() + afterMs);
+}
+
+function classifyRateLimited(
+  result: Extract<FetchResult, { kind: 'http_error' }>,
+  obs: FetchObservation,
+  board: BoardRef,
+  policy: FetchPolicy,
+): FetchClassification {
+  const retryAfter = parseRetryAfter(result.retryAfterRaw, obs.observedAt);
+  if (retryAfter.kind !== 'delay') {
+    const plan = backoff(board, policy);
+    return build({
+      outcome: 'failed',
+      reason: 'rate_limited_no_retry_after',
+      detail: retryAfter.kind === 'invalid' ? `429 with an unusable Retry-After "${retryAfter.raw}"` : '429 with no Retry-After',
+      retry: plan,
+      parkHost: { host: board.host, until: until(obs.observedAt, plan.afterMs) },
+    });
+  }
+  // The FULL header is honoured: it is floored, and clamped only so the date is representable.
+  const afterMs = Math.min(Math.max(retryAfter.ms, policy.minRateLimitWaitMs), policy.maxDelayMs);
+  const wakeAt = until(obs.observedAt, afterMs);
+  const parked = retryAfter.ms > policy.parkAfterMs;
+  return build({
+    outcome: 'failed',
+    reason: parked ? 'rate_limited_parked' : 'rate_limited',
+    detail: parked
+      ? `429 with Retry-After beyond ${policy.parkAfterMs} ms: board parked until ${wakeAt.toISOString()}`
+      : `429: wait the full Retry-After (${afterMs} ms)`,
+    retry: parked ? { kind: 'park_board', afterMs, until: wakeAt } : { kind: 'retry_after', afterMs, until: wakeAt },
+    parkHost: { host: board.host, until: wakeAt },
+    parkBoard: parked,
+    report: parked,
+  });
+}
+
+function classifyHttpError(
+  result: Extract<FetchResult, { kind: 'http_error' }>,
+  obs: FetchObservation,
+  board: BoardRef,
+  policy: FetchPolicy,
+): FetchClassification {
+  const status = result.status;
+  if (status === 429) return classifyRateLimited(result, obs, board, policy);
+  if (status === 404 || status === 410) {
+    if (result.definitiveNotFound === true) {
+      return build({
+        outcome: 'not_found',
+        reason: 'not_found_definitive',
+        detail: `${status} with the ATS's own "no such board" answer`,
+        retry: { kind: 'recheck_not_found', afterMs: policy.notFoundGoneSpacingMs },
+        notFoundCountsTowardGone: true,
+      });
+    }
+    return build({
+      outcome: 'not_found',
+      reason: 'not_found_unconfirmed',
+      detail: `${status} without the ATS's "no such board" shape: does not count toward gone`,
+      retry: backoff(board, policy),
+    });
+  }
+  if (Number.isInteger(status) && status >= 500 && status <= 599) {
+    return failed('server_error', `server error ${status}`, board, policy);
+  }
+  if (Number.isInteger(status) && status >= 200 && status <= 299) {
+    return failed('inconsistent_result', `an error result carries status ${status}`, board, policy);
+  }
+  // 3xx that was not followed, 400, 401, 403, 408 ...: not in the C2 table, so never a not-found.
+  return failed('unexpected_status', `unexpected status ${status}`, board, policy);
+}
+
+/**
+ * Classifies one observation of one board (C2). `policy` defaults to `DEFAULT_POLICY`; build
+ * another with `makePolicy` (the only place its numbers are checked).
+ */
+export function classifyFetch(
+  observation: FetchObservation,
+  board: BoardRef,
+  policy: FetchPolicy = DEFAULT_POLICY,
+): FetchClassification {
+  if (!Number.isFinite(observation.observedAt.getTime())) {
+    throw new RangeError('observation.observedAt must be a valid Date');
+  }
+  const result = observation.result;
+  switch (result.kind) {
+    case 'robots_refresh_failed':
+      return build({
+        outcome: 'defer',
+        reason: 'robots_refresh_failed',
+        detail: 'robots.txt refresh failed and the cached rules are expired: no feed fetch until it succeeds',
+        retry: { kind: 'after_robots_refresh' },
+      });
+    case 'robots_blocked':
+      return build({
+        outcome: 'blocked',
+        reason: 'robots_disallowed',
+        detail: 'robots.txt now disallows our path: postings suppressed, recheck daily',
+        retry: { kind: 'recheck_robots', afterMs: policy.robotsRecheckMs },
+        suppressPostings: true,
+      });
+    case 'transport_error':
+      return failed(
+        result.error === 'timeout' ? 'timeout' : 'network_error',
+        `${result.error}: ${result.message}`,
+        board,
+        policy,
+      );
+    case 'http_error':
+      return classifyHttpError(result, observation, board, policy);
+    case 'ok':
+      return classifyBody(result, board, policy);
+    default:
+      return failed('inconsistent_result', 'unknown fetch result kind', board, policy);
+  }
+}

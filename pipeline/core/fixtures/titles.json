@@ -1,0 +1,383 @@
+[
+ {
+  "lang": "en",
+  "title": "Senior Product Marketing Manager",
+  "locations": [],
+  "clean": "Senior Product Marketing Manager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "Marketing Manager (m/f/d)",
+  "locations": [],
+  "clean": "Marketing Manager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "Software Engineer - Berlin",
+  "locations": [
+   "Berlin, Germany"
+  ],
+  "clean": "Software Engineer",
+  "department": "Engineering"
+ },
+ {
+  "lang": "en",
+  "title": "Account Executive (London)",
+  "locations": [
+   "London, United Kingdom"
+  ],
+  "clean": "Account Executive",
+  "department": "Sales"
+ },
+ {
+  "lang": "en",
+  "title": "Sales Development Representative (Remote)",
+  "locations": [
+   "Berlin, Germany"
+  ],
+  "clean": "Sales Development Representative (Remote)",
+  "department": "Sales"
+ },
+ {
+  "lang": "en",
+  "title": "Senior Backend Engineer – Amsterdam",
+  "locations": [
+   "Amsterdam"
+  ],
+  "clean": "Senior Backend Engineer",
+  "department": "Engineering"
+ },
+ {
+  "lang": "en",
+  "title": "Data Analyst | Dublin",
+  "locations": [
+   "Dublin, Ireland"
+  ],
+  "clean": "Data Analyst",
+  "department": "Data"
+ },
+ {
+  "lang": "en",
+  "title": "Customer Success Manager (all genders)",
+  "locations": [],
+  "clean": "Customer Success Manager",
+  "department": "Customer Success"
+ },
+ {
+  "lang": "en",
+  "title": "Lead UX/UI Researcher (m/f/x)",
+  "locations": [],
+  "clean": "Lead UX/UI Researcher",
+  "department": "Research"
+ },
+ {
+  "lang": "en",
+  "title": "Frontend Developer (A/B Testing)",
+  "locations": [],
+  "clean": "Frontend Developer (A/B Testing)",
+  "department": "Engineering"
+ },
+ {
+  "lang": "en",
+  "title": "Head of Growth - Series B startup",
+  "locations": [
+   "Berlin"
+  ],
+  "clean": "Head of Growth - Series B startup",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "Operations Lead, Berlin",
+  "locations": [
+   "Berlin"
+  ],
+  "clean": "Operations Lead, Berlin",
+  "department": "Operations"
+ },
+ {
+  "lang": "en",
+  "title": "Customer Support Agent - Remote",
+  "locations": [
+   "Remote",
+   "Spain"
+  ],
+  "clean": "Customer Support Agent",
+  "department": "Support"
+ },
+ {
+  "lang": "en",
+  "title": "Associate Director, Brand (all gender)",
+  "locations": [],
+  "clean": "Associate Director, Brand",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "Marketing Manager - Berlin / Munich",
+  "locations": [
+   "Berlin",
+   "Munich"
+  ],
+  "clean": "Marketing Manager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "Engineering Manager (m/f/d) - Berlin (Hybrid)",
+  "locations": [
+   "Berlin"
+  ],
+  "clean": "Engineering Manager - Berlin (Hybrid)",
+  "department": "Engineering"
+ },
+ {
+  "lang": "en",
+  "title": "Lead Engineer – Platform (f/m/x) – London",
+  "locations": [
+   "London"
+  ],
+  "clean": "Lead Engineer – Platform",
+  "department": "Engineering"
+ },
+ {
+  "lang": "en",
+  "title": "(m/f/d)",
+  "locations": [],
+  "clean": "(m/f/d)",
+  "department": "Operations"
+ },
+ {
+  "lang": "en",
+  "title": "Sales Manager (EMEA)",
+  "locations": [
+   "Remote - Europe"
+  ],
+  "clean": "Sales Manager (EMEA)",
+  "department": "Sales"
+ },
+ {
+  "lang": "de",
+  "title": "Produktmanager (m/w/d)",
+  "locations": [],
+  "clean": "Produktmanager",
+  "department": "Product"
+ },
+ {
+  "lang": "de",
+  "title": "Vertriebsmitarbeiter (w/m/d) - München",
+  "locations": [
+   "München, Deutschland"
+  ],
+  "clean": "Vertriebsmitarbeiter",
+  "department": "Vertrieb"
+ },
+ {
+  "lang": "de",
+  "title": "Senior Content Marketing Manager (m/w/divers)",
+  "locations": [],
+  "clean": "Senior Content Marketing Manager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "de",
+  "title": "Softwareentwickler:in (m/w/d) Backend",
+  "locations": [],
+  "clean": "Softwareentwickler:in Backend",
+  "department": "Entwicklung"
+ },
+ {
+  "lang": "de",
+  "title": "Werkstudent Marketing (m/w/d) – Hamburg",
+  "locations": [
+   "Hamburg"
+  ],
+  "clean": "Werkstudent Marketing",
+  "department": "Marketing"
+ },
+ {
+  "lang": "de",
+  "title": "Leiter Finanzen w/m/d",
+  "locations": [],
+  "clean": "Leiter Finanzen",
+  "department": "Finanzen"
+ },
+ {
+  "lang": "de",
+  "title": "Teamleiter Vertrieb (m/w/d) in Frankfurt am Main",
+  "locations": [
+   "Frankfurt am Main"
+  ],
+  "clean": "Teamleiter Vertrieb in Frankfurt am Main",
+  "department": "Vertrieb"
+ },
+ {
+  "lang": "de",
+  "title": "Praktikant Marketing [m/w/d]",
+  "locations": [],
+  "clean": "Praktikant Marketing",
+  "department": "Marketing"
+ },
+ {
+  "lang": "de",
+  "title": "Sales Manager DACH (m/w/d)",
+  "locations": [],
+  "clean": "Sales Manager DACH",
+  "department": "Sales"
+ },
+ {
+  "lang": "de",
+  "title": "Mitarbeiter (m/w/d) Kundenservice (Teilzeit)",
+  "locations": [],
+  "clean": "Mitarbeiter Kundenservice (Teilzeit)",
+  "department": "Kundenservice"
+ },
+ {
+  "lang": "de",
+  "title": "Controller (m/w/d) - Düsseldorf",
+  "locations": [
+   "Dusseldorf"
+  ],
+  "clean": "Controller",
+  "department": "Finanzen"
+ },
+ {
+  "lang": "de",
+  "title": "Designer*in (m/w/d)",
+  "locations": [],
+  "clean": "Designer*in",
+  "department": "Kreation"
+ },
+ {
+  "lang": "fr",
+  "title": "Chef de projet marketing (H/F)",
+  "locations": [],
+  "clean": "Chef de projet marketing",
+  "department": "Marketing"
+ },
+ {
+  "lang": "fr",
+  "title": "Ingénieur logiciel (F/H) - Paris",
+  "locations": [
+   "Paris, France"
+  ],
+  "clean": "Ingénieur logiciel",
+  "department": "Technique"
+ },
+ {
+  "lang": "fr",
+  "title": "Responsable commercial H/F",
+  "locations": [],
+  "clean": "Responsable commercial",
+  "department": "Commercial"
+ },
+ {
+  "lang": "fr",
+  "title": "Directeur·rice artistique (H/F/X)",
+  "locations": [],
+  "clean": "Directeur·rice artistique",
+  "department": "Création"
+ },
+ {
+  "lang": "fr",
+  "title": "Finance Business Partner (h/f) (Lyon)",
+  "locations": [
+   "Lyon"
+  ],
+  "clean": "Finance Business Partner",
+  "department": "Finance"
+ },
+ {
+  "lang": "es",
+  "title": "Responsable de Marketing Digital (H/M)",
+  "locations": [],
+  "clean": "Responsable de Marketing Digital",
+  "department": "Marketing"
+ },
+ {
+  "lang": "es",
+  "title": "Desarrollador Backend - Madrid",
+  "locations": [
+   "Madrid, España"
+  ],
+  "clean": "Desarrollador Backend",
+  "department": "Tecnología"
+ },
+ {
+  "lang": "es",
+  "title": "Ejecutivo de Cuentas (Barcelona)",
+  "locations": [
+   "Barcelona"
+  ],
+  "clean": "Ejecutivo de Cuentas",
+  "department": "Ventas"
+ },
+ {
+  "lang": "nl",
+  "title": "Marketingmanager (m/v/x)",
+  "locations": [],
+  "clean": "Marketingmanager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "nl",
+  "title": "Accountmanager (m/v) – Utrecht",
+  "locations": [
+   "Utrecht, Nederland"
+  ],
+  "clean": "Accountmanager",
+  "department": "Sales"
+ },
+ {
+  "lang": "nl",
+  "title": "Software Engineer (Rotterdam)",
+  "locations": [
+   "Amsterdam"
+  ],
+  "clean": "Software Engineer (Rotterdam)",
+  "department": "Engineering"
+ },
+ {
+  "lang": "pt",
+  "title": "Gestor de Produto (M/F)",
+  "locations": [],
+  "clean": "Gestor de Produto",
+  "department": "Produto"
+ },
+ {
+  "lang": "pt",
+  "title": "Engenheiro de Software - Lisboa",
+  "locations": [
+   "Lisboa, Portugal"
+  ],
+  "clean": "Engenheiro de Software",
+  "department": "Engenharia"
+ },
+ {
+  "lang": "pt",
+  "title": "Analista de Marketing (f/m) – Porto",
+  "locations": [
+   "Porto"
+  ],
+  "clean": "Analista de Marketing",
+  "department": "Marketing"
+ },
+ {
+  "lang": "de",
+  "title": "Product Marketing Manager - Zürich",
+  "locations": [
+   "Zurich, Switzerland"
+  ],
+  "clean": "Product Marketing Manager",
+  "department": "Marketing"
+ },
+ {
+  "lang": "en",
+  "title": "  Senior   Recruiter  (m/f/d)  ",
+  "locations": [],
+  "clean": "Senior Recruiter",
+  "department": "People"
+ }
+]

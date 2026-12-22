@@ -15,6 +15,7 @@ export default defineConfig({
       'components/**/*.test.{ts,tsx}',
       'db/**/*.test.ts',
       'lib/**/*.test.{ts,tsx}',
+      'pipeline/**/*.test.ts',
       'tests/**/*.test.{ts,tsx}',
     ],
     // Tests that need a real PostgreSQL run through `npm run test:db`, never through `npm test`.
