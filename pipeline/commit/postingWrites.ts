@@ -8,10 +8,15 @@
  * - A posting that is `open` AFTER the plan and is listed in this observation gets its content
  *   refreshed (a fresh insert, a refresh, a reopen from `missing` or `closed`), but only when
  *   something differs: `input_hash`, or `url`, `apply_url`, `ats_posted_at` (which the hash does
- *   not cover: a changed apply link must not stay stale), or `descriptionNeeded`.
+ *   not cover: a changed apply link must not stay stale), `ats_revision` (the feed's change stamp,
+ *   also outside the hash), or `descriptionNeeded`.
  * - `descriptionNeeded` (a reopen from `closed`) refills `desc_excerpt` and `desc_hash` even when
  *   `input_hash` is unchanged: the closed row lost both (backlog 184b).
  * - `clearDescription` (the closing patch) nulls both columns in the same statement.
+ * - A posting the body does not CARRY (an `unchanged` id of an index-then-detail feed is present
+ *   for the lifecycle, but travels without content) gets no content write and no description
+ *   write: `normalized` simply has no entry for it, so every content column and the stamp stay
+ *   byte-identical (D7a, backlog 185).
  * - A posting the plan left `missing` or `closed` (always the case for a non-open one in
  *   `seen_only`) gets NO content update, and neither does one the plan skipped because the
  *   observation is older than what the store already knows (an old observation never overwrites
@@ -26,6 +31,7 @@ import {
   CHUNK_SIZE,
   POSTING_CONTENT_COLUMNS,
   POSTING_CONTENT_KEYS,
+  POSTING_CONTENT_UPDATE_KEYS,
   POSTING_DESCRIPTION_COLUMNS,
   POSTING_DESCRIPTION_KEYS,
   POSTING_PATCH_COLUMNS,
@@ -39,6 +45,8 @@ export interface ExistingPosting extends PostingState {
   readonly url: string;
   readonly applyUrl: string | null;
   readonly atsPostedAt: Date | null;
+  /** `postings.ats_revision`: compared with the feed's stamp, and what an `unchanged` entry is verified against. */
+  readonly atsRevision: string | null;
 }
 
 export type DescriptionOp = 'keep' | 'set' | 'clear';
@@ -55,8 +63,14 @@ export interface PostingRowUpdate {
   readonly externalId: string;
   /** Only the allow-listed lifecycle columns, never a meta key. */
   readonly columns: LifecycleColumns;
-  /** When set, the content columns are refreshed from this posting. */
+  /** When set, the content columns are refreshed from this posting (and so is the stamp: see `revision`). */
   readonly content: NormalizedPosting | null;
+  /**
+   * When set, `ats_revision` is written (to `value`, which may be null: the feed dropped its stamp).
+   * Set whenever `content` is, and ALONE when only the stamp changed: a stamp-only change writes no
+   * content column (D7a-4).
+   */
+  readonly revision: { readonly value: string | null } | null;
   readonly description: DescriptionOp;
 }
 
@@ -87,7 +101,7 @@ function lifecycleColumnsOf(patch: PostingPatch): LifecycleColumns {
 
 const sameInstant = (a: Date | null, b: Date | null): boolean => (a === null || b === null ? a === b : a.getTime() === b.getTime());
 
-/** Does the feed say something the stored row does not? */
+/** Does the feed say something the stored content does not? (The stamp is judged apart: `revisionDiffers`.) */
 function contentDiffers(stored: ExistingPosting, posting: NormalizedPosting): boolean {
   return (
     stored.inputHash !== posting.inputHash ||
@@ -96,6 +110,12 @@ function contentDiffers(stored: ExistingPosting, posting: NormalizedPosting): bo
     !sameInstant(stored.atsPostedAt, posting.atsPostedAt)
   );
 }
+
+/**
+ * A new stamp over identical content is written (the next fetch's `known` map must carry it), and
+ * ALONE: it is not a reason to rewrite the content columns nor to refresh the description.
+ */
+const revisionDiffers = (stored: ExistingPosting, posting: NormalizedPosting): boolean => stored.atsRevision !== posting.atsRevision;
 
 /**
  * Merges the lifecycle plan with the validated postings into the row writes. `normalized` is the
@@ -124,19 +144,25 @@ export function planPostingWrites(
     const posting = byExternalId.get(stored.externalId);
 
     let content: NormalizedPosting | null = null;
+    let revision: PostingRowUpdate['revision'] = null;
     let description: DescriptionOp = patch.clearDescription === true ? 'clear' : 'keep';
     if (plan.mode !== 'none' && posting !== undefined && posting.listed && description !== 'clear') {
       const known = Math.max(stored.lastSeenAt.getTime(), stored.closedAt?.getTime() ?? Number.NEGATIVE_INFINITY);
       const lifecycleAfter = columns.lifecycle ?? stored.lifecycle;
       const needsDescription = patch.descriptionNeeded === true;
-      if (observed >= known && lifecycleAfter === 'open' && (needsDescription || contentDiffers(stored, posting))) {
-        content = posting;
-        if (needsDescription || stored.inputHash !== posting.inputHash) description = 'set';
+      if (observed >= known && lifecycleAfter === 'open') {
+        if (needsDescription || contentDiffers(stored, posting)) {
+          content = posting;
+          revision = { value: posting.atsRevision };
+          if (needsDescription || stored.inputHash !== posting.inputHash) description = 'set';
+        } else if (revisionDiffers(stored, posting)) {
+          revision = { value: posting.atsRevision };
+        }
       }
     }
 
-    if (Object.keys(columns).length === 0 && content === null && description === 'keep') continue;
-    updates.push({ id: stored.id, externalId: stored.externalId, columns, content, description });
+    if (Object.keys(columns).length === 0 && content === null && revision === null && description === 'keep') continue;
+    updates.push({ id: stored.id, externalId: stored.externalId, columns, content, revision, description });
   }
   return { inserts, updates };
 }
@@ -216,11 +242,17 @@ export function buildUpdateStatement(boardId: number, rows: readonly PostingRowU
   }
 
   columns.push({ name: 'set_content', type: 'bool', values: rows.map((row) => row.content !== null) });
-  for (const key of POSTING_CONTENT_KEYS) {
+  for (const key of POSTING_CONTENT_UPDATE_KEYS) {
     const { column, type } = POSTING_CONTENT_COLUMNS[key];
     columns.push({ name: column, type, values: rows.map((row) => row.content?.[key] ?? null) });
     assignments.push(`${column} = CASE WHEN v.set_content THEN v.${column} ELSE p.${column} END`);
   }
+
+  // The stamp has its own flag: a stamp-only change (content null) writes it and no content column (D7a-4).
+  const revision = POSTING_CONTENT_COLUMNS.atsRevision;
+  columns.push({ name: 'set_ats_revision', type: 'bool', values: rows.map((row) => row.revision !== null) });
+  columns.push({ name: revision.column, type: revision.type, values: rows.map((row) => row.revision?.value ?? null) });
+  assignments.push(`${revision.column} = CASE WHEN v.set_ats_revision THEN v.${revision.column} ELSE p.${revision.column} END`);
 
   columns.push({ name: 'description_op', type: 'text', values: rows.map((row) => row.description) });
   for (const key of POSTING_DESCRIPTION_KEYS) {

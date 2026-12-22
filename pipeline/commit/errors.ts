@@ -35,3 +35,33 @@ export class InconsistentCommitInputError extends Error {
     this.name = 'InconsistentCommitInputError';
   }
 }
+
+export type UnchangedMismatchReason = 'no_stored_row' | 'closed' | 'revision_differs';
+
+/** At most this many ids are named in the message and kept on the error; `total` is the real number. */
+export const MAX_MISMATCHES_NAMED = 5;
+
+/**
+ * An `unchanged` entry (D7a: a posting the feed listed at the revision the adapter believed was stored)
+ * does not match the stored row: there is no row, the row is `closed`, or its `ats_revision` differs.
+ * The adapter's belief is wrong (a stale `known` map, another process, a bug), so applying the entry
+ * would mean claiming presence for content the store does not have: nothing is written and the
+ * observation key is not consumed. Names the first few ids and the reason, NEVER content (no title,
+ * no description, no stamp).
+ */
+export class UnchangedMismatchError extends Error {
+  readonly mismatches: readonly { readonly externalId: string; readonly reason: UnchangedMismatchReason }[];
+  /** How many entries mismatched, also when `mismatches` is cut at `MAX_MISMATCHES_NAMED`. */
+  readonly total: number;
+  constructor(mismatches: readonly { readonly externalId: string; readonly reason: UnchangedMismatchReason }[]) {
+    const named = mismatches.slice(0, MAX_MISMATCHES_NAMED);
+    super(
+      `commitObservation: ${mismatches.length} unchanged posting(s) do not match the store: ${named
+        .map((entry) => `${entry.externalId} (${entry.reason})`)
+        .join(', ')}${mismatches.length > named.length ? ', ...' : ''}`,
+    );
+    this.name = 'UnchangedMismatchError';
+    this.mismatches = named;
+    this.total = mismatches.length;
+  }
+}

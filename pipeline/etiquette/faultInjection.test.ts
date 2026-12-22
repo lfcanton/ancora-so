@@ -45,7 +45,7 @@ function scenario(policyOverrides: Partial<EtiquettePolicy>, boards = 6, shards 
       return {
         kind: 'ok',
         status: result.response.status,
-        body: { kind: 'parsed', postings: [], pagination: { pagesFetched: 1, totalReported: 0, complete: true, skippedByAdapter: 0 }, details: { required: 0, succeeded: 0 } },
+        body: { kind: 'parsed', postings: [], unchanged: [], pagination: { pagesFetched: 1, totalReported: 0, complete: true, skippedByAdapter: 0 }, details: { required: 0, succeeded: 0 } },
       };
     },
   });

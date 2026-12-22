@@ -1,5 +1,5 @@
 /** Small builders for valid `RawPosting`s, shared by the D2 tests. */
-import type { BodyOutcome, DetailsStatus, Pagination } from '../adapter.ts';
+import type { BodyOutcome, DetailsStatus, Pagination, UnchangedPosting } from '../adapter.ts';
 import { buildRawPosting, type RawPostingInput } from '../normalize.ts';
 import type { RawPosting } from '../rawPosting.ts';
 
@@ -22,6 +22,7 @@ export function postingInput(n: number, overrides: Partial<RawPostingInput> = {}
     postedAt: { value: new Date('2026-12-01T00:00:00.000Z'), precision: 'day' },
     requisitionId: null,
     listed: true,
+    revision: null,
     ...overrides,
   };
 }
@@ -46,13 +47,19 @@ export const NO_DETAILS: DetailsStatus = { required: 0, succeeded: 0 };
 /** A parsed, complete body of `count` valid postings. */
 export function parsedBody(
   count: number,
-  extra: { pagination?: Partial<Pagination>; details?: DetailsStatus; postings?: readonly RawPosting[] } = {},
+  extra: {
+    pagination?: Partial<Pagination>;
+    details?: DetailsStatus;
+    postings?: readonly RawPosting[];
+    unchanged?: readonly UnchangedPosting[];
+  } = {},
 ): BodyOutcome {
   const postings = extra.postings ?? makePostings(count);
   return {
     kind: 'parsed',
     postings,
-    pagination: { ...FULL_PAGINATION(postings.length), ...extra.pagination },
+    unchanged: extra.unchanged ?? [],
+    pagination: { ...FULL_PAGINATION(postings.length + (extra.unchanged?.length ?? 0)), ...extra.pagination },
     details: extra.details ?? NO_DETAILS,
   };
 }

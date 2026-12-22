@@ -17,8 +17,12 @@
  *      construction, but a replay of one cannot be told apart and is not stopped.
  *   5. SUSPECT DECISION (suspect outcomes only): `evaluateSuspect` over the board's earlier counted
  *      `fetches` rows (the new row is excluded), which decides `acceptedSuspect`.
- *   6. POSTINGS: read the board's stored postings, `planLifecycle`, then set-based INSERT and UPDATE
- *      statements in chunks of 500 (never one query per posting).
+ *   6. POSTINGS: read the board's stored postings, VERIFY every `unchanged` entry against them (D7a:
+ *      the row exists, is not closed and has the entry's `ats_revision`; any mismatch throws
+ *      `UnchangedMismatchError` and the whole transaction rolls back), `planLifecycle` over the
+ *      postings PLUS the unchanged ids, then set-based INSERT and UPDATE statements in chunks of 500
+ *      (never one query per posting). An unchanged posting is present for the lifecycle and gets no
+ *      content write: its description, hash, department and stamp are what they were.
  *   7. BOARD PATCH: `applyObservation` plus the derived suspect cache, one parameterised UPDATE.
  *   8. FENCE AGAIN at the final write (a second `clock_timestamp()`, still holding the row lock).
  *   9. Release the lease (`releaseLease`, default true): owner, token and expiry all NULL.
@@ -30,7 +34,7 @@
  * the observation's `observedAt`/`startedAt` and the database's `clock_timestamp()` (or the
  * injected `fenceClock`). Every statement is parameterised; column names come from `columns.ts`.
  */
-import type { FetchResult } from '../core/adapter.ts';
+import type { FetchResult, UnchangedPosting } from '../core/adapter.ts';
 import { FETCH_OUTCOMES } from '../core/classifyFetch.ts';
 import { evaluateSuspect, type PreviousFetch } from '../acceptance/evaluateSuspect.ts';
 import { lifecycleMode } from '../lifecycle/mode.ts';
@@ -40,7 +44,7 @@ import { applyObservation } from '../scheduling/applyObservation.ts';
 import { BOARD_TIERS, type BoardState } from '../scheduling/types.ts';
 import { buildBoardUpdate, splitBoardPatch, suspectCacheColumns } from './boardWrite.ts';
 import { FETCH_COLUMNS, FETCH_ROW_OUTCOMES, type FetchRowOutcome } from './columns.ts';
-import { BoardNotFoundError, InconsistentCommitInputError } from './errors.ts';
+import { BoardNotFoundError, InconsistentCommitInputError, UnchangedMismatchError, type UnchangedMismatchReason } from './errors.ts';
 import { assertSamePolicy } from './policyGuard.ts';
 import { buildInsertStatement, buildUpdateStatement, chunk, planPostingWrites, toParam, type ExistingPosting } from './postingWrites.ts';
 import type { CommitClient, CommitInput, CommitPool, CommitResult, CommittedResult } from './types.ts';
@@ -73,11 +77,26 @@ function assertValidInput(input: CommitInput): void {
   if (classification.outcome === 'suspect' && classification.comparable === null) {
     throw new InconsistentCommitInputError('a suspect classification carries no comparable observation');
   }
+  const unchanged = input.unchanged ?? [];
+  if (!Array.isArray(unchanged)) throw new InconsistentCommitInputError('unchanged must be a list');
   if (classification.count !== null) {
     // A body that disagrees with its own count could close postings that were never missing.
-    const listed = input.postings.filter((posting) => posting.listed).length;
+    // Every unchanged entry is a listed posting (the classifier counts it as one).
+    const listed = input.postings.filter((posting) => posting.listed).length + unchanged.length;
     if (listed !== classification.count) {
-      throw new InconsistentCommitInputError(`the classification counts ${classification.count} listed postings, the body carries ${listed}`);
+      throw new InconsistentCommitInputError(`the classification counts ${classification.count} listed postings, the body carries ${listed} (${unchanged.length} of them unchanged)`);
+    }
+    // One id, one meaning: an id that is both a full posting and unchanged is two answers about one row.
+    const carried = new Set(input.postings.map((posting) => posting.externalId));
+    const both = unchanged.filter((entry) => carried.has(entry.externalId)).map((entry) => entry.externalId);
+    if (both.length > 0) throw new InconsistentCommitInputError(`${both.length} id(s) are both in postings and in unchanged, for example ${both[0]}`);
+    const ids = new Set<string>();
+    for (const entry of unchanged) {
+      if (typeof entry?.externalId !== 'string' || typeof entry.revision !== 'string' || entry.revision === '') {
+        throw new InconsistentCommitInputError('every unchanged entry needs an externalId and a revision');
+      }
+      if (ids.has(entry.externalId)) throw new InconsistentCommitInputError(`unchanged lists ${entry.externalId} twice`);
+      ids.add(entry.externalId);
     }
   }
 }
@@ -165,7 +184,7 @@ async function readPrevious(query: Query, boardId: number, excludeFetchId: numbe
 async function readPostings(query: Query, boardId: number, externalIds: readonly string[]): Promise<ExistingPosting[]> {
   // Closed rows only matter for ids the feed lists (a reopen); keep the whole filter in one parenthesis under `board_id`.
   const result = await query(
-    `SELECT id::text AS id, external_id, lifecycle, miss_count, closed_at, first_seen_at, last_seen_at, input_hash, url, apply_url, ats_posted_at
+    `SELECT id::text AS id, external_id, lifecycle, miss_count, closed_at, first_seen_at, last_seen_at, input_hash, url, apply_url, ats_posted_at, ats_revision
        FROM postings WHERE board_id = $1 AND (lifecycle <> 'closed' OR external_id = ANY($2::text[]))`,
     [boardId, externalIds],
   );
@@ -186,8 +205,29 @@ async function readPostings(query: Query, boardId: number, externalIds: readonly
       url: row.url as string,
       applyUrl: row.apply_url as string | null,
       atsPostedAt: date(row.ats_posted_at),
+      atsRevision: row.ats_revision as string | null,
     };
   });
+}
+
+/**
+ * Every `unchanged` entry must still be what the adapter believed: the stored row exists, is not
+ * `closed` and carries this revision. A closed row lost its description, so it can only come back
+ * as a full posting (`descriptionNeeded`); `loadKnownPostings` never offers one. Pure.
+ */
+export function unchangedMismatches(
+  existing: readonly Pick<ExistingPosting, 'externalId' | 'lifecycle' | 'atsRevision'>[],
+  unchanged: readonly UnchangedPosting[],
+): { externalId: string; reason: UnchangedMismatchReason }[] {
+  const byId = new Map(existing.map((row) => [row.externalId, row]));
+  const found: { externalId: string; reason: UnchangedMismatchReason }[] = [];
+  for (const entry of unchanged) {
+    const stored = byId.get(entry.externalId);
+    if (stored === undefined) found.push({ externalId: entry.externalId, reason: 'no_stored_row' });
+    else if (stored.lifecycle === 'closed') found.push({ externalId: entry.externalId, reason: 'closed' });
+    else if (stored.atsRevision !== entry.revision) found.push({ externalId: entry.externalId, reason: 'revision_differs' });
+  }
+  return found;
 }
 
 async function insertFetch(query: Query, input: CommitInput): Promise<number | null> {
@@ -252,8 +292,15 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
   let counts: EventCounts = { opened: 0, missing: 0, closed: 0, reopened: 0 };
   let events: CommittedResult['events'] = [];
   if (mode !== 'none') {
-    const seen = input.postings.map((posting) => ({ externalId: posting.externalId, listed: posting.listed }));
+    const unchanged = input.unchanged ?? [];
+    // Presence of an unchanged posting is a listing like any other (`listed: true`): last_seen_at, the miss rule and a reopen from `missing` follow.
+    const seen = [
+      ...input.postings.map((posting) => ({ externalId: posting.externalId, listed: posting.listed })),
+      ...unchanged.map((entry) => ({ externalId: entry.externalId, listed: true })),
+    ];
     const existing = await readPostings(query, input.boardId, seen.map((entry) => entry.externalId));
+    const mismatches = unchangedMismatches(existing, unchanged);
+    if (mismatches.length > 0) throw new UnchangedMismatchError(mismatches);
     const plan = planLifecycle(existing, seen, mode, observedAt);
     const writes = planPostingWrites(existing, input.postings, plan);
     for (const rows of chunk(writes.updates)) {

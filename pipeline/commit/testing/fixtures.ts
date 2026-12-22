@@ -4,7 +4,7 @@
  * classification). Pure and deterministic: every instant is a fixed value, ids come from counters.
  * Family-neutral: titles are marketing titles (J17). No `pg` and no `vitest` here.
  */
-import type { BoardRef, FetchResult } from '../../core/adapter.ts';
+import type { BoardRef, FetchResult, UnchangedPosting } from '../../core/adapter.ts';
 import { classifyFetch } from '../../core/classifyFetch.ts';
 import { makePosting, parsedBody } from '../../core/fixtures/postings.ts';
 import { normalizePosting, type NormalizedPosting, type RawPostingInput } from '../../core/normalize.ts';
@@ -27,8 +27,21 @@ export function rawRange(from: number, to: number, overrides: Partial<RawPosting
   return Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => makePosting(from + index, overrides));
 }
 
-export function ok(postings: readonly RawPosting[], total: number | null = postings.length): FetchResult {
-  return { kind: 'ok', status: 200, body: parsedBody(postings.length, { postings, pagination: { totalReported: total } }) };
+/**
+ * A complete, parsed 200. `unchanged` (D7a) are the listed postings that travel as presence only; the
+ * feed's total defaults to full plus unchanged, which is what an index-then-detail feed reports.
+ */
+export function ok(postings: readonly RawPosting[], total: number | null = postings.length, unchanged: readonly UnchangedPosting[] = []): FetchResult {
+  return {
+    kind: 'ok',
+    status: 200,
+    body: parsedBody(postings.length, { postings, unchanged, pagination: { totalReported: total === null ? null : total === postings.length ? postings.length + unchanged.length : total } }),
+  };
+}
+
+/** `unchanged` entries for postings numbered `from` to `to`, at the stamp `revision` (default r1). */
+export function unchangedRange(from: number, to: number, revision = 'r1'): UnchangedPosting[] {
+  return Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => ({ externalId: `job-${from + index}`, revision }));
 }
 
 export function httpError(status: number, extra: { retryAfterRaw?: string | null; definitiveNotFound?: boolean } = {}): FetchResult {
@@ -57,6 +70,8 @@ export interface Scenario {
   readonly releaseLease?: boolean;
   readonly fenceClock?: FenceClock;
   readonly runId?: string | null;
+  /** Index-then-detail entries (D7a); defaults to the ones of an `ok` result's body. Passed on even when the classification has no count (AC-F3). */
+  readonly unchanged?: readonly UnchangedPosting[];
 }
 
 export const LEASE_OWNER = 'run-1';
@@ -78,6 +93,8 @@ export function buildCommitInput(scenario: Scenario): CommitInput {
   const classification = classifyFetch(observation, board, schedulePolicy.fetch);
   const raw = scenario.raw ?? (scenario.result.kind === 'ok' && scenario.result.body.kind === 'parsed' ? scenario.result.body.postings : []);
   const postings: NormalizedPosting[] = classification.count === null ? [] : raw.map(normalizePosting);
+  const fromBody = scenario.result.kind === 'ok' && scenario.result.body.kind === 'parsed' ? scenario.result.body.unchanged : [];
+  const unchanged = scenario.unchanged ?? fromBody;
   return {
     boardId,
     runId: scenario.runId === undefined ? 'run-1' : scenario.runId,
@@ -85,6 +102,7 @@ export function buildCommitInput(scenario: Scenario): CommitInput {
     observation,
     classification,
     postings,
+    ...(unchanged.length === 0 ? {} : { unchanged }),
     possiblyInScopeSeen: scenario.possiblyInScopeSeen ?? false,
     lease: { owner: scenario.leaseOwner ?? LEASE_OWNER, token: scenario.leaseToken ?? LEASE_TOKEN },
     schedulePolicy,

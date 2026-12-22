@@ -6,6 +6,7 @@ export * from './boardWrite.ts';
 export * from './columns.ts';
 export * from './commitObservation.ts';
 export * from './errors.ts';
+export * from './knownPostings.ts';
 export * from './policyGuard.ts';
 export * from './postingWrites.ts';
 export * from './types.ts';

@@ -36,6 +36,13 @@
       "when": 1797948330999,
       "tag": "0004_robots_cache",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797957491636,
+      "tag": "0005_postings_ats_revision",
+      "breakpoints": true
     }
   ]
 }

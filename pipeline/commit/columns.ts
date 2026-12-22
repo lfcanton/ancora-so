@@ -62,6 +62,8 @@ export const POSTING_CONTENT_COLUMNS = {
   salaryRaw: { column: 'salary_raw', type: 'text' },
   departmentRaw: { column: 'department_raw', type: 'text' },
   atsPostedAt: { column: 'ats_posted_at', type: 'timestamptz' },
+  /** The feed's change stamp (D7a, backlog 185). Written with the content, never part of `input_hash`. */
+  atsRevision: { column: 'ats_revision', type: 'text' },
   inputHash: { column: 'input_hash', type: 'text' },
 } as const satisfies Record<string, { column: string; type: PgArrayType }>;
 
@@ -75,6 +77,13 @@ export type PostingDescriptionKey = keyof typeof POSTING_DESCRIPTION_COLUMNS;
 
 export const POSTING_PATCH_KEYS = Object.keys(POSTING_PATCH_COLUMNS) as PostingPatchColumnKey[];
 export const POSTING_CONTENT_KEYS = Object.keys(POSTING_CONTENT_COLUMNS) as PostingContentKey[];
+/**
+ * The content keys the UPDATE statement assigns under `set_content`. The stamp (`atsRevision`) is NOT
+ * among them: it has its own flag (`set_ats_revision`), so a stamp-only change never rewrites a content
+ * column (D7a-4: the hash treats NULL and '' alike, so a legacy '' must not be turned into NULL).
+ */
+export const POSTING_CONTENT_UPDATE_KEYS = POSTING_CONTENT_KEYS.filter((key) => key !== 'atsRevision');
+
 export const POSTING_DESCRIPTION_KEYS = Object.keys(POSTING_DESCRIPTION_COLUMNS) as PostingDescriptionKey[];
 
 /** The `fetches` columns the commit writes (the table's `id` is generated). */

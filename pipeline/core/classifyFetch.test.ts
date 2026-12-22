@@ -466,3 +466,111 @@ describe('makePolicy', () => {
     expect(r).toMatchObject({ outcome: 'healthy', count: 2000 });
   });
 });
+
+// ---------------------------------------------------------------------------------------
+// D7a (C2 amendment ae): index-then-detail. An `unchanged` entry is a listed posting that travels as
+// presence only. It counts for the count and for the feed's total, ids are unique across both lists,
+// and `details_failed` is decided BEFORE validation, pagination and the total.
+// ---------------------------------------------------------------------------------------
+
+const unchangedOf = (from: number, to: number) =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => ({ externalId: `job-${from + index}`, revision: `2026-12-0${(index % 9) + 1}T10:00:00Z` }));
+
+interface UnchangedCase {
+  readonly id: string;
+  readonly name: string;
+  readonly board?: Partial<BoardRef>;
+  readonly body: ReturnType<typeof parsedBody>;
+  readonly expect: Partial<Record<keyof FetchClassification, unknown>>;
+}
+
+const unchangedCases: UnchangedCase[] = [
+  { id: 'U-healthy', name: '2 full + 3 unchanged, the feed counts 5: healthy, count 5, comparable counts them', board: { lastJobCount: 5 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: unchangedOf(3, 5) }), expect: { ...HEALTHY, reason: 'healthy', count: 5, comparable: { boardId: 1, totalReported: 5, validated: true, count: 5 } } },
+  { id: 'U-all-unchanged', name: 'nothing changed: 0 full + 4 unchanged is a healthy 4', board: { lastJobCount: 4 }, body: parsedBody(0, { postings: [], unchanged: unchangedOf(1, 4) }), expect: { ...HEALTHY, count: 4 } },
+  { id: 'U-empty', name: 'an empty unchanged list changes nothing about a plain feed', board: { lastJobCount: 3 }, body: parsedBody(3, { unchanged: [] }), expect: { ...HEALTHY, count: 3 } },
+  { id: 'U-unlisted-full', name: 'a full posting with listed false does not count, an unchanged one always does', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2, { listed: false })], unchanged: unchangedOf(3, 4), pagination: { totalReported: 4 } }), expect: { ...HEALTHY, count: 3 } },
+  { id: 'U-suspect-drop', name: 'the drop is measured on full plus unchanged: 20 to 8 (2 full + 6 unchanged) is a large drop', board: { lastJobCount: 20 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: unchangedOf(3, 8) }), expect: { ...SUSPECT, reason: 'suspect_large_drop', count: 8, comparable: { boardId: 1, totalReported: 8, validated: true, count: 8 } } },
+  { id: 'U-no-suspect', name: 'the same 8 listed against a previous 9 is not suspect: unchanged entries are not "dropped" postings', board: { lastJobCount: 9 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: unchangedOf(3, 8) }), expect: { ...HEALTHY, count: 8 } },
+  { id: 'U-suspect-zero', name: 'a 12 job board that lists nothing at all (no full, no unchanged) is still a drop to zero', board: { lastJobCount: 12 }, body: parsedBody(0, { postings: [], unchanged: [] }), expect: { ...SUSPECT, reason: 'suspect_drop_to_zero', count: 0 } },
+  { id: 'U-total-ok', name: 'the feed total is full + unchanged + skipped', board: { lastJobCount: 6 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 5), pagination: { totalReported: 7, skippedByAdapter: 2 } }), expect: { ...HEALTHY, count: 5 } },
+  { id: 'U-total-mismatch', name: 'the total counts the unchanged ones: the feed says 9, the adapter returned 2 + 4', board: { lastJobCount: 6 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: unchangedOf(3, 6), pagination: { totalReported: 9 } }), expect: { ...FAILED, reason: 'pagination_total_mismatch' } },
+  { id: 'U-total-forgot-unchanged', name: 'a total that is only the full postings does not agree: unchanged ones are listed too', board: { lastJobCount: 6 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: unchangedOf(3, 6), pagination: { totalReported: 2 } }), expect: { ...FAILED, reason: 'pagination_total_mismatch' } },
+  { id: 'U-dup-across', name: 'an id in both lists is a duplicate, named, with the unchanged index after the postings', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(2)], unchanged: [{ externalId: 'job-2', revision: 'r1' }, { externalId: 'job-3', revision: 'r1' }] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'duplicate_external_id', externalId: 'job-2', indexes: [1, 2] }] } },
+  { id: 'U-dup-within', name: 'an id twice in the unchanged list is a duplicate too', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: [{ externalId: 'job-2', revision: 'r1' }, { externalId: 'job-2', revision: 'r2' }] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'duplicate_external_id', externalId: 'job-2', indexes: [1, 2] }] } },
+  { id: 'U-malformed-blank-revision', name: 'an unchanged entry with a blank revision is invalid', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: [{ externalId: 'job-2', revision: ' ' }] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: 'job-2', path: 'revision' }] } },
+  { id: 'U-malformed-extra-key', name: 'an unchanged entry that carries content (a title) is refused: presence only', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: [{ externalId: 'job-2', revision: 'r1', titleRaw: 'Brand Manager' } as never] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: 'job-2', path: '' }] } },
+  { id: 'U-malformed-missing-revision', name: 'an unchanged entry without a revision is invalid', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: [{ externalId: 'job-2' } as never] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: 'job-2', path: 'revision' }] } },
+  { id: 'U-malformed-not-object', name: 'an unchanged entry that is not an object is invalid, not a crash', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: ['job-2' as never] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: null }] } },
+  { id: 'U-malformed-long-revision', name: 'a 257 character revision is invalid, 256 is fine', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: [{ externalId: 'job-2', revision: 'r'.repeat(257) }] }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: 'job-2', path: 'revision' }] } },
+  { id: 'U-revision-256', name: 'a 256 character revision on an unchanged entry and on a full posting is valid', board: { lastJobCount: 2 }, body: parsedBody(0, { postings: [makePosting(1, { revision: 'r'.repeat(256) })], unchanged: [{ externalId: 'job-2', revision: 'r'.repeat(256) }] }), expect: { ...HEALTHY, count: 2 } },
+  { id: 'U-order-details-vs-total', name: 'details failed with an incomplete postings list: the reason is details_failed, not a total mismatch', board: { lastJobCount: 6 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 4), pagination: { totalReported: 6 }, details: { required: 3, succeeded: 1 } }), expect: { ...FAILED, reason: 'details_failed' } },
+  { id: 'U-order-details-vs-validation', name: 'details failed and a duplicate: details_failed comes first', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(1)], details: { required: 2, succeeded: 0 } }), expect: { ...FAILED, reason: 'details_failed' } },
+  { id: 'U-order-details-vs-pagination', name: 'details failed and an incomplete walk: details_failed comes first', board: { lastJobCount: 3 }, body: parsedBody(2, { details: { required: 1, succeeded: 0 }, pagination: { complete: false } }), expect: { ...FAILED, reason: 'details_failed' } },
+  { id: 'U-order-validation-vs-pagination', name: 'validation still beats pagination and the total (unchanged order of the rest)', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1), makePosting(1)], pagination: { complete: false, totalReported: 99 } }), expect: { ...FAILED, reason: 'validation_failed' } },
+  { id: 'U-order-pagination-vs-total', name: 'an incomplete walk still beats the total', board: { lastJobCount: 3 }, body: parsedBody(2, { pagination: { complete: false, totalReported: 99 } }), expect: { ...FAILED, reason: 'pagination_incomplete' } },
+  { id: 'U-hole-postings-total-0', name: 'a one-slot sparse `postings` array with a reported total of 0 is NOT healthy (D7a-3): the hole is an invalid posting, never an empty list', board: { lastJobCount: 0 }, body: parsedBody(0, { postings: new Array(1) as never, pagination: { totalReported: 0 } }), expect: { ...FAILED, reason: 'validation_failed', count: null, issues: [{ code: 'invalid_posting', index: 0, externalId: null }] } },
+  { id: 'U-hole-postings-among-valid', name: 'a hole between two valid postings is reported at its index', board: { lastJobCount: 3 }, body: parsedBody(0, { postings: [makePosting(1), , makePosting(3)] as never, pagination: { totalReported: 2 } }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_posting', index: 1, externalId: null }] } },
+  { id: 'U-hole-unchanged', name: 'a one-slot sparse `unchanged` array is not an empty list (D7a-3)', board: { lastJobCount: 1 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: new Array(1) as never, pagination: { totalReported: 1 } }), expect: { ...FAILED, reason: 'validation_failed', issues: [{ code: 'invalid_unchanged', index: 0, externalId: null }] } },
+  { id: 'U-details-ok', name: 'every owed detail succeeded: healthy', board: { lastJobCount: 4 }, body: parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 4), details: { required: 1, succeeded: 1 } }), expect: { ...HEALTHY, count: 4 } },
+];
+
+describe('classifyFetch: unchanged entries and the details-first order (D7a, C2 amendment ae)', () => {
+  test.each(unchangedCases)('$id: $name', ({ board, body, expect: expected }) => {
+    expect(classifyFetch(observation(ok(body)), fakeBoard(board))).toMatchObject(expected);
+  });
+
+  test('case ids are unique', () => {
+    expect(new Set(unchangedCases.map((c) => c.id)).size).toBe(unchangedCases.length);
+  });
+
+  test('the total mismatch detail says how many of the returned postings were unchanged', () => {
+    const body = parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 4), pagination: { totalReported: 9, skippedByAdapter: 1 } });
+    const r = classifyFetch(observation(ok(body)), fakeBoard({ lastJobCount: 5 }));
+    expect(r.detail).toBe('feed reports 9, adapter returned 4 (3 of them unchanged; +1 skipped)');
+  });
+
+  test('a body with no `unchanged` list at all (an adapter written before D7a) is an inconsistent result, never read as "nothing unchanged"', () => {
+    const legacy: Record<string, unknown> = { ...parsedBody(3) };
+    delete legacy.unchanged;
+    const r = classifyFetch(observation(ok(legacy as never)), fakeBoard({ lastJobCount: 3 }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'inconsistent_result', count: null });
+  });
+
+  // D7a-3 / D7a-7: the Checker's probes. None of these may ever classify as healthy.
+  const withInheritedEntry = (value: unknown): never => {
+    const list: unknown[] = new Array(1);
+    Object.setPrototypeOf(list, Object.assign(Object.create(Array.prototype) as object, { 0: value }));
+    return list as never;
+  };
+
+  test('a one-slot postings array with its valid candidate only on the prototype is not healthy, total 1 (D7a-3)', () => {
+    const body = parsedBody(0, { postings: withInheritedEntry(makePosting(1)), pagination: { totalReported: 1 } });
+    const r = classifyFetch(observation(ok(body)), fakeBoard({ lastJobCount: 1 }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'validation_failed', count: null });
+  });
+
+  test('a one-slot unchanged array with its valid entry only on the prototype is not healthy, total 1 (D7a-3)', () => {
+    const body = parsedBody(0, { postings: [], unchanged: withInheritedEntry({ externalId: 'job-1', revision: 'r1' }), pagination: { totalReported: 1 } });
+    const r = classifyFetch(observation(ok(body)), fakeBoard({ lastJobCount: 1 }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'validation_failed', count: null });
+  });
+
+  test('an array-like `postings` object ({0: posting, length: 1}) with total 1 is an inconsistent result, never healthy (D7a-7)', () => {
+    const body = parsedBody(0, { postings: { 0: makePosting(1), length: 1 } as never, pagination: { totalReported: 1 } });
+    const r = classifyFetch(observation(ok(body)), fakeBoard({ lastJobCount: 1 }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'inconsistent_result', count: null });
+  });
+
+  test('an empty object as `postings` with one valid unchanged entry and no total is an inconsistent result, never healthy (D7a-7)', () => {
+    const body = parsedBody(0, { postings: {} as never, unchanged: [{ externalId: 'job-1', revision: 'r1' }], pagination: { totalReported: null } });
+    const r = classifyFetch(observation(ok(body)), fakeBoard({ lastJobCount: 1 }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'inconsistent_result', count: null });
+  });
+
+  test('the same comparable key whether a posting travels in full or as unchanged: the count is what D5b compares', () => {
+    const full = classifyFetch(observation(ok(parsedBody(5))), fakeBoard({ id: 7 }));
+    const mixed = classifyFetch(observation(ok(parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 5) }))), fakeBoard({ id: 7 }));
+    expect(comparableKey(mixed.comparable!)).toBe(comparableKey(full.comparable!));
+    expect(mixed.comparable?.count).toBe(full.comparable?.count);
+  });
+});

@@ -284,3 +284,28 @@ describe('normalizePosting and the input hash', () => {
     expect(unknown.atsPostedAt).toBeNull();
   });
 });
+
+describe('the revision stamp (D7a, backlog 185)', () => {
+  test('normalizePosting carries it verbatim as atsRevision, and null when the feed has none', () => {
+    expect(normalizePosting(makePosting(1, { revision: '2026-12-20T09:15:00-05:00' })).atsRevision).toBe('2026-12-20T09:15:00-05:00');
+    expect(normalizePosting(makePosting(1, { revision: null })).atsRevision).toBeNull();
+    expect(normalizePosting(makePosting(1)).atsRevision).toBeNull();
+  });
+
+  test.each([
+    ['two stamps', 'r1', 'r2'],
+    ['a stamp and none', 'r1', null],
+    ['two spellings of one instant', '2026-12-20T09:15:00Z', '2026-12-20T04:15:00-05:00'],
+  ])('%s: the input hash and the description hash are the same (a new stamp alone never reclassifies)', (_name, a, b) => {
+    const first = normalizePosting(makePosting(1, { revision: a }));
+    const second = normalizePosting(makePosting(1, { revision: b }));
+    expect(first.inputHash).toBe(second.inputHash);
+    expect(first.descHash).toBe(second.descHash);
+    expect(first.atsRevision).not.toBe(second.atsRevision);
+  });
+
+  test('the stamp is not one of the fields the input hash covers', () => {
+    expect(INPUT_HASH_FIELDS).not.toContain('revision');
+    expect(INPUT_HASH_FIELDS).not.toContain('atsRevision');
+  });
+});

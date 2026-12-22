@@ -13,6 +13,9 @@ import {
 } from './testing/introspect.ts';
 import { CHANGED_COLUMNS, CURRENT_CLASSIFICATIONS, populate, verify } from './testing/populated.ts';
 import { createTestDatabase, failure, type TestDatabase } from './testing/testDatabase.ts';
+import { rawPostingSchema } from '../pipeline/core/rawPosting.ts';
+import { ATS_REVISION_BLANK_PATTERN } from './schema/postings.ts';
+import { readFileSync } from 'node:fs';
 
 const migrations = listMigrations();
 const ids = migrations.map((migration) => migration.id);
@@ -373,5 +376,124 @@ describe('0002 classification currentness on a populated database (D1a-1)', () =
     // And up again is clean.
     await migrateTo(client, id2);
     expect((await client.query(CURRENT_CLASSIFICATIONS)).rows).toEqual([{ id: '3' }]);
+  });
+});
+
+describe('0005 ats_revision on a populated database (D7a, backlog 185)', () => {
+  const id5 = '0005_postings_ats_revision';
+  const previous = '0004_robots_cache';
+
+  test('down: the column and its check go, every other column of every row is untouched, and up again reads NULL', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id5);
+    await client.query(`UPDATE postings SET ats_revision = '2026-12-20T09:00:00.000Z' WHERE id = 1`);
+    const withStamp = await tableDigests(client, { postings: ['ats_revision'] });
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id5]);
+    const actual = await readActual(client);
+    expect(actual.tables.get('postings')?.columns.has('ats_revision')).toBe(false);
+    expect(actual.tables.get('postings')?.checks.has('postings_ats_revision_check')).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    // The rows (and so the descriptions the stamps protected) survived the rollback byte for byte.
+    expect(await tableDigests(client)).toEqual(withStamp);
+    expect(Number((await client.query(`SELECT count(*) FROM postings`)).rows[0].count)).toBe(2);
+
+    // A stamp does not come back (the column is re-added as NULL): "fetch in full", never a wrong "unchanged".
+    await migrateTo(client, id5);
+    expect((await client.query(`SELECT ats_revision FROM postings ORDER BY id`)).rows).toEqual([{ ats_revision: null }, { ats_revision: null }]);
+  });
+
+  test('up from empty: the column is nullable text without a default, and the check is validated', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const column = await client.query(
+      `SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'postings' AND column_name = 'ats_revision'`,
+    );
+    expect(column.rows).toEqual([{ data_type: 'text', is_nullable: 'YES', column_default: null }]);
+    const check = await client.query(`SELECT convalidated, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'postings_ats_revision_check'`);
+    expect(check.rows).toHaveLength(1);
+    expect(check.rows[0].convalidated).toBe(true);
+  });
+});
+
+// D7a-2: the stamp's CHECK and the core's zod rule (`trim()` is not blank, at most 256 code points) say the
+// same thing, for the characters JS treats as whitespace and for those it does not.
+describe('0005 ats_revision: the CHECK agrees with the core (D7a-2)', () => {
+  const stampRule = rawPostingSchema.shape.revision;
+  const cases: { name: string; value: string }[] = [
+    { name: 'empty', value: '' },
+    { name: 'a space', value: ' ' },
+    { name: 'a tab', value: '\t' },
+    { name: 'a newline', value: '\n' },
+    { name: 'a carriage return and a form feed', value: '\r\f' },
+    { name: 'a vertical tab', value: '\v' },
+    { name: 'a no-break space (U+00A0)', value: '\u00a0' },
+    { name: 'an ogham space mark (U+1680)', value: '\u1680' },
+    { name: 'an em space (U+2003)', value: '\u2003' },
+    { name: 'a line separator (U+2028)', value: '\u2028' },
+    { name: 'a paragraph separator (U+2029)', value: '\u2029' },
+    { name: 'a narrow no-break space (U+202F)', value: '\u202f' },
+    { name: 'a medium mathematical space (U+205F)', value: '\u205f' },
+    { name: 'an ideographic space (U+3000)', value: '\u3000' },
+    { name: 'a byte order mark (U+FEFF)', value: '\ufeff' },
+    { name: 'every kind of whitespace together', value: ' \t\r\n\u00a0\u2003\u3000\ufeff ' },
+    { name: 'a zero-width space (U+200B, not whitespace to JS)', value: '\u200b' },
+    { name: 'a next line (U+0085, not whitespace to JS)', value: '\u0085' },
+    { name: 'a mongolian vowel separator (U+180E, not whitespace to JS)', value: '\u180e' },
+    { name: 'a real stamp', value: '2026-12-20T09:15:00.000Z' },
+    { name: 'a stamp with spaces around it', value: ' r1 ' },
+    { name: 'a stamp that ends in a newline', value: 'r1\n' },
+    { name: 'a stamp that starts with a no-break space', value: '\u00a0r1' },
+    { name: '256 ASCII characters', value: 'r'.repeat(256) },
+    { name: '257 ASCII characters', value: 'r'.repeat(257) },
+    { name: '256 astral code points', value: '\u{1d11e}'.repeat(256) },
+    { name: '257 astral code points', value: '\u{1d11e}'.repeat(257) },
+  ];
+
+  test('every case: the zod rule and the database CHECK accept and refuse the same values', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, '0004_robots_cache');
+    await populate['0004_robots_cache'](client);
+    await migrateTo(client, 'latest');
+    for (const { name, value } of cases) {
+      const core = stampRule.safeParse(value).success;
+      let database: boolean;
+      try {
+        await client.query(`UPDATE postings SET ats_revision = $1 WHERE id = 1`, [value]);
+        database = true;
+      } catch (error) {
+        expect((error as { constraint?: string }).constraint, name).toBe('postings_ats_revision_check');
+        database = false;
+      }
+      expect(database, `${name}: core ${core}, database ${database}`).toBe(core);
+    }
+  });
+
+  test('the blank pattern covers exactly the characters JS trim() removes (all of the BMP, one query)', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const inDatabase = await client.query<{ cp: number }>(
+      `SELECT cp FROM generate_series(1, 65535) AS cp WHERE NOT (cp BETWEEN 55296 AND 57343) AND chr(cp) ~ $1 ORDER BY cp`,
+      [ATS_REVISION_BLANK_PATTERN],
+    );
+    const inJs: number[] = [];
+    for (let cp = 1; cp <= 65535; cp += 1) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      if (String.fromCodePoint(cp).trim() === '') inJs.push(cp);
+    }
+    expect(inDatabase.rows.map((row) => row.cp)).toEqual(inJs);
+    // Beyond the BMP there is no whitespace in JS, so the pattern (which lists none) agrees there too.
+    expect(inJs.every((cp) => cp <= 0xffff)).toBe(true);
+  });
+
+  test('the migration file carries the same pattern as the schema, so the two cannot drift', () => {
+    const migration = readFileSync(new URL('./migrations/0005_postings_ats_revision.sql', import.meta.url), 'utf8');
+    expect(migration).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
+    const snapshot = readFileSync(new URL('./migrations/meta/0005_snapshot.json', import.meta.url), 'utf8');
+    expect(JSON.parse(snapshot).tables['public.postings'].checkConstraints.postings_ats_revision_check.value).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
   });
 });

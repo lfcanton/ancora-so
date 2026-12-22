@@ -25,6 +25,7 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 - `visible_postings` (0003) is hand-written SQL, declared `.existing()` in `schema/visibility.ts` so drizzle-kit never touches it; `visibility_settings` is a normal table there.
 - `inputHash.ts`: `postings.input_hash` (C6, plus the department).
 - `robots_cache` (migration 0004, `schema/robots.ts`): one row per host with its robots.txt body and 24 h expiry, read and written only by the robots gate (D3b).
+- `postings.ats_revision` (migration 0005, D7a): the feed's own change stamp, verbatim, of the revision whose content is stored (NULL when the feed has none). Not part of `input_hash`. It is what lets an index-then-detail adapter report an unchanged posting as presence only (`UnchangedPosting`), so the commit keeps its stored description; `loadKnownPostings` (`pipeline/commit`) reads it.
 - `seed.ts`: reference data. `testing/`: helpers used by the `*.db.test.ts` files.
 
 ## Adding a migration

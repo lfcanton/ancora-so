@@ -280,6 +280,8 @@ export interface NormalizedPosting {
   readonly atsPostedPrecision: RawPosting['postedAt']['precision'];
   readonly requisitionId: string | null;
   readonly listed: boolean;
+  /** `postings.ats_revision`: the feed's change stamp, verbatim. NOT part of `inputHash`. */
+  readonly atsRevision: string | null;
   readonly inputHash: string;
 }
 
@@ -317,6 +319,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
     atsPostedPrecision: raw.postedAt.precision,
     requisitionId: raw.requisitionId,
     listed: raw.listed,
+    atsRevision: raw.revision,
     inputHash: computeInputHash({
       titleRaw: raw.titleRaw,
       locationRaw,

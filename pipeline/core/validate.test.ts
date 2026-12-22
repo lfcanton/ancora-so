@@ -196,3 +196,115 @@ describe('validatePostings', () => {
     expect(postingInput(7).externalId).toBe('job-7');
   });
 });
+
+describe('RawPosting.revision (D7a, backlog 185)', () => {
+  const revisions: [string, unknown, boolean][] = [
+    ['null (a feed with no stamp)', null, true],
+    ['an ISO stamp, verbatim', '2026-12-20T09:15:00-05:00', true],
+    ['a numeric stamp as text', '1766221200', true],
+    ['256 characters', 'r'.repeat(256), true],
+    ['257 characters', 'r'.repeat(257), false],
+    ['an empty string', '', false],
+    ['only spaces', '   ', false],
+    ['only a tab and a newline', '\t\n', false],
+    ['NUL inside', 'r\u00001', false],
+    ['a lone surrogate', 'r\ud800', false],
+    ['a number (not a string)', 1766221200, false],
+    ['undefined (the key is required)', undefined, false],
+  ];
+  test.each(revisions)('%s', (_name, revision, accepted) => {
+    const candidate: Record<string, unknown> = { ...makePosting(1), revision };
+    if (revision === undefined) delete candidate.revision;
+    const result = rawPostingSchema.safeParse(candidate);
+    expect(result.success).toBe(accepted);
+    if (!result.success) expect(result.error.issues.map((issue) => issue.path.join('.'))).toContain('revision');
+  });
+
+  test('a stamp is kept exactly as the feed wrote it (no trimming, no reformatting)', () => {
+    const parsed = rawPostingSchema.parse({ ...makePosting(1), revision: ' 2026-12-20T09:15:00Z ' });
+    expect(parsed.revision).toBe(' 2026-12-20T09:15:00Z ');
+  });
+});
+
+describe('validatePostings with the unchanged list (third argument)', () => {
+  const expected = { source: 'toy' } as const;
+  const entry = (n: number, revision = 'r1') => ({ externalId: `job-${n}`, revision });
+
+  const results: { name: string; postings: unknown[]; unchanged?: unknown[]; ok: boolean; codes: string[] }[] = [
+    { name: 'no third argument is the old behaviour', postings: makePostings(2), ok: true, codes: [] },
+    { name: 'an empty list', postings: makePostings(2), unchanged: [], ok: true, codes: [] },
+    { name: 'full and unchanged with distinct ids', postings: [makePosting(1)], unchanged: [entry(2), entry(3)], ok: true, codes: [] },
+    { name: 'only unchanged entries', postings: [], unchanged: [entry(1), entry(2)], ok: true, codes: [] },
+    { name: 'an id in both lists', postings: [makePosting(1)], unchanged: [entry(1)], ok: false, codes: ['duplicate_external_id'] },
+    { name: 'an id twice among the unchanged', postings: [], unchanged: [entry(1), entry(1, 'r2')], ok: false, codes: ['duplicate_external_id'] },
+    { name: 'a blank revision', postings: [], unchanged: [entry(1, ' ')], ok: false, codes: ['invalid_unchanged'] },
+    { name: 'a missing revision', postings: [], unchanged: [{ externalId: 'job-1' }], ok: false, codes: ['invalid_unchanged'] },
+    { name: 'a blank id', postings: [], unchanged: [{ externalId: '  ', revision: 'r1' }], ok: false, codes: ['invalid_unchanged'] },
+    { name: 'an extra key (content must not travel)', postings: [], unchanged: [{ ...entry(1), titleRaw: 'x' }], ok: false, codes: ['invalid_unchanged'] },
+    { name: 'a non-object', postings: [], unchanged: [null, 'job-1', 7], ok: false, codes: ['invalid_unchanged', 'invalid_unchanged', 'invalid_unchanged'] },
+    { name: 'a sparse postings array (a hole) is an invalid posting, not an empty list', postings: new Array(1), unchanged: [], ok: false, codes: ['invalid_posting'] },
+    { name: 'a hole among valid postings', postings: [makePosting(1), , makePosting(3)], unchanged: [], ok: false, codes: ['invalid_posting'] },
+    { name: 'a sparse unchanged array (a hole) is an invalid unchanged entry, not an empty list', postings: [], unchanged: new Array(2), ok: false, codes: ['invalid_unchanged', 'invalid_unchanged'] },
+    { name: 'an invalid posting and an invalid unchanged entry are both reported', postings: [{ ...makePosting(1), url: 'http://x' }], unchanged: [entry(2, '')], ok: false, codes: ['invalid_posting', 'invalid_unchanged'] },
+  ];
+
+  test.each(results)('$name', ({ postings, unchanged, ok, codes }) => {
+    const result = unchanged === undefined ? validatePostings(postings, expected) : validatePostings(postings, expected, unchanged);
+    expect(result.ok).toBe(ok);
+    expect(result.issues.map((issue) => issue.code)).toEqual(codes);
+    expect(result.issueCount).toBe(codes.length);
+    if (!ok) {
+      expect(result.postings).toEqual([]);
+      expect(result.unchanged).toEqual([]);
+    }
+  });
+
+  // D7a-3: a hole is detected with an OWN-property test, so an inherited entry never stands in for a missing slot.
+  const withInheritedEntry = (value: unknown): unknown[] => {
+    const list: unknown[] = new Array(1);
+    Object.setPrototypeOf(list, Object.assign(Object.create(Array.prototype) as object, { 0: value }));
+    return list;
+  };
+
+  test('a one-slot postings array whose only valid candidate sits on its prototype is a hole, not a posting (D7a-3)', () => {
+    const list = withInheritedEntry(makePosting(1));
+    expect(list[0]).toBeDefined();
+    const result = validatePostings(list, expected);
+    expect(result.ok).toBe(false);
+    expect(result.issues).toMatchObject([{ code: 'invalid_posting', index: 0, externalId: null }]);
+    expect(result.postings).toEqual([]);
+  });
+
+  test('a one-slot unchanged array whose only valid candidate sits on its prototype is a hole, not an entry (D7a-3)', () => {
+    const list = withInheritedEntry(entry(1));
+    expect(list[0]).toBeDefined();
+    const result = validatePostings([], expected, list);
+    expect(result.ok).toBe(false);
+    expect(result.issues).toMatchObject([{ code: 'invalid_unchanged', index: 0, externalId: null }]);
+    expect(result.unchanged).toEqual([]);
+  });
+
+  test('ValidationResult returns the checked unchanged entries when ok, in order', () => {
+    const result = validatePostings([makePosting(1)], expected, [entry(3, 'rB'), entry(2, 'rA')]);
+    expect(result.unchanged).toEqual([entry(3, 'rB'), entry(2, 'rA')]);
+    expect(result.postings).toHaveLength(1);
+  });
+
+  test('a duplicate across the lists names the indexes: the postings first, then the unchanged entries after them', () => {
+    const result = validatePostings([makePosting(1), makePosting(2)], expected, [entry(9), entry(2)]);
+    expect(result.issues).toEqual([{ code: 'duplicate_external_id', externalId: 'job-2', indexes: [1, 3] }]);
+  });
+
+  test('an invalid unchanged entry is reported with its position in the unchanged list, the path and the id', () => {
+    const result = validatePostings([makePosting(1)], expected, [entry(2), entry(3, '')]);
+    expect(result.issues).toEqual([
+      { code: 'invalid_unchanged', index: 1, externalId: 'job-3', path: 'revision', message: expect.any(String) },
+    ]);
+  });
+
+  test('listedPostings is about full postings only: unchanged entries are not in it', () => {
+    const result = validatePostings([makePosting(1), makePosting(2, { listed: false })], expected, [entry(3)]);
+    expect(listedPostings(result.postings)).toHaveLength(1);
+    expect(result.unchanged).toHaveLength(1);
+  });
+});

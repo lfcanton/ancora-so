@@ -3,7 +3,7 @@
  * product token it is read for, and the (path -> allowed) answers. Pure: no clock, no network.
  */
 import { describe, expect, test } from 'vitest';
-import { ALLOW_ALL, canonicalizeRobotsPath, evaluateRobots, parseRobots, truncateRobotsText } from './parse.ts';
+import { agentOf, ALLOW_ALL, canonicalizeRobotsPath, evaluateRobots, parseRobots, truncateRobotsText } from './parse.ts';
 
 const lines = (...rows: string[]) => `${rows.join('\n')}\n`;
 
@@ -560,5 +560,69 @@ describe('matching is linear: no catastrophic backtracking', () => {
       const parsed = parseRobots(lines('User-agent: *', `Disallow: ${pattern}${anchored ? '$' : ''}`));
       expect(evaluateRobots(parsed, path).allowed, `${pattern}${anchored ? '$' : ''} vs ${path}`).toBe(!regex.test(path));
     }
+  });
+});
+
+// Backlog 175: the product token of a `User-agent` value is its leading [a-zA-Z_-] run (Google's rule).
+describe('the product token of a user-agent value (backlog 175)', () => {
+  const MATCHES: readonly (readonly [string, string])[] = [
+    ['ancora', 'ancora'],
+    ['ANCORA', 'ancora'],
+    ['ancora/1.0', 'ancora'],
+    ['ancora/1.0 (+https://ancora.so/about)', 'ancora'],
+    ['Ancora/2', 'ancora'],
+    ['ancora_crawler/1', 'ancora_crawler'],
+    // The leading [a-zA-Z_-] run ends at a digit: "ancora2" names ancora (Google's rule, stated by the row).
+    ['ancora2/1.0', 'ancora'],
+    ['*', '*'],
+    ['  *  ', '*'],
+  ];
+  const NOT_US: readonly string[] = ['ancorabot', 'ancora-bot', 'notancora', 'ancora_bot', 'xancora/1.0', 'ancor'];
+
+  test.each(MATCHES)('%s names %s', (value, expected) => {
+    expect(agentOf(value)).toBe(expected);
+  });
+
+  test.each(MATCHES.filter(([, agent]) => agent === 'ancora'))('a Disallow under "User-agent: %s" blocks us (it was ignored before)', (value) => {
+    const parsed = parseRobots(lines(`User-agent: ${value}`, 'Disallow: /jobs'));
+    expect(parsed.matchedAgent).toBe('ancora');
+    expect(evaluateRobots(parsed, '/jobs/1').allowed).toBe(false);
+    expect(evaluateRobots(parsed, '/other').allowed).toBe(true);
+  });
+
+  test.each(NOT_US)('%s is another agent: its rules do not apply to us and the * group does', (value) => {
+    const parsed = parseRobots(lines(`User-agent: ${value}`, 'Disallow: /', '', 'User-agent: *', 'Disallow: /x'));
+    expect(parsed.matchedAgent).toBe('*');
+    expect(evaluateRobots(parsed, '/jobs').allowed).toBe(true);
+    expect(evaluateRobots(parsed, '/x').allowed).toBe(false);
+  });
+
+  test('a versioned line and a bare one for us are merged into one group', () => {
+    const parsed = parseRobots(lines('User-agent: ancora/1.0', 'Disallow: /a', '', 'User-agent: ancora', 'Disallow: /b', 'Crawl-delay: 4'));
+    expect(parsed.matchedAgent).toBe('ancora');
+    expect(parsed.crawlDelaySeconds).toBe(4);
+    expect(evaluateRobots(parsed, '/a').allowed).toBe(false);
+    expect(evaluateRobots(parsed, '/b').allowed).toBe(false);
+  });
+
+  test('a value with no token (1bot, ?) still opens its own group, so its rules never join the previous one', () => {
+    const parsed = parseRobots(lines('User-agent: ancora', 'Disallow: /mine', 'User-agent: 1bot', 'Disallow: /theirs'));
+    expect(evaluateRobots(parsed, '/mine').allowed).toBe(false);
+    expect(evaluateRobots(parsed, '/theirs').allowed).toBe(true);
+    expect(agentOf('1bot')).toBe('1bot');
+  });
+
+  // Regression: every value the existing table uses (a plain token, any case) is read exactly as before.
+  test.each(['ancora', 'ANCORA', 'Ancora', 'foobot', 'barbot', 'bazbot', 'quxbot', 'otherbot', 'googlebot', 'bingbot', 'other', 'foo', 'bar', '*', 'ancora-bot', 'ancorabot'])(
+    'the plain value %s is read as its lower-case self',
+    (value) => {
+      expect(agentOf(value)).toBe(value.toLowerCase());
+    },
+  );
+
+  test('a value that is not a plain token and is not us changes nothing for the other agents', () => {
+    const parsed = parseRobots(lines('User-agent: foobot/2.1', 'Disallow: /', 'Allow: /ok'), { token: 'foobot' });
+    expect(evaluateRobots(parsed, '/x').allowed).toBe(false);
+    expect(evaluateRobots(parsed, '/ok').allowed).toBe(true);
   });
 });

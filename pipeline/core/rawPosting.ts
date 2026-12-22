@@ -22,6 +22,8 @@ export const LIMITS = {
   text: 500,
   locations: 100,
   requisitionId: 256,
+  /** The feed's own change stamp, verbatim (`postings.ats_revision_check` has the same limit). */
+  revision: 256,
   /** The adapter strips markup; anything beyond this is a feed gone wrong, not a posting. */
   description: 1_000_000,
 } as const;
@@ -118,6 +120,19 @@ export const rawPostingSchema = z.strictObject({
   requisitionId: text(LIMITS.requisitionId).refine(nonBlank, 'requisitionId is blank').nullable(),
   /** False for a posting the feed marks as not publicly listed (Ashby `isListed: false`, J103). */
   listed: z.boolean(),
+  /**
+   * The feed's own change stamp of THIS revision of the posting, verbatim (Greenhouse `updated_at`);
+   * null for a feed that has none. An index-then-detail adapter compares it with `FetchContext.known`
+   * to decide which details to fetch (architecture §4.4). It is stored (`postings.ats_revision`) but is
+   * NOT part of `input_hash`: a new stamp with identical content must not reclassify the posting.
+   */
+  revision: text(LIMITS.revision).refine(nonBlank, 'revision is blank').nullable(),
+});
+
+/** `UnchangedPosting` (adapter.ts): presence only, an id and the stamp it was listed at. Strict: no other key. */
+export const unchangedPostingSchema = z.strictObject({
+  externalId: text(LIMITS.externalId).refine(nonBlank, 'externalId is blank'),
+  revision: text(LIMITS.revision).refine(nonBlank, 'revision is blank'),
 });
 
 export type RawPosting = z.infer<typeof rawPostingSchema>;

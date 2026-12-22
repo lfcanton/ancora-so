@@ -10,6 +10,11 @@
  * - Groups (§2.2.1): one or more consecutive `user-agent` lines open a group, the `allow` and
  *   `disallow` lines after them are its rules. A `user-agent` line after a rule opens a new
  *   group. Rules before any `user-agent` line belong to no group and are ignored.
+ * - The agent a `user-agent` line names (backlog 175, like Google's parser): the leading run of
+ *   `[a-zA-Z_-]` of its value, so `User-agent: ancora/1.0` (pasted from a log) and
+ *   `User-agent: ancora/1.0 (+https://ancora.so/about)` both name `ancora`, while `ancorabot`,
+ *   `ancora-bot` and `notancora` name something else and `*` stays `*`. A value with no such run
+ *   (`1bot`) still opens its group, under its own text, so its rules never join the previous group.
  * - Which group applies (§2.2.1): the groups that name our product token (case-insensitive) are
  *   MERGED and used alone; only when none names it, the groups for `*` are merged and used;
  *   when neither exists nothing is disallowed. A group that names us and has no rules allows
@@ -102,6 +107,16 @@ export function truncateRobotsText(text: string, maxBytes: number = DEFAULT_ETIQ
   if (bytes.length <= maxBytes) return text;
   const cut = decoder.decode(bytes.subarray(0, maxBytes));
   return dropPartialLine(cut);
+}
+
+/** The product token of a `user-agent` value: its leading `[a-zA-Z_-]` run (Google's rule); `*` stays `*`. */
+const PRODUCT_TOKEN = /^[a-zA-Z_-]+/;
+
+/** The agent name a `user-agent` line stands for, lower-case (see the header). Exported for its table test. */
+export function agentOf(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === '*') return '*';
+  return (PRODUCT_TOKEN.exec(trimmed)?.[0] ?? trimmed).toLowerCase();
 }
 
 const HEX = /^[0-9A-Fa-f]{2}$/;
@@ -216,7 +231,7 @@ export function parseRobots(text: string, options: ParseOptions = {}): ParsedRob
         groups.push(current);
       }
       collecting = true;
-      current.agents.push(value.toLowerCase());
+      current.agents.push(agentOf(value));
     } else if (key === 'allow' || key === 'disallow') {
       collecting = false;
       if (current === null) continue;

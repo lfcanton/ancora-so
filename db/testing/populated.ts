@@ -28,6 +28,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0001_company_domain_normalised': { companies: ['canonical_domain'] },
   // 0002 drops classifications.is_current; every other column of every row must be untouched.
   '0002_classification_current_from_pointer': { classifications: ['is_current'] },
+  // 0005 adds postings.ats_revision (NULL everywhere); the digest of the rows before it has no such key.
+  '0005_postings_ats_revision': { postings: ['ats_revision'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -133,6 +135,14 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0002_classification_current_from_pointer': (client) => populateWithCurrentFlag(client, 'example.com', false),
   // 0003 added a view and one single-row settings table: the rows of 0002's schema are unchanged.
   '0003_visible_postings': (client) => populateWithCurrentFlag(client, 'example.com', false),
+  // 0004 added the robots cache table: the same rows, plus one cache row so the next migration is shown to keep it.
+  '0004_robots_cache': async (client) => {
+    await populateWithCurrentFlag(client, 'example.com', false);
+    await client.query(
+      `INSERT INTO robots_cache (host, fetched_at, expires_at, http_status, body)
+       VALUES ('boards-api.greenhouse.io', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, E'User-agent: *\nDisallow: /embed/\n')`,
+    );
+  },
 };
 
 export const verify: Record<string, Verify> = {
@@ -254,5 +264,39 @@ export const verify: Record<string, Verify> = {
     await expect(insert('c.example.com', '2026-12-22T10:00:00Z', '2026-12-22T10:00:00Z', 200, null)).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_expiry_check' });
     await expect(insert('d.example.com', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, 'x'.repeat(524_289))).rejects.toMatchObject({ code: '23514', constraint: 'robots_cache_body_check' });
     await expect(insert('boards-api.greenhouse.io', '2026-12-22T10:00:00Z', '2026-12-23T10:00:00Z', 200, '')).rejects.toMatchObject({ code: '23505' });
+  },
+
+  '0005_postings_ats_revision': async ({ client, before, after }) => {
+    // 0005 adds one nullable column: with it excluded (CHANGED_COLUMNS) every table, the robots cache row
+    // included, is byte-for-byte what it was, and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Both postings survive with every old value, and the new column reads NULL for them ("fetch in full").
+    const rows = await client.query(`SELECT id::text, external_id, lifecycle, desc_excerpt, desc_hash, input_hash, ats_revision FROM postings ORDER BY id`);
+    expect(rows.rows).toEqual([
+      { id: '1', external_id: 'ext-1', lifecycle: 'open', desc_excerpt: 'We are looking for a designer…', desc_hash: 'abc123', input_hash: POPULATED_INPUT_HASH, ats_revision: null },
+      { id: '2', external_id: 'ext-2', lifecycle: 'closed', desc_excerpt: null, desc_hash: null, input_hash: computeInputHash({ titleRaw: 'UX Researcher' }), ats_revision: null },
+    ]);
+    expect((await client.query(`SELECT count(*)::int AS n FROM robots_cache`)).rows).toEqual([{ n: 1 }]);
+    // The rule is enforced from now on: a stamp may be 256 characters, never 257, never blank, and null is the default.
+    const stamp = (value: string | null) => client.query(`UPDATE postings SET ats_revision = $1 WHERE id = 1`, [value]);
+    await stamp('2026-12-20T09:00:00.000Z');
+    await stamp('r'.repeat(256));
+    await stamp(null);
+    await expect(stamp('r'.repeat(257))).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_revision_check' });
+    await expect(stamp('')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_revision_check' });
+    await expect(stamp('   ')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_revision_check' });
+    // D7a-2: blank means what JS `trim()` (the core's rule) means: tab, newline, no-break space, ideographic space.
+    for (const blank of ['\t', '\n', '\u00a0', '\u3000', '\ufeff', ' \t\r\n\u00a0\u2003\u3000 ']) {
+      await expect(stamp(blank), JSON.stringify(blank)).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_revision_check' });
+    }
+    // ... and a stamp that merely has whitespace around real characters, or a zero-width space (not whitespace to JS), is kept verbatim.
+    for (const kept of [' r1 ', 'r\n', '\u00a0r', '\u200b']) await stamp(kept);
+    await stamp(null);
+    // The check came in staged (NOT VALID, then VALIDATE): it is a validated constraint, not a loose one.
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_ats_revision_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
   },
 };

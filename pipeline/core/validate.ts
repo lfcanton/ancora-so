@@ -9,7 +9,8 @@
  * until the feed is fixed or the adapter is.
  */
 import { cleanTitle, locationTexts } from './normalize.ts';
-import { rawPostingSchema, type RawPosting } from './rawPosting.ts';
+import type { UnchangedPosting } from './adapter.ts';
+import { rawPostingSchema, unchangedPostingSchema, type RawPosting } from './rawPosting.ts';
 
 /** The report names at most this many issues, then counts the rest. */
 export const MAX_ISSUES_REPORTED = 50;
@@ -24,7 +25,19 @@ export type ValidationIssue =
       readonly path: string;
       readonly message: string;
     }
+  /**
+   * `indexes` number the postings first and the unchanged entries after them: entry `i` of
+   * `unchanged` is index `postings.length + i`, so a duplicate ACROSS the two lists is named too.
+   */
   | { readonly code: 'duplicate_external_id'; readonly externalId: string; readonly indexes: readonly number[] }
+  /** An `unchanged` entry that is not `{ externalId, revision }` (strict). `index` is its position in `unchanged`. */
+  | {
+      readonly code: 'invalid_unchanged';
+      readonly index: number;
+      readonly externalId: string | null;
+      readonly path: string;
+      readonly message: string;
+    }
   | { readonly code: 'source_mismatch'; readonly index: number; readonly expected: string; readonly actual: string }
   | {
       readonly code: 'title_clean_mismatch';
@@ -42,6 +55,8 @@ export interface ValidationResult {
   readonly issueCount: number;
   /** The checked postings (all of them, listed or not) when `ok`, else empty. */
   readonly postings: readonly RawPosting[];
+  /** The checked `unchanged` entries (presence only) when `ok`, else empty. */
+  readonly unchanged: readonly UnchangedPosting[];
 }
 
 function externalIdOf(value: unknown): string | null {
@@ -55,14 +70,25 @@ function externalIdOf(value: unknown): string | null {
 /**
  * Checks every posting against `rawPostingSchema`, that `source` is the board's own source
  * key, that `titleClean` is what the shared `cleanTitle` returns, and that `externalId` is
- * unique within the feed (every duplicate is named).
+ * unique within the feed (every duplicate is named). The optional third argument is the
+ * index-then-detail `unchanged` list (presence only): each entry must be exactly
+ * `{ externalId, revision }`, and its id must be unique across BOTH lists.
  */
-export function validatePostings(postings: readonly unknown[], expected: { readonly source: string }): ValidationResult {
+export function validatePostings(
+  postings: readonly unknown[],
+  expected: { readonly source: string },
+  unchanged: readonly unknown[] = [],
+): ValidationResult {
   const issues: ValidationIssue[] = [];
   const valid: RawPosting[] = [];
+  const validUnchanged: UnchangedPosting[] = [];
   const indexesById = new Map<string, number[]>();
 
-  postings.forEach((candidate, index) => {
+  // A plain `for` over the length, never `forEach`: `forEach` skips the holes of a sparse array, and a
+  // skipped slot would vanish from the observation (a hole is `undefined`, which the schema rejects).
+  for (let index = 0; index < postings.length; index += 1) {
+    // OWN entries only (D7a-3): an inherited entry (on the prototype) never stands in for a missing slot.
+    const candidate: unknown = Object.hasOwn(postings, index) ? postings[index] : undefined;
     const id = externalIdOf(candidate);
     if (id !== null) {
       const seen = indexesById.get(id);
@@ -80,7 +106,7 @@ export function validatePostings(postings: readonly unknown[], expected: { reado
           message: issue.message,
         });
       }
-      return;
+      continue;
     }
     const posting = parsed.data;
     if (posting.source !== expected.source) {
@@ -97,7 +123,26 @@ export function validatePostings(postings: readonly unknown[], expected: { reado
       });
     }
     valid.push(posting);
-  });
+  }
+
+  for (let offset = 0; offset < unchanged.length; offset += 1) {
+    const candidate: unknown = Object.hasOwn(unchanged, offset) ? unchanged[offset] : undefined;
+    const id = externalIdOf(candidate);
+    if (id !== null) {
+      const index = postings.length + offset;
+      const seen = indexesById.get(id);
+      if (seen) seen.push(index);
+      else indexesById.set(id, [index]);
+    }
+    const parsed = unchangedPostingSchema.safeParse(candidate);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        issues.push({ code: 'invalid_unchanged', index: offset, externalId: id, path: issue.path.map(String).join('.'), message: issue.message });
+      }
+      continue;
+    }
+    validUnchanged.push(parsed.data);
+  }
 
   for (const [externalId, indexes] of indexesById) {
     if (indexes.length > 1) {
@@ -111,6 +156,7 @@ export function validatePostings(postings: readonly unknown[], expected: { reado
     issues: issues.slice(0, MAX_ISSUES_REPORTED),
     issueCount: issues.length,
     postings: ok ? valid : [],
+    unchanged: ok ? validUnchanged : [],
   };
 }
 

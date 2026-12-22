@@ -134,6 +134,11 @@ export function fakeBoard(overrides: Partial<BoardRef> = {}): BoardRef {
   };
 }
 
+/** A `FetchContext.known` map from plain entries: external id to the stored revision stamp (D7a). */
+export function fakeKnown(entries: Readonly<Record<string, string>> = {}): ReadonlyMap<string, string> {
+  return new Map(Object.entries(entries));
+}
+
 export function fakeContext(overrides: Partial<FetchContext> & { clock?: FakeClock } = {}): FetchContext {
   const clock = overrides.clock ?? fakeClock();
   return {

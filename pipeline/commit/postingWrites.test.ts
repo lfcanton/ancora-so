@@ -33,6 +33,7 @@ function stored(n: number, overrides: Partial<ExistingPosting> = {}): ExistingPo
     url: posting.url,
     applyUrl: posting.applyUrl,
     atsPostedAt: posting.atsPostedAt,
+    atsRevision: posting.atsRevision,
     ...overrides,
   };
 }
@@ -59,7 +60,7 @@ describe('the content refresh rule', () => {
 
   test('an open posting seen again only moves lastSeenAt when nothing differs (no content, no description)', () => {
     const { writes } = writesFor([stored(1)], [norm(1)]);
-    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lastSeenAt: NOW }, content: null, description: 'keep' }]);
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lastSeenAt: NOW }, content: null, revision: null, description: 'keep' }]);
   });
 
   test('a changed input_hash refreshes the content and refills the description', () => {
@@ -94,18 +95,18 @@ describe('the content refresh rule', () => {
 
   test('closing clears the description in the same row and refreshes no content', () => {
     const { writes } = writesFor([stored(1, { lifecycle: 'missing', missCount: 1 })], []);
-    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'closed', missCount: 2, closedAt: NOW }, content: null, description: 'clear' }]);
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'closed', missCount: 2, closedAt: NOW }, content: null, revision: null, description: 'clear' }]);
   });
 
   test('the first miss changes only the lifecycle columns', () => {
     const { writes } = writesFor([stored(1)], []);
-    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'missing', missCount: 1 }, content: null, description: 'keep' }]);
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'missing', missCount: 1 }, content: null, revision: null, description: 'keep' }]);
   });
 
   test('an unlisted entry counts as absent: a miss, and its content is never written', () => {
     const unlisted = norm(1, { listed: false, titleRaw: 'Changed Title' });
     const { writes } = writesFor([stored(1)], [unlisted]);
-    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'missing', missCount: 1 }, content: null, description: 'keep' }]);
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'missing', missCount: 1 }, content: null, revision: null, description: 'keep' }]);
     expect(writesFor([], [unlisted]).writes.inserts).toEqual([]);
   });
 
@@ -241,5 +242,100 @@ describe('the statements are set-based and parameterised', () => {
     expect(sizes(2000)).toEqual([500, 500, 500, 500]);
     expect(sizes(1201)).toEqual([500, 500, 201]);
     expect(CHUNK_SIZE).toBe(500);
+  });
+});
+
+// D7a (backlog 185): the stamp, and an unchanged posting that the body does not carry.
+describe('the revision stamp and postings the body does not carry', () => {
+  const revised = (n: number, revision: string | null, overrides: Parameters<typeof makePosting>[1] = {}) => norm(n, { revision, ...overrides });
+  /** The seen list the commit builds: the body's postings plus the unchanged ids as listed. */
+  function writesWithUnchanged(existing: ExistingPosting[], body: NormalizedPosting[], unchangedIds: string[], mode: LifecycleMode = 'full', observedAt: Date = NOW) {
+    const seen: SeenPosting[] = [...body.map((posting) => ({ externalId: posting.externalId, listed: posting.listed })), ...unchangedIds.map((externalId) => ({ externalId, listed: true }))];
+    const plan = planLifecycle(existing, seen, mode, observedAt);
+    return { plan, writes: planPostingWrites(existing, body, plan) };
+  }
+
+  test('an unchanged id is present for the lifecycle and gets NO content and NO description write, only last_seen_at', () => {
+    const { writes, plan } = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [], ['job-1']);
+    expect(plan.events).toEqual([]);
+    expect(writes).toEqual({ inserts: [], updates: [{ id: 1, externalId: 'job-1', columns: { lastSeenAt: NOW }, content: null, revision: null, description: 'keep' }] });
+  });
+
+  test('an unchanged id that was missing is reopened with its description kept', () => {
+    const { writes, plan } = writesWithUnchanged([stored(1, { atsRevision: 'r1', lifecycle: 'missing', missCount: 1 })], [], ['job-1']);
+    expect(plan.events.map((event) => event.kind)).toEqual(['reopened']);
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lifecycle: 'open', missCount: 0, lastSeenAt: NOW }, content: null, revision: null, description: 'keep' }]);
+  });
+
+  test('an unchanged id counts as seen in seen_only mode (an open row is refreshed), never as a miss in full mode', () => {
+    expect(writesWithUnchanged([stored(1), stored(2)], [], ['job-1'], 'seen_only').writes.updates.map((update) => update.id)).toEqual([1]);
+    const full = writesWithUnchanged([stored(1), stored(2)], [], ['job-1']);
+    expect(full.writes.updates.map((update) => [update.id, update.columns.lifecycle ?? 'open'])).toEqual([[1, 'open'], [2, 'missing']]);
+  });
+
+  test('a mixed body: the full posting is written, the unchanged one is not, the new one is inserted', () => {
+    const edited = revised(2, 'r2b', { titleRaw: 'Head of Brand', descriptionText: 'New text.' });
+    const { writes } = writesWithUnchanged([stored(1, { atsRevision: 'r1' }), stored(2, { atsRevision: 'r2' })], [edited, revised(3, 'r3')], ['job-1']);
+    expect(writes.updates.map((update) => [update.id, update.content === null ? 'no content' : 'content', update.description])).toEqual([[1, 'no content', 'keep'], [2, 'content', 'set']]);
+    expect(writes.inserts.map((row) => row.posting.externalId)).toEqual(['job-3']);
+  });
+
+  test('a new stamp over identical content is written, and the description stays (it follows input_hash alone)', () => {
+    const next = revised(1, 'r2');
+    expect(next.inputHash).toBe(norm(1).inputHash);
+    const { writes } = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [next], []);
+    // D7a-4: a stamp-only change is its own write (`revision`), never a content write.
+    expect(writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lastSeenAt: NOW }, content: null, revision: { value: 'r2' }, description: 'keep' }]);
+  });
+
+  test('D7a-4: a stamp-only update carries NO content (a column the hash reads as NULL, such as department_raw "", is not rewritten); a content change carries both', () => {
+    const stamped = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [revised(1, 'r2')], []).writes.updates[0];
+    expect(stamped).toMatchObject({ content: null, revision: { value: 'r2' } });
+    const edited = revised(1, 'r2', { titleRaw: 'Head of Brand' });
+    const content = writesWithUnchanged([stored(1, { atsRevision: 'r1', inputHash: 'other' })], [edited], []).writes.updates[0];
+    expect(content).toMatchObject({ content: edited, revision: { value: 'r2' } });
+    const dropped = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [revised(1, null)], []).writes.updates[0];
+    expect(dropped).toMatchObject({ content: null, revision: { value: null } });
+    const same = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [revised(1, 'r1')], []).writes.updates[0];
+    expect(same).toMatchObject({ content: null, revision: null });
+  });
+
+  test('D7a-4: the statement sets the stamp from its own flag: a stamp-only row has set_content false and set_ats_revision true', () => {
+    const rows = writesWithUnchanged([stored(1, { atsRevision: 'r1' }), stored(2, { atsRevision: 'r1' })], [revised(1, 'r2'), revised(2, 'r1', { titleRaw: 'Head of Brand' })], []).writes.updates;
+    const statement = buildUpdateStatement(1, rows);
+    expect(statement.text).toContain('v.set_ats_revision');
+    expect(statement.values).toContainEqual([false, true]);
+    expect(statement.values).toContainEqual([true, true]);
+    expect(statement.values).toContainEqual(['r2', 'r1']);
+  });
+
+  test.each([
+    ['the same stamp', 'r1', 'r1', false],
+    ['both without a stamp', null, null, false],
+    ['a stamp where there was none', null, 'r1', true],
+    ['a feed that dropped its stamp', 'r1', null, true],
+    ['another stamp', 'r1', 'r2', true],
+  ])('%s: stamp write is %s', (_name, storedStamp, fedStamp, writes) => {
+    const result = writesWithUnchanged([stored(1, { atsRevision: storedStamp })], [revised(1, fedStamp)], []);
+    // `writes` is whether the row is written at all for the stamp: as a stamp-only update (no content).
+    expect(result.writes.updates[0].revision !== null).toBe(writes);
+    expect(result.writes.updates[0].content).toBeNull();
+  });
+
+  test('an insert and an update carry the stamp into the statements', () => {
+    const insert = buildInsertStatement(1, writesWithUnchanged([], [revised(1, 'r1')], []).writes.inserts);
+    expect(insert.text).toContain('ats_revision');
+    expect(insert.values.flat()).toContain('r1');
+    const update = buildUpdateStatement(1, writesWithUnchanged([stored(1, { atsRevision: 'r0' })], [revised(1, 'r1')], []).writes.updates);
+    expect(update.text).toContain('ats_revision = CASE WHEN v.set_ats_revision THEN v.ats_revision ELSE p.ats_revision END');
+  });
+
+  test('the description columns are never assigned for an unchanged posting (description_op keep)', () => {
+    const { writes } = writesWithUnchanged([stored(1, { atsRevision: 'r1' })], [], ['job-1']);
+    const statement = buildUpdateStatement(1, writes.updates);
+    // description_op is the only thing that moves the two description columns; for this row it is 'keep'.
+    expect(statement.values.flat()).toContain('keep');
+    expect(statement.values.flat()).not.toContain('set');
+    expect(statement.values.flat()).not.toContain('clear');
   });
 });

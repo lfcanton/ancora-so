@@ -18,7 +18,10 @@
  * Precedence for a body that arrived (2xx): failed beats suspect, and suspect beats healthy.
  * A body that does not validate, a schema change, an incomplete or disagreeing pagination and
  * missing details are `failed` whatever the count says; only a complete, validated body is
- * compared with the previous count.
+ * compared with the previous count. Within `failed` the checks run in this order (so the reason
+ * is the first thing that is wrong): the numbers, `details_failed`, validation, pagination
+ * incomplete, the feed's total. The count of a body is its listed postings PLUS its `unchanged`
+ * entries (presence-only listings of an index-then-detail feed).
  *
  * Nothing in this file knows what a posting is about: no role, no family (J17, J111).
  */
@@ -218,7 +221,21 @@ function classifyBody(
     Number.isInteger(details.succeeded) && details.succeeded >= 0 && details.succeeded <= details.required;
   if (!factsOk) return failed('inconsistent_result', 'pagination or details facts are not valid numbers', board, policy);
 
-  const validation = validatePostings(body.postings, { source: board.ats });
+  // `postings` must be a REAL array (D7a-7): an array-like object or a non-array never reaches row validation.
+  if (!Array.isArray(body.postings)) {
+    return failed('inconsistent_result', 'a parsed body carries a `postings` list that is not an array', board, policy);
+  }
+  if (!Array.isArray(body.unchanged)) {
+    return failed('inconsistent_result', 'a parsed body carries no `unchanged` list (use [] for a feed that is not index-then-detail)', board, policy);
+  }
+  // Details first (C2 amendment ae): a failed detail means the postings list is incomplete BY
+  // DEFINITION, so the feed's total can never agree with it. The outcome is `failed` either way;
+  // checking the details first only makes the reason true.
+  if (details.succeeded < details.required) {
+    return failed('details_failed', `details failed for ${details.required - details.succeeded} of ${details.required} revision(s)`, board, policy);
+  }
+
+  const validation = validatePostings(body.postings, { source: board.ats }, body.unchanged);
   if (!validation.ok) {
     const duplicates = validation.issues.filter((issue) => issue.code === 'duplicate_external_id');
     const named = duplicates.length > 0 ? `; duplicate ids: ${duplicates.map((d) => (d as { externalId: string }).externalId).join(', ')}` : '';
@@ -229,19 +246,20 @@ function classifyBody(
   if (!pagination.complete) {
     return failed('pagination_incomplete', `pagination stopped after ${pagination.pagesFetched} page(s)`, board, policy);
   }
-  if (pagination.totalReported !== null && pagination.totalReported !== body.postings.length + pagination.skippedByAdapter) {
+  // Every unchanged entry is a listed posting the adapter chose not to fetch in full: it counts for the feed's total and for the count.
+  // The INPUT lengths, never the validated copies' (D7a-3): a body that validated is as long as it came, and
+  // the total must be computed from what the adapter returned.
+  const returned = body.postings.length + body.unchanged.length;
+  if (pagination.totalReported !== null && pagination.totalReported !== returned + pagination.skippedByAdapter) {
     return failed(
       'pagination_total_mismatch',
-      `feed reports ${pagination.totalReported}, adapter returned ${body.postings.length} (+${pagination.skippedByAdapter} skipped)`,
+      `feed reports ${pagination.totalReported}, adapter returned ${returned} (${validation.unchanged.length} of them unchanged; +${pagination.skippedByAdapter} skipped)`,
       board,
       policy,
     );
   }
-  if (details.succeeded < details.required) {
-    return failed('details_failed', `details failed for ${details.required - details.succeeded} of ${details.required} revision(s)`, board, policy);
-  }
 
-  const count = listedPostings(validation.postings).length;
+  const count = listedPostings(validation.postings).length + validation.unchanged.length;
   const comparable: Comparable = { boardId: board.id, totalReported: pagination.totalReported, validated: true, count };
   const suspect = suspectReason(board.lastJobCount, count, policy);
   if (suspect !== null) {

@@ -4,7 +4,7 @@
  * inject a failure) without a driver type in this folder.
  */
 import type { FetchClassification, FetchOutcome } from '../core/classifyFetch.ts';
-import type { FetchObservation } from '../core/adapter.ts';
+import type { FetchObservation, UnchangedPosting } from '../core/adapter.ts';
 import type { NormalizedPosting } from '../core/normalize.ts';
 import type { FetchPolicy } from '../core/policy.ts';
 import type { EventCounts, LifecycleEvent, LifecycleMode } from '../lifecycle/types.ts';
@@ -45,10 +45,20 @@ export interface CommitInput {
   readonly classification: FetchClassification;
   /**
    * The validated body, normalised (every posting the feed returned, listed or not). Read only
-   * when the classification has a usable body (`count !== null`); its listed postings must be
-   * exactly `classification.count`.
+   * when the classification has a usable body (`count !== null`). Its LISTED postings PLUS the
+   * `unchanged` presence entries below must be exactly `classification.count` (an unchanged entry is a
+   * listed posting that travels without content). D15a passes the checked lists
+   * (`ValidationResult.postings` and `.unchanged`), never the adapter's raw ones.
    */
   readonly postings: readonly NormalizedPosting[];
+  /**
+   * Index-then-detail (D7a, backlog 185): the listed postings the adapter did not fetch in full
+   * because their revision equals the stored one. Presence only. The commit counts them as present
+   * (`classification.count` is listed postings PLUS these), verifies inside the transaction that each
+   * stored row exists, is not `closed` and has this `ats_revision` (`UnchangedMismatchError`
+   * otherwise), and writes NO content for them. Default `[]`.
+   */
+  readonly unchanged?: readonly UnchangedPosting[];
   /** D10a's verdict on this observation's titles (the tier machine reads it). */
   readonly possiblyInScopeSeen: boolean;
   readonly lease: CommitLease;

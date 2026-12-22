@@ -4095,3 +4095,94 @@ Fresh review of the uncommitted claim, scheduling and scan changes against D6 de
 
 **Unproven:** more than one real OS process, a network database (Neon `SKIP LOCKED`, `clock_timestamp()` and the pooler are untested until L1), real lease timers across processes.
 
+## Row D7a (Checker, 2026-12-22)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Both passed. Lint emitted zero warnings. Incremental output was disabled to keep the checkout read-only. |
+| `npm test -- --maxWorkers=2` and `npm run check:stories` | 3,317 passed, 1 skipped across 150 files. All 50 component stories present. |
+| `npm run test:db` and `npm run test:db -- pipeline/commit` | 371 passed across 12 files, then 91 passed across both commit suites. Local Postgres stopped after each run. |
+| Scratch Vitest and local `test:db` probes | 201 pure and gate checks and 4 targeted DB probes passed, including probes that reproduced the defects below. The unmodified neutrality scan passed all 223 tests and rejected all six mutations. |
+| `git diff --check` | Clean. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D7a-1 | must | `pipeline/commit/commitObservation.ts:267`, `:270`, `:301` | The mismatch check holds the board lock in both usable-body modes, but it runs after `INSERT INTO fetches`. A rejected poll rolled back all three tables and applied when retried with the same `poll_id`. The identity sequence still advanced from 2 to 3, so this violates the check brief's before-any-write requirement. Preserve the existing `already_applied` response for replays whose revisions have since become stale. |
+| D7a-2 | must | `db/migrations/0005_postings_ats_revision.sql:11`, `db/schema/postings.ts:77`, `pipeline/core/rawPosting.ts:129` | The CHECK accepts tab/newline and non-breaking-space-only revisions. The core rejects both as blank. Align the database and core rules and test whitespace as well as the existing ASCII-space case. Both layers accepted 256 astral code points in the probe. |
+| D7a-3 | must | `pipeline/core/validate.ts:87`, `:124`, `pipeline/core/classifyFetch.ts:246` | `forEach` skips holes and the new total uses the shorter validated arrays. A parsed body with a one-slot sparse `postings` array and reported total 0 changed from `pagination_total_mismatch` to `healthy`. A one-slot sparse `unchanged` array also passes as empty. A caller using the checked arrays could apply false misses. Reject holes in either list and use the specified input lengths for the total. |
+| D7a-4 | must | `pipeline/commit/postingWrites.ts:98`, `:142`, `:228` | A revision-only change enables the whole content update. On a valid legacy row with `department_raw = ''`, a new stamp over an otherwise identical normalized posting rewrote the department to NULL while the hash stayed equal. The hash deliberately equates empty and NULL. Keep the existing content decision separate from a stamp-only update so the latter changes only `ats_revision` plus any lifecycle fields. |
+| D7a-5 | should | `db/migrations/0005_postings_ats_revision.sql:7`, `db/migrate.ts:82` | The migration comment promises the scan avoids a long lock. The runner wraps the ADD and VALIDATE in one transaction, so the earlier table lock is held during validation. Correct the comment. |
+| D7a-6 | should | `pipeline/commit/types.ts:51` | The `postings` comment still says the listed full postings alone must equal `classification.count`. Say that the count includes unchanged presence and that D15a passes the checked list. |
+
+### Judgement of the Builder's ambiguities
+
+- **Write order.** C2(x) and C3 describe the existing insert-first idempotency fence. The check brief requires the mismatch check before writes. An already-applied lookup can preserve the replay result under the board lock while the unique insert still guards the write.
+- **Revision semantics.** Null means there is no usable stamp. Updating a full posting from a string to null clears its stamp. Closing retains the stamp and clears the description. Reopening from closed requires full detail and refills both description fields even when the hash is unchanged.
+- **Classifier order.** The 74 D2 fixtures retained their outcomes. The one legacy reason change was the 503 Retry-After behavior from D3a. All 91 pre-D7a state-table cases retained their outcomes and reasons. New combined cases confirm the intended details-first precedence.
+- **Robots groups.** An invalid nonempty agent value can still delimit a group so its rules stay with that group. The ASCII prefix rule gives `ancoraé` the token `ancora` and `éancora` no ASCII prefix. The 101 original parser tests passed with their expectations unchanged. A versioned Disallow blocked through the real gate and `guardedFetch` with fake HTTP. The long-token probe scaled approximately linearly to 1 million characters.
+
+### Checked and fine
+
+- Presence-only rows keep every content column. In full mode missing rows reopen and closed or unknown unchanged ids are rejected. In seen-only mode open rows get a sighting, missing rows stay untouched and closed entries are rejected. All five none-mode outcomes left postings untouched.
+- Wrong revision, null stored revision, closed row and an id found only on another board were rejected. Duplicate unchanged ids and overlap with full postings were rejected. Error output names at most five ids and reasons, with no titles, descriptions or revision values. A corrected replay applies and a successfully applied poll remains idempotent.
+- Null-to-string and string-to-null revision transitions, matching classifications staying visible when the hash stays equal, visibility changing when the hash changes, and closed-row reopens were checked. Migration up/down preserved pre-0005 rows from empty and populated schemas, apart from stamps intentionally dropped on rollback. Drizzle, migration metadata, columns parity, the README and existing view tests were checked. SQL binds values and derives identifiers from fixed lists. The core and commit scan rejected `Date.now()`, `import 'pg'` and the word `design` in both mutated files.
+
+### Lead amendments and handoff
+
+- **C2(ae)** records numeric and body-shape checks, then detail failure before row validation and pagination. Define strict presence-only entries, uniqueness across both lists, listed count and raw reported-total arithmetic, and verbatim nullable revisions outside the classification hash. Record versioned robots product-token matching and the same wildcard fallback.
+- **C3** records the final lock, replay and mismatch-check order after D7a-1 is resolved. Describe the typed error, the three mismatch reasons, rollback, and reuse of the same poll key for corrected input. On acceptance close backlog 175 and 185 and record the shoulds. Backlog 184(b) is checked here. Backlog 188 stays open.
+- **D15a** loads board-scoped `known` before fetch, passes it through `ctx.known`, and commits checked unchanged entries or an empty list. Handle a mismatch as a run error and reload the map for a retry of the same poll. Resolve the tier-sighting input using stored titles or the downstream verdict for unchanged ids, since those entries carry only id and stamp.
+- **D7b** compares the exact index stamp against `known` and fetches full details for new, revised, unstamped or closed ids. Attach the detail response's own revision to its content. Map a detail 404 to a detail failure with an incomplete detail count and prove request counts, description retention, hash visibility, reopening and replay through the real commit. Live Greenhouse and multiprocess behavior are unverified in this row.
+
+### Verdict
+
+**BLOCKED** (4 must, 2 should).
+
+## Row D7a (Re-check, 2026-12-22)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Both passed. Lint emitted zero warnings. Typecheck ran with incremental output disabled. |
+| `npm test -- --maxWorkers=2` | 3,325 passed and 1 skipped across 150 files. |
+| `npm run test:db` | 375 passed across 12 files. Independent checks used a separate database on the same local server during that run. The scratch database was dropped and the runner stopped its PostgreSQL process. |
+| `git diff --check` | Clean for the reviewed scope. |
+
+The commands ran at low priority in background terminal sessions because `t3_background_wait` was unavailable.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D7a-3 | must | `pipeline/core/validate.ts:89`, `:127` | Both loops accept a sparse array when a missing own index resolves to a valid inherited entry. A one-slot array with its only candidate at index 0 on its prototype passed validation in both lists. With reported total 1, each body classified as healthy with `applyMisses: true`. Require an own entry at each index and report the existing indexed issue when it is absent. |
+| D7a-7 | must | `pipeline/core/classifyFetch.ts:224`, `pipeline/core/validate.ts:89` | The new loop accepts an array-like object as `postings`. An object `{0: validPosting, length: 1}` with total 1, and an empty object with one valid `unchanged` entry and no reported total, both passed validation and classified as healthy with `applyMisses: true`. The classifier guards the shape of `unchanged` only. Require an array for `postings` before row validation and cover both malformed shapes. |
+
+### Checked and fine
+
+- **D7a-2.** In 42 direct writes against the migrated PostgreSQL CHECK, the Drizzle expression and both Zod revision schemas agreed with JavaScript's trim and code-point-length rules. U+2028 and U+2029 were rejected alone and in all-whitespace strings. U+180E, U+0085, U+200B and mixed strings containing a nonblank character were accepted verbatim. The 256 and 257 astral-code-point boundaries held.
+- **D7a-3.** Ordinary holes produced the indexed issues for both lists with total zero, an exact total and no total. A valid batch with one listed row, one unlisted row, one unchanged row and three adapter skips required a reported total of six and returned a listed count of two.
+- **D7a-4.** A mixed SQL batch changed only the stamp and last sighting on a stamp-only legacy row, preserving `department_raw = ''`. A simultaneous content and stamp edit updated the title, hash and description. A stamp-only reopen from missing preserved legacy content. Seen-only mode left the closed row byte-for-byte unchanged and cleared the stamp on an open row when the feed dropped it. In full mode the closed reopen restored its description, a close cleared the description and kept the stamp, and a stale observation left the stamp intact. Full and seen-only inserts stored both null and non-null stamps. The absence, presence-only and unlisted update paths kept the stored stamp, and none mode issued no posting SQL.
+- **D7a-5 and D7a-6.** The migration comment records that the ADD lock is held during validation in the same transaction. The commit input comment includes unchanged presence in the count and names the checked lists that D15a passes.
+
+No open should findings from this round. D7a-1 remains deferred by the Lead.
+
+### Verdict
+
+**BLOCKED** (2 must).
+
+## Row D7a (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** after two fix rounds. Codex (`gpt-6.2-sol`) full review: BLOCKED with 4 musts and 2 shoulds. The Lead downgraded D7a-1 (the mismatch check runs after the `fetches` insert: the rollback consumes no key and a corrected replay applies; only the identity sequence advances) to backlog 194. Fix round 1 closed D7a-2 (Postgres CHECK blank rule equal to JS `trim()`, proven by a sweep over the BMP), D7a-3 (holes), D7a-4 (a stamp-only change writes only `ats_revision`; a legacy `department_raw = ''` stays) and the two comments. Codex re-check: BLOCKED with 2 musts (holes resolved from the prototype; an array-like object accepted as `postings`); fix round 2 used `Object.hasOwn` and `Array.isArray`, each with failing-first tests. **No third review** for that last change (two guard lines in the validator, four failing-first tests): stated here, as the founder's rule allows a short re-check only where the risk justifies it.
+
+**Times (J88, thread createdAt/updatedAt, UTC, 2026-12-22):** Builder 16:35 to 16:47 (12 min); Codex Checker 16:47 to 16:54 (7 min); fix round 1 16:54 to 16:59 (5 min); re-check 16:58 to 17:03 (5 min); fix round 2 17:03 to 17:05 (2 min). Brief to accepted about 35 min.
+
+**Gates (after fix round 2):** lint 0 warnings, typecheck, `npm test` 3331 passed (1 skipped), `check:stories` 50 of 50, `npm run test:db` 375 passed.
+
+**Docs:** contracts C2/C3 amendments ae, af, ag; backlog 169, 170, 171, 175, 185 closed, new 194 to 198.
+
+**Unproven:** a real Greenhouse feed (D7b), more than one process (the `known` snapshot races a second writer; it surfaces as `UnchangedMismatchError`), a network database.

@@ -70,6 +70,28 @@ export interface FetchContext {
   readonly signal: AbortSignal;
   readonly permits: HostPermits;
   readonly robots: RobotsGate;
+  /**
+   * Index-then-detail only (architecture §4.4): the board's stored postings that an adapter may
+   * report as unchanged, as external id to the stored `postings.ats_revision`. It holds ONLY
+   * postings that are not `closed` and have a revision (`loadKnownPostings` in `pipeline/commit`
+   * builds it), so a posting that closed and returns is never in it and is fetched in full (its
+   * description was deleted when it closed). Adapters that do not do index-then-detail ignore it.
+   * Absent means "nothing is known": every listed posting is fetched in full.
+   */
+  readonly known?: ReadonlyMap<string, string>;
+}
+
+/**
+ * A posting the feed listed whose revision stamp equals the stored one (`FetchContext.known`).
+ * It travels as PRESENCE ONLY: no title, no description, nothing a reader could mistake for content.
+ * The commit counts it as present (the miss rule, `last_seen_at`, a reopen from `missing`) and
+ * writes no content for it; it verifies inside its transaction that the stored row is still there,
+ * not closed and at this revision (`UnchangedMismatchError` otherwise).
+ */
+export interface UnchangedPosting {
+  readonly externalId: string;
+  /** The feed's stamp, verbatim; equal to the stored `postings.ats_revision`. */
+  readonly revision: string;
 }
 
 export interface Pagination {
@@ -82,7 +104,7 @@ export interface Pagination {
   readonly skippedByAdapter: number;
 }
 
-/** Index-then-detail (architecture §4.4): details owed for new or changed revisions. */
+/** Index-then-detail (architecture §4.4): details owed for new or changed revisions (never for an unchanged one). */
 export interface DetailsStatus {
   readonly required: number;
   readonly succeeded: number;
@@ -93,6 +115,12 @@ export type BodyOutcome =
       readonly kind: 'parsed';
       /** Every posting the feed returned. `listed: false` ones count for the total, not for presence. */
       readonly postings: readonly RawPosting[];
+      /**
+       * Listed postings the adapter did not fetch in full because their revision equals the stored
+       * one: presence only (`UnchangedPosting`). They count as listed for the count and the feed's
+       * total, and are never in `postings`. `[]` for a feed that is not index-then-detail.
+       */
+      readonly unchanged: readonly UnchangedPosting[];
       readonly pagination: Pagination;
       readonly details: DetailsStatus;
     }
