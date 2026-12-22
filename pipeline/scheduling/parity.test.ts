@@ -49,7 +49,7 @@ describe('BoardPatch and BoardState against the boards table', () => {
       id: 1, tier: 1, nextDueAt: 1, lastFetchAt: 1, lastHealthyFetchAt: 1, lastJobCount: 1, consecutiveFailures: 1, notFoundCount: 1,
       firstNotFoundAt: 1, lastInScopeSeenAt: 1, blockedByRobots: 1, cadenceSeconds: 1, createdAt: 1,
     } satisfies Record<StateKeys, 1>);
-    const dueKeys = Object.keys({ id: 1, tier: 1, nextDueAt: 1, lastFetchAt: 1, leaseUntil: 1 } satisfies Record<DueKeys, 1>);
+    const dueKeys = Object.keys({ id: 1, tier: 1, nextDueAt: 1, lastFetchAt: 1, leaseUntil: 1, createdAt: 1 } satisfies Record<DueKeys, 1>);
     for (const key of [...stateKeys, ...dueKeys]) expect(columnKeys, key).toContain(key);
   });
 

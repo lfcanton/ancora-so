@@ -25,7 +25,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const START = new Date('2026-12-22T00:00:00.000Z');
 const RUN_EVERY = 15 * MINUTE;
-const RUNS = (14 * DAY) / RUN_EVERY;
+const runsFor = (days: number) => (days * DAY) / RUN_EVERY;
 const POLICY = DEFAULT_SCHEDULE_POLICY;
 
 /** mulberry32: a fixed pseudo-random sequence (the tests never use Math.random). */
@@ -99,7 +99,9 @@ interface TierStats {
 }
 type Measure = Record<CadenceTier, TierStats>;
 
-function simulate(maxBoards: number, select: Select): { measure: Measure; fetchesPerBoard: Map<number, number> } {
+function simulate(maxBoards: number, select: Select, days = 14): { measure: Measure; fetchesPerBoard: Map<number, number>; firstServedRun: Map<number, number> } {
+  const runs = runsFor(days);
+  const firstServedRun = new Map<number, number>();
   const boards = makeBoards();
   const measure = Object.fromEntries(CADENCE_TIERS.map((tier) => [tier, { maxLateMs: 0, maxRatio: 0, served: 0 }])) as Measure;
   const fetchesPerBoard = new Map<number, number>();
@@ -108,7 +110,7 @@ function simulate(maxBoards: number, select: Select): { measure: Measure; fetche
     measure[tier].maxRatio = Math.max(measure[tier].maxRatio, lateMs / POLICY.cadenceMs[tier]);
   };
 
-  for (let run = 0; run <= RUNS; run++) {
+  for (let run = 0; run <= runs; run++) {
     const now = new Date(START.getTime() + run * RUN_EVERY);
     const candidates: DueCandidate[] = boards.map((board) => ({
       id: board.id,
@@ -116,6 +118,7 @@ function simulate(maxBoards: number, select: Select): { measure: Measure; fetche
       nextDueAt: board.nextDueAt,
       lastFetchAt: board.lastFetchAt,
       leaseUntil: null,
+      createdAt: board.createdAt,
     }));
     for (const taken of select(candidates, now, maxBoards)) {
       const board = boards[taken.id - 1];
@@ -123,18 +126,19 @@ function simulate(maxBoards: number, select: Select): { measure: Measure; fetche
       if (board.nextDueAt !== null && board.tier !== 'gone') note(board.tier, now.getTime() - board.nextDueAt.getTime());
       if (board.tier !== 'gone') measure[board.tier].served++;
       fetchesPerBoard.set(board.id, (fetchesPerBoard.get(board.id) ?? 0) + 1);
+      if (!firstServedRun.has(board.id)) firstServedRun.set(board.id, run);
       const patch = applyObservation(board, HEALTHY, { acceptedSuspect: false, possiblyInScopeSeen: board.tier === 'active' }, now, POLICY);
       boards[taken.id - 1] = { ...board, ...patch } as BoardState;
     }
   }
   // Boards still waiting at the end have been late for at least this long.
-  const end = new Date(START.getTime() + RUNS * RUN_EVERY);
+  const end = new Date(START.getTime() + runs * RUN_EVERY);
   for (const board of boards) {
     if (board.nextDueAt !== null && board.tier !== 'gone' && board.nextDueAt.getTime() < end.getTime()) {
       note(board.tier, end.getTime() - board.nextDueAt.getTime());
     }
   }
-  return { measure, fetchesPerBoard };
+  return { measure, fetchesPerBoard, firstServedRun };
 }
 
 const fmt = (ms: number) => (ms >= DAY ? `${(ms / DAY).toFixed(2)} d` : `${(ms / HOUR).toFixed(2)} h`);
@@ -194,5 +198,53 @@ describe('starvation property: 1,000 boards, a run every 15 min, 14 simulated da
 
   test('the ratio order beats the strict tier-first order where it matters: the worst tier is better off', () => {
     expect(Math.max(...ratios(above.measure))).toBeLessThan(Math.max(...ratios(aboveStrict.measure)));
+  });
+});
+
+/**
+ * Backlog 178 (fixed in D6): a never-scheduled board's ratio is `max(1, age / candidate cadence)`, not the
+ * constant 1. Under sustained overload the scheduled boards' steady-state ratio sits above 1, so
+ * under the old constant a new candidate never reached the front. The counterfactual below is the
+ * OLD rule expressed with the new code (a never-scheduled board is given `createdAt = now`, which
+ * makes its ratio exactly 1 at every run).
+ */
+describe('never-scheduled candidates under sustained overload (backlog 178), 45 simulated days', () => {
+  const DAYS = 45;
+  const isCandidate = (id: number) => makeBoards()[id - 1].tier === 'candidate';
+  const candidateIds = makeBoards().filter((board) => board.tier === 'candidate').map((board) => board.id);
+
+  /** The previous rule: a never-scheduled board counts as ratio 1 forever. */
+  const constantRatioSelect: Select = (candidates, now, maxBoards) =>
+    [...selectDueBoards(candidates.map((board) => (board.nextDueAt === null && board.lastFetchAt === null ? { ...board, createdAt: now } : board)), now, { maxBoards }, POLICY).selected];
+
+  const fixed = simulate(5, fairSelect, DAYS);
+  const previous = simulate(5, constantRatioSelect, DAYS);
+  const unserved = (result: ReturnType<typeof simulate>) => candidateIds.filter((id) => !result.fetchesPerBoard.has(id)).length;
+  const lastServedDay = (result: ReturnType<typeof simulate>) => Math.max(...candidateIds.map((id) => (result.firstServedRun.get(id) ?? Number.POSITIVE_INFINITY) * RUN_EVERY)) / DAY;
+
+  test('measured (printed): candidates never served out of 100, at 5 boards per run (about 350 % load)', () => {
+    console.info(
+      [
+        'D6 backlog 178, measured over 45 simulated days, 1,000 boards, 5 per 15-min run:',
+        `  previous rule (never-scheduled ratio constant 1): ${unserved(previous)} of ${candidateIds.length} candidates never served`,
+        `  new rule (ratio max(1, age / candidate cadence)): ${unserved(fixed)} of ${candidateIds.length} candidates never served; the last one was first served on day ${lastServedDay(fixed).toFixed(1)}`,
+        table('  per-tier maximum lateness, new rule (5 per run):', fixed.measure),
+      ].join('\n'),
+    );
+    expect(candidateIds).toHaveLength(100);
+  });
+
+  test('under the new rule every candidate is served at least once; under the previous constant some starve', () => {
+    expect(isCandidate(candidateIds[0])).toBe(true);
+    expect(unserved(fixed)).toBe(0);
+    expect(unserved(previous)).toBeGreaterThan(0);
+  });
+
+  test('no other tier starves under the new rule either (every board of the 1,000 is fetched at least once in 45 days)', () => {
+    expect(fixed.fetchesPerBoard.size).toBe(1000);
+  });
+
+  test('a candidate waits a bounded time to its first fetch: the last of the 100 is served within 3 days at this extreme load (measured: day 1.1)', () => {
+    expect(lastServedDay(fixed)).toBeLessThanOrEqual(3);
   });
 });

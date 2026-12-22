@@ -17,7 +17,11 @@
  * lower `id`. The ratio is `(now - nextDueAt) / cadence of the board's tier`, so a weekly board
  * one day late (ratio 0.14) never outranks a 2 h board four hours late (ratio 2), and a waiting
  * board's ratio only grows: nothing starves, whatever its tier. A never-scheduled board counts as
- * ratio 1 and as the oldest `nextDueAt`.
+ * the oldest `nextDueAt`, and its ratio is `max(1, (now - createdAt) / cadence of the CANDIDATE tier)`
+ * (whatever tier it is in: a board that was never fetched is a candidate in all but name): at
+ * least 1, and growing with the time it has waited, so that under sustained overload new
+ * candidates cannot starve behind a steady stream of scheduled boards (backlog 178, fixed in D6;
+ * `pipeline/claim` mirrors the same rule in SQL).
  */
 import { DEFAULT_SCHEDULE_POLICY, type CadenceTier, type SchedulePolicy } from './policy.ts';
 import type { DueCandidate } from './types.ts';
@@ -34,7 +38,8 @@ export const DUE_ORDER = [
   {
     key: 'overdue_ratio',
     direction: 'desc',
-    definition: '(now - next_due_at) / cadence_ms(tier); a never-scheduled board (next_due_at and last_fetch_at both null) is 1',
+    definition:
+      '(now - next_due_at) / cadence_ms(tier); a never-scheduled board (next_due_at and last_fetch_at both null) is max(1, (now - created_at) / cadence_ms(candidate))',
   },
   { key: 'tier_priority', direction: 'asc', definition: 'index of the tier in TIER_PRIORITY' },
   { key: 'next_due_at', direction: 'asc', definition: 'older first; null (never scheduled) sorts before every date' },
@@ -64,10 +69,16 @@ export function isDue(board: DueCandidate, now: Date): boolean {
   return board.nextDueAt.getTime() <= now.getTime();
 }
 
-/** How late the board is, in cadences of its own tier: 0 on time, 1 one full cadence late. */
+/**
+ * How late the board is, in cadences of its own tier: 0 on time, 1 one full cadence late. A
+ * never-scheduled board has no due time, so its lateness is its age since `createdAt` in cadences
+ * of the CANDIDATE tier (D6 decision 3, whatever its own tier), and never less than 1 (it is due
+ * now): `max(1, (now - createdAt) / cadenceMs.candidate)`.
+ */
 export function overdueRatio(board: DueCandidate, now: Date, policy: SchedulePolicy = DEFAULT_SCHEDULE_POLICY): number {
-  if (neverScheduled(board)) return 1;
-  if (board.nextDueAt === null || board.tier === 'gone') return 0;
+  if (board.tier === 'gone') return 0;
+  if (neverScheduled(board)) return Math.max(1, (now.getTime() - board.createdAt.getTime()) / policy.cadenceMs.candidate);
+  if (board.nextDueAt === null) return 0;
   return (now.getTime() - board.nextDueAt.getTime()) / policy.cadenceMs[board.tier];
 }
 

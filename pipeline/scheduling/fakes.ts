@@ -27,7 +27,7 @@ export function fakeBoardState(overrides: Partial<BoardState> = {}): BoardState 
 }
 
 export function fakeDueCandidate(overrides: Partial<DueCandidate> = {}): DueCandidate {
-  return { id: 1, tier: 'active', nextDueAt: null, lastFetchAt: null, leaseUntil: null, ...overrides };
+  return { id: 1, tier: 'active', nextDueAt: null, lastFetchAt: null, leaseUntil: null, createdAt: BOARD_CREATED_AT, ...overrides };
 }
 
 /** The `BoardRef` the classifier reads, from a board row (the same two fields it looks at). */

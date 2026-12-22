@@ -72,11 +72,13 @@ export interface Signals {
   readonly possiblyInScopeSeen: boolean;
 }
 
-/** What the scheduler needs of a board: a row of `boards` read by D6's claim query. */
+/** What the scheduler needs of a board: a row of `boards` read by D6's claim query (`pipeline/claim` mirrors the due rule and `DUE_ORDER` in SQL). */
 export interface DueCandidate {
   readonly id: number;
   readonly tier: BoardTier;
   readonly nextDueAt: Date | null;
   readonly lastFetchAt: Date | null;
   readonly leaseUntil: Date | null;
+  /** A never-scheduled board's ratio grows with its age since this (backlog 178). */
+  readonly createdAt: Date;
 }

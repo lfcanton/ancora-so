@@ -64,7 +64,7 @@ Local Postgres and recorded fixtures until L1. Fault-injection and a controlled 
 | 35 | D16 | Redis drain: replayable batches, ack after commit, key validation, `ip_hash` nulling, rechecks to the scheduler | P0 | AC-D4, C2, M2, P9 | C3, D1a, S1a |
 | 36 | D17 | Workflows: ci, ingest, scan, report, purge, discover; secrets wiring | P0 | AC-P5 | D15b, D19, D20, D22, S1a |
 | 37 | D18 | **Seed import** of approved boards (founder + agents curated list) with terms status, and recheck prioritisation in the scheduler | P0 | §4.8, AC-F6 | D4, S3, C7 |
-| 38 | D19 | **Retention and purge**: description deletion at closure, fetches 30 d, ip_hash 7 d, closed postings 90 d, salts 7 d | P0 | AC-P9 | D1a |
+| 38 | D19 | **Retention and purge**: description deletion at closure, fetches 30 d, ip_hash 7 d, closed postings 90 d, salts 7 d, `scheduled_polls` 7 d (backlog 190) | P0 | AC-P9 | D1a |
 | 39 | D20 | **Weekly report core** (views, clicks **and clicks per view**, alert interest, unreachable boards, disabled workflows, Actions minutes) | P0 | AC-M4, P5 | D15a, D16 |
 | 40 | D21 | Independent probe (C7: not on Actions; pointer reconciler, missed run, oldest receipt per source, 429s, robots, schema errors, recovery signal) and the snapshot sweep for unreferenced blobs | P0 | AC-F7, P5 | D14b, C7 |
 | 41 | D22 | Automated freshness sample (50 jobs via single-job API) + human checklist file (**P0, part of the launch report**, GB-28) | P0 | AC-F5, M4, Q5 | D20, D8a |

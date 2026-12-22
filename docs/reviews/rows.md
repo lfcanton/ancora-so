@@ -4008,3 +4008,90 @@ Fallback Checker (Gemini; different model family from the Sonnet Builder). Fresh
 
 **Unproven:** more than one real OS process, a network database, real lease timers (Neon behaviour of `FOR UPDATE`, `clock_timestamp()` and the pooler is untested until L1).
 
+
+## Row D6 (Checker, 2026-12-22)
+
+Fresh review of the uncommitted claim, scheduling and scan changes against D6 decisions 1–7, C2/C3 and AC-P3/P4/P7. Verified on local PostgreSQL 17.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `nice -n 10 npm run lint` and `nice -n 10 npm run typecheck -- --tsBuildInfoFile <scratch>/check.tsbuildinfo` | Both exit 0. Lint had zero warnings. |
+| `nice -n 10 npm test -- --maxWorkers=2` and `nice -n 10 npm run check:stories` | 150 files, 3,139 passed, 1 skipped. All 50 components have stories. |
+| `nice -n 10 npm run test:db` ×3 | 11 files and 300 tests passed each time, including both claim suites. Each run stopped its own server. |
+| Independent scratch probes | 10 connections × 50 rounds on 500 boards, 11,662 claims with staggered lease lengths and an advancing clock. Real expiry, blocked COMMIT, poll rollback and reuse, shard and due-order parity, import simulation, and 6/6 source mutations caught. Scratch databases dropped and their servers stopped by captured PID. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D6-1 | must | `pipeline/claim/releaseLease.ts:39–41`, `pipeline/claim/claimConcurrency.db.test.ts:204–212` | Bulk cleanup matches only `runId`. The shipped tests explicitly allow a restarted job to reuse that ID. A expired, B reclaimed with the same ID and a new token, and A's cleanup freed B's live lease. C then claimed the board while B's deadline was still ahead. Single-token release correctly refused A. Fence bulk cleanup by the actual claimed tokens or make the owner unique to each attempt and enforce that contract. |
+| D6-2 | must | `pipeline/claim/claimBoards.ts:143–170`, `pipeline/claim/types.ts:71` | A reused poll can report a different due date from its persisted row. After a robots defer, the second claim returned the same poll ID with `dueAt=10:15Z` while its row still said `09:00Z`. The same mismatch applies to a never-scheduled board reclaimed at a different instant. Keep the persisted poll due time and current attempt eligibility distinct, and amend C3 to specify the rule. |
+| D6-3 | must | `pipeline/scheduling/selectDue.ts:77`, `pipeline/claim/dueSql.ts:37–48`, `docs/briefs/row-d6.md:11` | Decision 3 explicitly divides never-scheduled age by candidate cadence. Both implementations use the board's tier cadence. A never-scheduled active board aged 10 h scores 5 under the implementation and 1 under the brief. This changes ordering. Align the code with the decision or record Lead approval for the changed rule. |
+| D6-4 | must | `db/schema/boards.ts:30`, `pipeline/claim/shard.ts:21–38`, `pipeline/claim/claimBoards.ts:49–52,120`, `pipeline/claim/releaseLease.ts:33` | The schema admits IDs the claim path cannot process consistently. With four shards, ID −1 maps to −1 and is skipped by all of them. ID 0 can be claimed but cannot be singly released. Bigint max maps without arithmetic overflow, then aborts the entire batch if picked. Set and enforce a single ID domain at the data boundary or support the stored domain end to end. |
+| D6-5 | must | `pipeline/claim/claimBoards.ts:115–128,191–200`, `pipeline/claim/policy.ts:41` | A valid short lease can expire inside the claim transaction, yet the API returns it as held. With a 20 ms lease and 50 ms spent before COMMIT, the returned board already failed its fence. The old token cannot write, but dispatching that returned board can overlap a new claimant. Check remaining lease validity before returning work and define the D15a dispatch check. |
+| D6-6 | should | `pipeline/claim/dueSql.ts:7–13,48–54,73–76`, `db/schema/boards.ts:60` | Whole-millisecond ratio arithmetic agrees, but raw SQL due and lease predicates and the due-time tie-break retain microseconds. A manual sub-ms fixture produced SQL order `[4,2,1]` and TS order `[4,1,2,3]`, including a row 100 µs in the future in TS. D5b writes timers through JS Dates and D6 writes ms leases. The comment's claim about all writers is too broad because the DB default for `created_at` emits microseconds in production. That column is rounded consistently for the ratio. State the actual precision boundary for imports and SQL writers. |
+| D6-7 | should | `pipeline/claim/claimBoards.ts:62–64`, `pipeline/claim/dueSql.ts:104` | Explicit `maxBoards=2^31` passes input validation and hits SQLSTATE 22003. The largest int32 succeeds and rollback is clean. Align the explicit cap and the policy cap, or bind a wider limit with a matching safe-integer check. |
+| D6-8 | should | `docs/plan.md:67`, `pipeline/claim/claimBoards.ts:156–160` | Completed polls accumulate while their boards exist. The claim comment names D19, but the D19 plan lists fetches, IP hashes, closed postings and salts with no scheduled-poll purge. Add it with retention beyond the pending reuse window and any replay requirements. |
+| D6-9 | should | `lib/requests/ipHash.test.ts:35–44` | The reported flaky test is a real test defect. It forbids the substrings `203` and `113` in a randomly salted hexadecimal result, though either can occur in an otherwise valid result. This run passed. Replace the substring checks with a deterministic test of the output contract. |
+| D6-10 | should | `pipeline/claim/shard.ts:7–10,24,38` | At four shards the low-bit split was even for 10,000 sequential IDs `[2500,2500,2500,2500]` and close after seeded 30% deletes `[1759,1755,1709,1745]`. Repeated 17-of-32 batches gave `[1252,1564,1252,1252]`. Importing one stream of interleaved IDs gave `[2500,0,0,0]`. Keep the prescribed hash for sequential identity inserts. For spaced external IDs, measure skew and adopt a stable mix that folds high bits into low bits before the modulus. |
+| D6-11 | should | `pipeline/claim/policy.ts:25–27`, `docs/plan.md:62–63` | Calibrate count capacity before D18 seed import. In a 45-day healthy simulation (500 initially due active boards, candidates imported together and promoted to watching), 5,000 candidates at 60 per 15 min yielded 4 h max active lateness, also 4 h with the previous ratio. The last candidate went at 39.5 h, versus 41.5 h before. At 10,000 candidates, active lateness rose to 5.5 h. With the planned two-hour workflow and four shards of 60, max active lateness was 4 h without the import, 10 h with 5,000 and 14 h with 10,000. Every board was served. That workflow has 240 slots per cycle for 500 active boards before any import. |
+
+### Judgement of the Builder's ambiguities
+
+- **C2.** Update the carry-over and abort clauses to match amendment (t). Due boards retain their timers, and each cycle ranks by ratio, tier priority, older due date, then ID. A skipped row has no absolute priority promise. The growing candidate ratio resolves backlog 178 for candidates. Gone ratio 0 is appropriate because gone boards are excluded. Resolve the never-scheduled denominator in D6-3. Record that due robots-blocked boards are eligible for a robots recheck.
+- **C3 and architecture §4.4.** Adopt the single transaction with `FOR UPDATE OF boards SKIP LOCKED`, a fresh token, expiry at or before the claim clock, and poll persistence before dispatch. Replace the architecture's single UPDATE and owner-only fence example. Document retry when failures are positive, cadence otherwise, and reuse of the newest same-board/same-reason poll without a fetch row, strictly inside 6 h. At the exact window boundary a new ID is correct. The query also reuses a future-dated poll after the clock moves backwards. Specify the lower age bound and the poll due-time rule with D6-2. `defer`, `blocked` and `aborted` leave the conclusive key available.
+- **D15a/D15b.** Pass one schedule policy to claim and commit, and its fetch policy to classification (183). Use a distinct owner per attempt and release unreached claims during cleanup with ownership fencing, preserving `next_due_at`. Carry the claim's poll ID and lease into commit. The count 60 is a placeholder. D15a propagates the abort signal and D15b enforces the 15-minute deadline and verifies AC-P7. Backlog 188 still applies when expedited rechecks can crowd the suspect lookup.
+
+### Checked and fine
+
+- No simultaneous live tokens or lease-check violations in the hammer. All 500 boards were claimed. The lease predicate is rechecked by PostgreSQL when the locking SELECT encounters a row changed after its snapshot. The following UPDATE filters by ID under the locks held by that transaction. In a verified in-flight COMMIT, the claim filled both slots from other due boards and picked up the skipped board on the next run. Concurrent tier changes preserved shard membership. PostgreSQL can retain snapshot sort order if a tier changes before a row is locked.
+- Exact millisecond expiry agrees across claim and fence. A real 150 ms lease followed by a 250 ms wait refused the old writer before and after reclaim, with no writes, and the fresh token committed. No production app clock enters either fence. Moving the injected clock backwards made an expired, unreplaced token live again. A replaced token stayed fenced.
+- A poll inserted inside the claim transaction was visible on that connection before COMMIT and invisible externally. Rolling back after insertion removed both the poll and the lease. A retry-to-cadence flip minted a different ID. Two boards used different IDs. Aborted and deferred polls reused their IDs inside the window. A subsequent healthy commit inserted exactly one fetch row, and replay under its live lease returned `already_applied` with an identical table snapshot.
+- 32 parity cases with independent seed, custom cadences, ties, parked, future, gone, never-scheduled and robots-blocked rows matched at ms precision. PG and JS ratios matched at 1,000,000 and ±1 ms of its numerator. SQL sharding matched independent bigint arithmetic at 0, 1, 2³¹, 2³²+1, 2⁵³, 9×10¹⁸ and bigint max for N=1/4/7. TS agreed inside its safe integer domain. Four shards collected the same due set, including carry-over after the locked tier change.
+- With distinct owners, expired and live own leases clear and foreign leases survive. Single release refuses null and stale tokens, then succeeds once with the current token. Zero boards skips the DB, and negative and fractional limits fail fast. Claim SQL binds run IDs, times, numeric inputs and cadence values. Tier fragments come from fixed constants. Claim source uses a structural pool. All six scratch mutations were caught (`Date.now()`, `new Date()`, `Math.random()`, a timer, `import 'pg'` and a family-specific string).
+
+**Verdict: BLOCKED** (5 must, 6 should).
+
+## Row D6 re-review (Checker, 2026-12-22)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Both passed. Lint had zero warnings. |
+| `npm test -- --maxWorkers=2` | 150 files, 3,162 passed, 1 skipped. |
+| `npm run test:db` ×3 | 11 files and 328 tests passed per run, including both claim suites. Each run stopped its own PostgreSQL. |
+| `npm test -- --maxWorkers=2 --retry=0 --repeats=199 lib/requests/ipHash.test.ts` | All six tests passed through 200 executions each. |
+| Starvation suite and independent local PostgreSQL probes | All ten starvation tests passed. The probes reproduced D6R-1. Scratch databases were dropped and their servers stopped by captured PID. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D6R-1 | must | `pipeline/claim/policy.ts:50`, `pipeline/claim/claimBoards.ts:188–190`, `pipeline/commit/commitObservation.ts:139` | A valid `leaseMs=20`, `minRemainingLeaseMs=0` policy still returns a lease that has expired at the final clock read. With reads exactly 20 ms apart, PostgreSQL retained the lease, the claim returned it with zero remaining, the D5b fence returned `stale_lease`, and a second run reclaimed the same board at that instant. Keep the positive-minimum equality rule and require the expiry to be strictly ahead of the final read. |
+| D6R-2 | should | `pipeline/claim/claimBoards.ts:50`, `pipeline/claim/policy.ts:56` | D6-7's explicit limit now accepts `2^31 − 1` and rejects `2^31` before connecting. The policy default still rejects `1,000,001`, so the two caps differ from the fix brief's requested alignment. |
+
+### Verified fixes and regressions
+
+- D6-1. A predecessor's tokens freed its one unreclaimed lease under a reused run ID. The successor's token survived and a third run could claim only the freed board. An empty list returned zero, and missing tokens threw a typed input error. Both used zero connections.
+- D6-2. A real robots defer and a never-scheduled retry both preserved the persisted poll `due_at` and reported the later `claimedAt` separately.
+- D6-3. On 240 independently seeded boards with never-scheduled boards in all tiers, 32 SQL and TypeScript order comparisons agreed. The returned ratios agreed with `max(1, age / candidate cadence)` under both default and custom cadences. Gone boards were excluded. The 45-day, five-per-run starvation test served all 100 candidates by day 1.1. The previous rule left 55 unserved.
+- D6-4. Every shard at counts 1, 4 and 7 skipped `−1`, `0`, `2^53` and `2^63 − 1`. A normal ID and `2^53 − 1` were claimed. `shardOf` and `releaseLease` rejected all four invalid IDs with typed errors before SQL. On 10,000 rows, the selective due query used the same `boards_tier_next_due_at_idx` bitmap plan with and without the domain predicate, taking 0.438 ms and 0.429 ms respectively. With sequential and bitmap scans disabled, `boards_pkey` took the bounds as an index condition.
+- D6-5. A 20 ms lease with a 10 ms minimum was cleared after 50 ms on the injected clock and after 61 ms of `pg_sleep` on the real clock. Kept poll rows stayed pending and were reused. A normal lease returned all three boards after 81 ms of `pg_sleep`. The final read followed the lease and poll writes. Only the cleanup UPDATE followed it on the rejected path. At a 90 ms lease and 45 ms minimum, 45 ms remaining was kept and 44 ms was cleared.
+- D6-6 and D6-9. The precision comment covers the database `created_at` default, whole-millisecond ratio arithmetic, and microseconds retained by raw predicates. The fixed-salt hash assertion and the random-salt shape check passed all repetitions.
+- AC-P3. The 10-connection, 50-round hammer made 7,486 claims, covered all 500 boards, and found zero overlapping live leases or lease-check violations. The real D5b fence rejected the expired writer before and after reclaim with identical table snapshots. The successor committed once.
+
+**Verdict: BLOCKED** (1 must, 1 should).
+
+## Row D6 (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** after two fix rounds. The first Checker (Gemini) failed at once: its quota is exhausted for about 70 h (until about 2026-12-25 14:00 UTC). Codex had recovered and did the full review: BLOCKED with 5 musts (bulk lease cleanup could free a newer holder's lease under a reused run id; a reused poll reported a different `due_at` from its stored row; the never-scheduled ratio used the board's tier cadence instead of the brief's candidate cadence; board ids outside the claim domain could be skipped, fail release or abort a batch; a short lease could expire inside the claim transaction and still be returned) and 6 shoulds. Fix round 1 closed the musts and three small shoulds; the short Codex re-review found one more must (a minimum remaining lease of 0 returned a lease at its exact expiry; the D5b fence would reject it while another run reclaims the board) and one should (the two `maxBoards` caps differed); fix round 2 closed both, with failing-before evidence, and the Lead read the final rule in `claimBoards.ts` (kept only when `lease_until - finalClock >= minRemainingLeaseMs` and strictly ahead). Backlog 162 and 178 are closed; the rest is backlog 190 to 193 (the poll purge is added to D19; capacity is a D15b and D18 sizing item). C3 is amended ("D6 amendments", aa to ad). The `lib/requests/ipHash.test.ts` flake was a real test defect (it forbade two substrings in a random hash) and is fixed.
+
+**Times (J88, thread createdAt/updatedAt, UTC, 2026-12-22):** Builder 15:43 to 15:57 (14 min); Gemini Checker attempt 15:57 to 16:02 (failed, quota); Codex Checker 16:02 to 16:13 (11 min); fix round 1 16:12 to 16:22 (10 min); re-review 16:22 to 16:27 (5 min); fix round 2 16:26 to 16:28 (2 min). Brief to accepted about 1 h 20 min.
+
+**Gates:** lint 0 warnings, typecheck, `npm test` 3170 passed (1 skipped), `check:stories` 50 of 50, `npm run test:db` 331 passed (the claim suites 3 times, 103 tests each); AC-P3 hammer: 10 connections x 50 rounds on 500 boards, no overlapping live lease, no lost board; the real D5b fence rejected an expired writer before and after reclaim.
+
+**Unproven:** more than one real OS process, a network database (Neon `SKIP LOCKED`, `clock_timestamp()` and the pooler are untested until L1), real lease timers across processes.
+

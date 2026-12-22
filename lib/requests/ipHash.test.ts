@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   IP_HASH_LENGTH,
@@ -32,16 +33,34 @@ afterEach(() => {
 });
 
 describe('salted IP hash (W7, AC-B2)', () => {
-  test('is 16 lowercase hex, deterministic per day and never contains the raw IP', () => {
+  test('is 16 lowercase hex, deterministic per day, depends on the salt and the IP, and the IP is not in it (fixed salt: the result is the same every run)', () => {
+    process.env.JB_IP_SALT = 'fixed-test-salt';
+    const ip = '203.0.113.9';
     const day = new Date('2026-12-20T12:00:00.000Z');
-    const first = hashIp('203.0.113.9', day);
-    const second = hashIp('203.0.113.9', new Date('2026-12-20T23:59:59.000Z'));
+    const first = hashIp(ip, day);
+    const second = hashIp(ip, new Date('2026-12-20T23:59:59.000Z'));
+    // output contract: 16 lowercase hexadecimal characters
     expect(first).toMatch(/^[0-9a-f]{16}$/);
     expect(first).toHaveLength(IP_HASH_LENGTH);
+    // deterministic within the UTC day
     expect(first).toBe(second);
-    expect(first).not.toContain('203');
-    expect(first).not.toContain('113');
+    // the contract itself, computed independently: HMAC-SHA-256(daily salt, ip) truncated to 16 hex
+    const dailySalt = createHmac('sha256', 'fixed-test-salt').update('ancora-ip-salt:2026-12-20').digest('hex');
+    expect(first).toBe(createHmac('sha256', dailySalt).update(ip, 'utf8').digest('hex').slice(0, IP_HASH_LENGTH));
+    // the IP itself is not in the output, and neither are its dotted form's parts as a whole
+    expect(first).not.toContain(ip);
+    expect(first).not.toContain('.');
+    // depends on the IP and on the salt
     expect(hashIp('203.0.113.10', day)).not.toBe(first);
+    process.env.JB_IP_SALT = 'another-fixed-test-salt';
+    expect(hashIp(ip, day)).not.toBe(first);
+  });
+
+  test('with a random per-process salt the output still has the contract shape and the raw IP is never in it', () => {
+    // No substring of the dotted address is asserted absent: a random 16-hex result may legitimately contain "203" or "113".
+    const out = hashIp('203.0.113.9', new Date('2026-12-20T12:00:00.000Z'));
+    expect(out).toMatch(/^[0-9a-f]{16}$/);
+    expect(out).not.toContain('203.0.113.9');
   });
 
   test('rotates at UTC midnight', () => {

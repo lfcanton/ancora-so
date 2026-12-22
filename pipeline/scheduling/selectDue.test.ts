@@ -88,7 +88,17 @@ describe('overdueRatio', () => {
     ['watching 12 h late', late(1, 'watching', 12 * HOUR), 0.5],
     ['candidate 24 h late', late(1, 'candidate', DAY), 1],
     ['dormant 1 day late', late(1, 'dormant', DAY), 1 / 7],
-    ['never scheduled counts as 1', fakeDueCandidate({ id: 1, tier: 'dormant' }), 1],
+    ['never scheduled, created just now: counts as 1', fakeDueCandidate({ id: 1, tier: 'dormant', createdAt: NOW }), 1],
+    ['never scheduled, created half a cadence ago: still 1 (never below 1)', fakeDueCandidate({ id: 1, tier: 'candidate', createdAt: at(-12 * HOUR) }), 1],
+    ['never scheduled, created in the future (clock skew): 1', fakeDueCandidate({ id: 1, tier: 'candidate', createdAt: at(HOUR) }), 1],
+    ['never scheduled candidate, 3 days old: 3 cadences (backlog 178)', fakeDueCandidate({ id: 1, tier: 'candidate', createdAt: at(-3 * DAY) }), 3],
+    ['never scheduled watching board, 36 h old: 1.5', fakeDueCandidate({ id: 1, tier: 'watching', createdAt: at(-36 * HOUR) }), 1.5],
+    // D6 decision 3: the age is divided by the CANDIDATE cadence (1 day), whatever the board's own tier.
+    ['never scheduled, an active board 10 h old: 1 (candidate cadence, not its own 2 h)', fakeDueCandidate({ id: 1, tier: 'active', createdAt: at(-10 * HOUR) }), 1],
+    ['never scheduled, a candidate 48 h old: 2', fakeDueCandidate({ id: 1, tier: 'candidate', createdAt: at(-48 * HOUR) }), 2],
+    ['never scheduled, an active board 48 h old: 2 (the same as a candidate of the same age)', fakeDueCandidate({ id: 1, tier: 'active', createdAt: at(-48 * HOUR) }), 2],
+    ['never scheduled, a dormant board 48 h old: 2 (not 48 h / 7 d)', fakeDueCandidate({ id: 1, tier: 'dormant', createdAt: at(-48 * HOUR) }), 2],
+    ['a gone board is 0', fakeDueCandidate({ id: 1, tier: 'gone', createdAt: at(-9 * DAY) }), 0],
   ] as const)('%s', (_name, board, ratio) => {
     expect(overdueRatio(board, NOW)).toBeCloseTo(ratio, 12);
   });
@@ -125,7 +135,14 @@ describe('the order (DUE_ORDER)', () => {
   });
 
   test('equal ratio and tier: a never-scheduled board (ratio 1, oldest) goes before a scheduled one exactly one cadence late', () => {
-    expect(order([late(1, 'active', 2 * HOUR), fakeDueCandidate({ id: 2, tier: 'active' })])).toEqual([2, 1]);
+    expect(order([late(1, 'active', 2 * HOUR), fakeDueCandidate({ id: 2, tier: 'active', createdAt: NOW })])).toEqual([2, 1]);
+  });
+
+  test('a never-scheduled candidate that has waited gets ahead of boards less late than its age (backlog 178)', () => {
+    // 3 days old = 3 cadences; the scheduled board is 2 cadences late: the waiting candidate is first.
+    expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: at(-3 * DAY) })])).toEqual([2, 1]);
+    // ...and a brand new one is not: ratio 1 is below the 2-cadence-late board.
+    expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: NOW })])).toEqual([1, 2]);
   });
 
   test('everything equal: the lower id first', () => {
@@ -139,7 +156,7 @@ describe('the order (DUE_ORDER)', () => {
   test('an older next_due_at beats a younger one when the ratio ties across a cadence change (policy)', () => {
     // Same tier cannot tie in ratio with different dates, so the third key only ever separates
     // a never-scheduled board from a scheduled one; this pins that it sorts FIRST.
-    expect(order([late(2, 'watching', DAY), fakeDueCandidate({ id: 9, tier: 'watching' })])).toEqual([9, 2]);
+    expect(order([late(2, 'watching', DAY), fakeDueCandidate({ id: 9, tier: 'watching', createdAt: NOW })])).toEqual([9, 2]);
   });
 
   test('a policy with another cadence changes the ratio: a 14 d dormant cadence makes a week-late dormant board half as urgent', () => {
@@ -147,6 +164,13 @@ describe('the order (DUE_ORDER)', () => {
     const boards = [late(1, 'dormant', 7 * DAY), late(2, 'watching', 0.75 * DAY)];
     expect(ids(selectDueBoards(boards, NOW, LIMITS).selected)).toEqual([1, 2]);
     expect(ids(selectDueBoards(boards, NOW, LIMITS, policy).selected)).toEqual([2, 1]);
+  });
+
+  test('the never-scheduled ratio follows the CANDIDATE cadence of the policy, not the board\'s own tier', () => {
+    const policy = makeSchedulePolicy({ cadenceMs: { candidate: 2 * DAY, active: HOUR } });
+    const board = fakeDueCandidate({ id: 1, tier: 'active', createdAt: at(-4 * DAY) });
+    expect(overdueRatio(board, NOW)).toBeCloseTo(4, 12);
+    expect(overdueRatio(board, NOW, policy)).toBeCloseTo(2, 12);
   });
 });
 
