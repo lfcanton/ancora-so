@@ -20,16 +20,19 @@ export const DATA_IS_SAMPLE = true;
 
 export interface ControllerDetails {
   legalName: string;
-  postalAddress: string;
+  postalAddress: string | null;
 }
 
 /**
- * The operator's legal name and postal address for the privacy notice (GDPR
- * Art. 13 controller details). Null until the founder provides them; while it
- * is null the notice renders `CONTROLLER_DETAILS_MISSING_LINE` and never
- * invents a name or an address.
+ * The operator's legal name for the privacy notice (GDPR Art. 13 controller
+ * details, J106 O1). The postal address is omitted while it is null; the
+ * notice prints the name alone and never invents an address. A null details
+ * value still renders `CONTROLLER_DETAILS_MISSING_LINE`.
  */
-export const CONTROLLER_DETAILS: ControllerDetails | null = null;
+export const CONTROLLER_DETAILS: ControllerDetails | null = {
+  legalName: 'Luis Fernando Cantón Balcázar',
+  postalAddress: null,
+};
 export const CONTROLLER_DETAILS_MISSING_LINE =
   'Operator details: added before launch.';
 

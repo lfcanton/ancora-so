@@ -24,6 +24,7 @@ import {
   formatCompanyCount,
 } from '@/components/product/CoverageList';
 import type { CoverageCompany } from '@/components/product/CoverageList/types';
+import { SiteFooter } from '@/components/product/SiteFooter';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import {
   SuggestForm,
@@ -354,6 +355,7 @@ export function CompaniesPageClient({
   const unavailableState = (
     <AppShell
       header={<SiteHeader current="companies" LinkComponent={NextLink} />}
+      footer={<SiteFooter LinkComponent={NextLink} current={null} />}
     >
       <Page aria-labelledby="companies-page-title">
         <h1 id="companies-page-title" className="jb:sr-only">
@@ -420,6 +422,7 @@ export function CompaniesPageClient({
         header={<SiteHeader current="companies" LinkComponent={NextLink} />}
         peek={peek}
         peekLandmark="own"
+        footer={<SiteFooter LinkComponent={NextLink} current={null} />}
       >
         <Page
           aria-labelledby="companies-page-title"

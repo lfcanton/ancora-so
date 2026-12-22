@@ -4,14 +4,11 @@
 @source "../app";
 @source "../components";
 
+/* The root keeps browser scroll anchoring: with overflow-anchor: none on
+   html/body, the Roles bar's 44 px transient shrink on entering its frozen
+   compact hidden layout clamped the document scroll 44 px short of the footer
+   (J101-2). The Peek's own scroll box still opts out below. */
 @layer base {
-  /* Quick return (J56): hiding the search with transform must never let the
-     browser re-anchor the scroll position. The prototype does the same. */
-  html,
-  body {
-    overflow-anchor: none;
-  }
-
   body {
     background-color: var(--jb-color-surface-shell);
     color: var(--jb-color-text-primary);
@@ -825,5 +822,38 @@
 
   [data-app-shell-content] > * {
     min-width: 0;
+  }
+}
+
+/* Anchors (J101): the privacy notice heading lands clear of the sticky
+   header plus a small gap when reached from /about#about-privacy. */
+#about-privacy {
+  scroll-margin-top: calc(var(--jb-header-height) + var(--jb-spacing-12));
+}
+
+/* SiteFooter (J101): the quiet footer links sit after the shell grid (or the
+   reading Page on job routes), left-aligned with the content column's text
+   gutter. On a reading Page the footer follows the centred 640 px measure. */
+[data-job-page] > [data-site-footer],
+[data-app-shell]:has([data-page][data-width='reading']) > [data-site-footer] {
+  max-width: var(--jb-measure-reading);
+  margin-inline: auto;
+}
+
+@media (min-width: 900px) {
+  [data-app-shell-grid][data-has-rail='true'] ~ [data-site-footer] {
+    padding-left: calc(
+      var(--jb-panel-inset) + var(--jb-rail-w) + var(--jb-stack-related) +
+        var(--jb-page-gutter)
+    );
+  }
+
+  [data-app-shell-grid][data-has-rail='false'] ~ [data-site-footer] {
+    padding-left: calc(var(--jb-spacing-16) + var(--jb-page-gutter));
+  }
+
+  [data-app-shell]:has([data-page][data-width='reading']) > [data-site-footer] {
+    padding-left: var(--jb-page-gutter);
+    padding-right: var(--jb-page-gutter);
   }
 }

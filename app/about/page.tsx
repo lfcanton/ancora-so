@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import NextLink from 'next/link';
 import { AppShell } from '@/components/product/AppShell';
+import { SiteFooter } from '@/components/product/SiteFooter';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { Line } from '@/components/primitives/Line';
 import { Page } from '@/components/primitives/Page';
@@ -67,7 +69,10 @@ export function AboutPage({
   controllerDetails = CONTROLLER_DETAILS,
 }: AboutPageProps = {}) {
   return (
-    <AppShell header={<SiteHeader current="about" />}>
+    <AppShell
+      header={<SiteHeader current={null} />}
+      footer={<SiteFooter LinkComponent={NextLink} current="about" />}
+    >
       <Page width="reading" aria-label="About">
         <div
           data-about-page=""
@@ -209,7 +214,9 @@ export function AboutPage({
                   data-controller-details=""
                   className={`${P_CLASS} jb:text-ui jb:text-text-secondary`}
                 >
-                  {controllerDetails.legalName} · {controllerDetails.postalAddress}
+                  {controllerDetails.postalAddress !== null
+                    ? `${controllerDetails.legalName} · ${controllerDetails.postalAddress}`
+                    : controllerDetails.legalName}
                 </p>
               ) : (
                 <p

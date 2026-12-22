@@ -20,7 +20,10 @@ describe('lib/site', () => {
     expect(DEFAULT_SITE_ORIGIN).toBe('https://ancora.so');
     expect(SITE_ORIGIN).toBe('https://ancora.so');
     expect(DATA_IS_SAMPLE).toBe(true);
-    expect(CONTROLLER_DETAILS).toBeNull();
+    expect(CONTROLLER_DETAILS).toEqual({
+      legalName: 'Luis Fernando Cantón Balcázar',
+      postalAddress: null,
+    });
     expect(CONTROLLER_DETAILS_MISSING_LINE).toBe(
       'Operator details: added before launch.',
     );

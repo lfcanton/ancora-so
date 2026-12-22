@@ -147,6 +147,29 @@ describe('AppShell', () => {
     expect(document.querySelector('aside aside')).toBeNull();
   });
 
+  test('renders an optional footer after the grid inside the shell, outside every landmark', () => {
+    const { container } = render(
+      <AppShell
+        header={<Header />}
+        rail={<div>Filter controls</div>}
+        peek={<div>Role facts</div>}
+        footer={<footer data-testid="page-footer">About Privacy</footer>}
+      >
+        <main>List</main>
+      </AppShell>,
+    );
+    const shell = container.querySelector('[data-app-shell]');
+    const grid = container.querySelector('[data-app-shell-grid]');
+    const footer = screen.getByRole('contentinfo');
+    expect(footer.getAttribute('data-testid')).toBe('page-footer');
+    expect(shell?.lastElementChild).toBe(footer);
+    expect(footer.previousElementSibling).toBe(grid);
+    expect(footer.closest('main')).toBeNull();
+    expect(footer.closest('aside')).toBeNull();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
+  });
+
   test('peekLandmark="wrap" wraps the peek in the Role details landmark', () => {
     render(
       <AppShell

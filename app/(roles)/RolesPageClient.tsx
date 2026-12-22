@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
+import NextLink from 'next/link';
 import {
   useCallback,
   useEffect,
@@ -19,6 +20,7 @@ import { FilterRail } from '@/components/product/FilterRail';
 import { FilterSheet } from '@/components/product/FilterSheet';
 import { focusAfterPeek } from '@/components/product/Peek';
 import { RolesList } from '@/components/product/RolesList';
+import { SiteFooter } from '@/components/product/SiteFooter';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { StickyBar } from '@/components/product/StickyBar';
 import {
@@ -848,6 +850,7 @@ export function RolesPageClient({
         railOpen={railOpen}
         railId="filters"
         peekLandmark="own"
+        footer={<SiteFooter LinkComponent={NextLink} current={null} />}
         peek={
           peekId === null ? null : (
             <div

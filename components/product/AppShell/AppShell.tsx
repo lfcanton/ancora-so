@@ -35,6 +35,8 @@ export interface AppShellProps {
   railOpen?: boolean;
   /** Id for the Filters aside, matching SiteHeader railToggle.controls. */
   railId?: string;
+  /** Optional footer rendered after the grid inside the shell, outside its landmarks. */
+  footer?: ReactNode;
   className?: string;
 }
 
@@ -66,6 +68,7 @@ export function AppShell({
   peekLandmark,
   railOpen = true,
   railId = 'filters',
+  footer,
   className,
 }: AppShellProps) {
   const showRail = rail !== null && rail !== undefined && railOpen;
@@ -121,6 +124,7 @@ export function AppShell({
           )
         ) : null}
       </div>
+      {footer}
     </div>
   );
 }

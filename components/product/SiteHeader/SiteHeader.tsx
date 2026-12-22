@@ -8,7 +8,7 @@ import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 
 export { PRODUCT_NAME } from '../../../lib/brand';
 
-export const SITE_HEADER_SECTIONS = ['roles', 'companies', 'about'] as const;
+export const SITE_HEADER_SECTIONS = ['roles', 'companies'] as const;
 export type SiteHeaderSection = (typeof SITE_HEADER_SECTIONS)[number];
 
 export interface SiteHeaderRailToggle {
@@ -18,7 +18,7 @@ export interface SiteHeaderRailToggle {
 }
 
 export interface SiteHeaderProps {
-  /** The current page section; null on the job page and not-found. */
+  /** The current page section; null on About, the job page and not-found. */
   current: SiteHeaderSection | null;
   /** Rail toggle descriptor, or null/omitted on pages without a rail (renders a spacer). */
   railToggle?: SiteHeaderRailToggle | null;
@@ -36,7 +36,6 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
   { section: 'roles', label: 'Roles', link: '/' },
   { section: 'companies', label: 'Companies', link: '/companies' },
-  { section: 'about', label: 'About', link: '/about' },
 ];
 
 type NameLinkComponent = ElementType<{

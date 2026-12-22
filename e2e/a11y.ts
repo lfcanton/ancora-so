@@ -50,6 +50,10 @@ export async function expectPageLandmarks(page: Page, label: string): Promise<vo
   expect(await page.locator('h1').count(), `${label} h1 count`).toBe(1);
   expect(await page.locator('main').count(), `${label} main count`).toBe(1);
   expect(await page.locator('main main').count(), `${label} nested main`).toBe(0);
+  expect(
+    await page.getByRole('contentinfo').count(),
+    `${label} contentinfo count`,
+  ).toBe(1);
 }
 
 /** No horizontal scroll at 320 px on the current page. */

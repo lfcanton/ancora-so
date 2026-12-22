@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import preview from '../../../.storybook/preview';
 import { FULL_JOB } from '../FactsBody/fixtures';
 import { Peek } from '../Peek';
+import { SiteFooter } from '../SiteFooter';
 import { SiteHeader } from '../SiteHeader';
 import { AppShell } from './AppShell';
 
@@ -69,11 +70,13 @@ function ShellDemo({
   withRail = true,
   withPeek = true,
   initialRailOpen = true,
+  withFooter = false,
   width,
 }: {
   withRail?: boolean;
   withPeek?: boolean;
   initialRailOpen?: boolean;
+  withFooter?: boolean;
   width?: string;
 }) {
   const [railOpen, setRailOpen] = useState(initialRailOpen);
@@ -98,6 +101,7 @@ function ShellDemo({
         rail={withRail ? <PlaceholderRail /> : null}
         railOpen={railOpen}
         peek={withPeek ? <PlaceholderPeek /> : null}
+        footer={withFooter ? <SiteFooter /> : undefined}
       >
         <PlaceholderList />
       </AppShell>
@@ -201,4 +205,8 @@ export const RealPeekAt390 = meta.story({
 export const Dark = meta.story({
   globals: { theme: 'dark' },
   render: () => <ShellDemo />,
+});
+
+export const WithFooter = meta.story({
+  render: () => <ShellDemo withFooter />,
 });

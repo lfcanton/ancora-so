@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   RECHECK_DAILY_LIMIT,
   SUGGEST_DAILY_LIMIT,
@@ -20,6 +21,22 @@ import {
   PRIVACY_DRAFT_LINE,
   SAMPLE_DATA_SENTENCE,
 } from './page';
+
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children?: ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -48,21 +65,31 @@ describe('About page', () => {
     expect(ABOUT_CANONICAL).toBe('/about');
   });
 
-  test('one main, banner and navigation landmarks, one h1 and headings in order', () => {
+  test('one main, banner and contentinfo landmarks, one h1 and headings in order', () => {
     const { container } = render(<AboutPage />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(container.querySelectorAll('header')).toHaveLength(1);
     expect(container.querySelectorAll('main')).toHaveLength(1);
+    expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: 'About' }).getAttribute('href')).toBe(
-      '/about',
+    expect(within(nav).queryByRole('link', { name: 'About' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'Roles' }).getAttribute('href')).toBe(
+      '/',
     );
     expect(
-      within(nav).getByRole('link', { name: 'About' }).getAttribute('aria-current'),
-    ).toBe('page');
+      within(nav).getByRole('link', { name: 'Companies' }).getAttribute('href'),
+    ).toBe('/companies');
     expect(
       within(nav).getByRole('link', { name: 'Roles' }).getAttribute('aria-current'),
     ).toBeNull();
+
+    const footer = screen.getByRole('contentinfo');
+    const aboutLink = within(footer).getByRole('link', { name: 'About' });
+    expect(aboutLink.getAttribute('href')).toBe('/about');
+    expect(aboutLink.getAttribute('aria-current')).toBe('page');
+    const privacyLink = within(footer).getByRole('link', { name: 'Privacy' });
+    expect(privacyLink.getAttribute('href')).toBe('/about#about-privacy');
+    expect(privacyLink.getAttribute('aria-current')).toBeNull();
 
     const headings = screen.getAllByRole('heading');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
@@ -203,8 +230,11 @@ describe('About page', () => {
     ).toContain('Wikidata');
   });
 
-  test('AC-B2 draft line, controller contact and the operator line while CONTROLLER_DETAILS is null', () => {
-    expect(CONTROLLER_DETAILS).toBeNull();
+  test('AC-B2 draft line, controller contact and the operator legal name from CONTROLLER_DETAILS', () => {
+    expect(CONTROLLER_DETAILS).toEqual({
+      legalName: 'Luis Fernando Cantón Balcázar',
+      postalAddress: null,
+    });
     expect(CONTROLLER_DETAILS_MISSING_LINE).toBe(
       'Operator details: added before launch.',
     );
@@ -214,9 +244,10 @@ describe('About page', () => {
     expect(container.querySelector('[data-privacy-draft]')?.textContent).toBe(
       PRIVACY_DRAFT_LINE,
     );
-    expect(text).toContain(CONTROLLER_DETAILS_MISSING_LINE);
+    expect(text).not.toContain(CONTROLLER_DETAILS_MISSING_LINE);
     const details = container.querySelector('[data-controller-details]');
-    expect(details?.textContent).toBe(CONTROLLER_DETAILS_MISSING_LINE);
+    expect(details?.textContent).toBe('Luis Fernando Cantón Balcázar');
+    expect(details?.textContent).not.toContain('·');
     expect(text).toContain(CONTACT_EMAIL);
     const mailLinks = Array.from(
       container.querySelectorAll<HTMLAnchorElement>('a[href^="mailto:"]'),
@@ -228,19 +259,44 @@ describe('About page', () => {
     expect(container.textContent).not.toContain('legal review is pending');
   });
 
-  test('operator details render instead of the missing line once CONTROLLER_DETAILS is filled', () => {
-    const { container } = render(
+  test('controller block prints the missing line when details are null, the name alone when the address is null, and name · address only when non-null', () => {
+    const missing = render(<AboutPage controllerDetails={null} />);
+    expect(
+      missing.container.querySelector('[data-controller-details]')?.textContent,
+    ).toBe(CONTROLLER_DETAILS_MISSING_LINE);
+    missing.unmount();
+
+    const nameOnly = render(
       <AboutPage
         controllerDetails={{
           legalName: 'Example Legal Name SL',
-          postalAddress: '1 Example Street, Example City',
+          postalAddress: null,
         }}
       />,
     );
-    expect(container.querySelector('[data-controller-details]')?.textContent).toBe(
-      'Example Legal Name SL · 1 Example Street, Example City',
+    expect(
+      nameOnly.container.querySelector('[data-controller-details]')?.textContent,
+    ).toBe('Example Legal Name SL');
+    expect(pageText(nameOnly.container)).not.toContain(
+      CONTROLLER_DETAILS_MISSING_LINE,
     );
-    expect(pageText(container)).not.toContain(CONTROLLER_DETAILS_MISSING_LINE);
+    nameOnly.unmount();
+
+    const withAddress = render(
+      <AboutPage
+        controllerDetails={{
+          legalName: 'Example Legal Name SL',
+          postalAddress: 'test-value',
+        }}
+      />,
+    );
+    expect(
+      withAddress.container.querySelector('[data-controller-details]')
+        ?.textContent,
+    ).toBe('Example Legal Name SL · test-value');
+    expect(pageText(withAddress.container)).not.toContain(
+      CONTROLLER_DETAILS_MISSING_LINE,
+    );
   });
 
   test('AC-B2 privacy notice: both 7-day salted IP hashes, suggestion text, country, counters and retention', () => {

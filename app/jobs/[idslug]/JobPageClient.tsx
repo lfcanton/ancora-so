@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { Page } from '@/components/primitives/Page';
 import { TextLink } from '@/components/primitives/TextLink';
 import { FactsBody, type JobFacts } from '@/components/product/FactsBody';
+import { SiteFooter } from '@/components/product/SiteFooter';
 import { SiteHeader } from '@/components/product/SiteHeader';
 import { ageMinutesSince } from '@/lib/job-page/format';
 import { breadcrumbJsonLd } from '@/lib/job-page/seo';
@@ -97,6 +98,7 @@ export function JobPageClient({
           onReportClosed={onReportClosed}
         />
       </Page>
+      <SiteFooter LinkComponent={NextLink} current={null} />
       <script
         type="application/ld+json"
         data-breadcrumb-jsonld=""

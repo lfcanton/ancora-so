@@ -74,11 +74,23 @@ describe('JobPageClient', () => {
     ).toBeTruthy();
 
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const label of ['Roles', 'Companies', 'About']) {
+    for (const label of ['Roles', 'Companies']) {
       expect(
         within(nav).getByRole('link', { name: label }).getAttribute('aria-current'),
       ).toBeNull();
     }
+    expect(within(nav).queryByRole('link', { name: 'About' })).toBeNull();
+
+    const footer = screen.getByRole('contentinfo');
+    expect(
+      within(footer).getByRole('link', { name: 'About' }).getAttribute('href'),
+    ).toBe('/about');
+    expect(
+      within(footer).getByRole('link', { name: 'Privacy' }).getAttribute('href'),
+    ).toBe('/about#about-privacy');
+    expect(
+      within(footer).getByRole('link', { name: 'About' }).getAttribute('aria-current'),
+    ).toBeNull();
 
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(

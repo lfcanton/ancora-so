@@ -156,19 +156,13 @@ test.describe('SiteHeader', () => {
       'aria-current',
       'page',
     );
-    await expect(nav.getByRole('link', { name: 'About' })).not.toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(nav.getByRole('link', { name: 'About' })).toHaveCount(0);
     expect(
       await nav.getByRole('link', { name: 'Roles' }).getAttribute('href'),
     ).toBe('/');
     expect(
       await nav.getByRole('link', { name: 'Companies' }).getAttribute('href'),
     ).toBe('/companies');
-    expect(
-      await nav.getByRole('link', { name: 'About' }).getAttribute('href'),
-    ).toBe('/about');
 
     await openStory(page, 'product-siteheader--companies-current');
     await expect(nav.getByRole('link', { name: 'Companies' })).toHaveAttribute(
@@ -181,12 +175,13 @@ test.describe('SiteHeader', () => {
     );
 
     await openStory(page, 'product-siteheader--no-rail-toggle');
-    for (const label of ['Roles', 'Companies', 'About']) {
+    for (const label of ['Roles', 'Companies']) {
       await expect(nav.getByRole('link', { name: label })).not.toHaveAttribute(
         'aria-current',
         'page',
       );
     }
+    await expect(nav.getByRole('link', { name: 'About' })).toHaveCount(0);
   });
 
   for (const width of [1280, 390] as const) {
@@ -211,7 +206,7 @@ test.describe('SiteHeader', () => {
         });
       }
       steps.push({ label: 'name', locator: name });
-      for (const label of ['Roles', 'Companies', 'About'] as const) {
+      for (const label of ['Roles', 'Companies'] as const) {
         steps.push({
           label: `nav:${label}`,
           locator: nav.getByRole('link', { name: label }),
@@ -1032,7 +1027,660 @@ test.describe('AppShell', () => {
   });
 });
 
-test('SiteHeader and AppShell have 0 axe serious or critical violations across stories and widths', async ({
+test.describe('SiteFooter', () => {
+  test('stories: one contentinfo with About and Privacy only, quiet contrast in light and dark, About current only on AboutCurrent', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openStory(page, 'product-sitefooter--default');
+    const footer = page.getByRole('contentinfo');
+    await expect(footer).toHaveCount(1);
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    const about = footer.getByRole('link', { name: 'About' });
+    const privacy = footer.getByRole('link', { name: 'Privacy' });
+    await expect(about).toHaveAttribute('href', '/about');
+    await expect(privacy).toHaveAttribute('href', '/about#about-privacy');
+    await expect(about).not.toHaveAttribute('aria-current', 'page');
+    await expect(privacy).not.toHaveAttribute('aria-current', 'page');
+    expect(await footer.evaluate((node) => node.textContent)).toBe(
+      'AboutPrivacy',
+    );
+    expect(await footer.locator('nav').count()).toBe(0);
+
+    const measureContrast = (selector: string) =>
+      page.locator(selector).evaluate((node) => {
+        const toRgb = (color: string) => {
+          const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+          if (!match) throw new Error(`Unparsed colour: ${color}`);
+          return [Number(match[1]), Number(match[2]), Number(match[3])] as const;
+        };
+        const luminance = (channels: readonly [number, number, number]) => {
+          const [r, g, b] = channels.map((channel) => {
+            const value = channel / 255;
+            return value <= 0.04045
+              ? value / 12.92
+              : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const background = (element: Element | null) => {
+          let current: Element | null = element;
+          while (current) {
+            const color = getComputedStyle(current).backgroundColor;
+            if (color && color !== 'rgba(0, 0, 0, 0)') return color;
+            current = current.parentElement;
+          }
+          return 'rgb(255, 255, 255)';
+        };
+        const link = node.querySelector<HTMLElement>('a')!;
+        const foreground = getComputedStyle(link).color;
+        const behind = background(node);
+        const [lighter, darker] = [
+          luminance(toRgb(foreground)),
+          luminance(toRgb(behind)),
+        ].sort((a, b) => b - a);
+        return {
+          foreground,
+          background: behind,
+          contrast: (lighter + 0.05) / (darker + 0.05),
+        };
+      });
+    const light = await measureContrast('[data-site-footer]');
+    expect(light.foreground).toBe('rgb(86, 92, 102)');
+    expect(light.background).toBe('rgb(246, 247, 248)');
+    expect(light.contrast).toBeGreaterThanOrEqual(4.5);
+
+    await openStory(page, 'product-sitefooter--about-current');
+    await expect(
+      footer.getByRole('link', { name: 'About' }),
+      'About current on AboutCurrent',
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(privacy).not.toHaveAttribute('aria-current', 'page');
+
+    await openStory(page, 'product-sitefooter--dark');
+    const dark = await measureContrast('[data-site-footer]');
+    expect(dark.foreground).toBe('rgb(168, 173, 181)');
+    expect(dark.background).toBe('rgb(17, 18, 20)');
+    expect(dark.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(await page.locator('[data-site-footer]').evaluate((node) => node.textContent)).toBe(
+      'AboutPrivacy',
+    );
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await openStory(page, 'product-sitefooter--width-320');
+    await expect(footer.getByRole('link', { name: 'About' })).toBeVisible();
+    await expect(footer.getByRole('link', { name: 'Privacy' })).toBeVisible();
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    console.log(
+      `[geometry] SiteFooter contrast: light=${light.foreground} on ${light.background} (${light.contrast.toFixed(2)}:1); dark=${dark.foreground} on ${dark.background} (${dark.contrast.toFixed(2)}:1); Width320 overflow=${overflow}`,
+    );
+  });
+
+  for (const width of [1280, 390] as const) {
+    test(`geometry: left-aligned, comfortable top space and visible focus ring${width === 390 ? ' with 44 px touch targets' : ''} at ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      await openStory(page, 'product-sitefooter--default');
+      const layout = await page.evaluate(() => {
+        const footer = document.querySelector<HTMLElement>('[data-site-footer]')!;
+        const style = getComputedStyle(footer);
+        const footerRect = footer.getBoundingClientRect();
+        const heading = document.querySelector<HTMLElement>('main h1')!;
+        const links = Array.from(footer.querySelectorAll<HTMLAnchorElement>('a'));
+        const px = (value: string) =>
+          value === 'auto' || value === '' ? 0 : parseFloat(value) || 0;
+        return {
+          footerLeft: footerRect.left,
+          footerTop: footerRect.top,
+          paddingTop: parseFloat(style.paddingTop),
+          paddingLeft: parseFloat(style.paddingLeft),
+          headingLeft: heading.getBoundingClientRect().left,
+          headingBottom: heading.getBoundingClientRect().bottom,
+          links: links.map((link) => {
+            const rect = link.getBoundingClientRect();
+            const after = getComputedStyle(link, '::after');
+            const before = getComputedStyle(link, '::before');
+            return {
+              href: link.getAttribute('href'),
+              left: rect.left,
+              right: rect.right,
+              top: rect.top,
+              bottom: rect.bottom,
+              height: rect.height,
+              afterContent: after.content,
+              beforeContent: before.content,
+              hit: {
+                left: rect.left + px(after.left),
+                right: rect.right - px(after.right),
+                top: rect.top + px(after.top),
+                bottom: rect.bottom - px(after.bottom),
+              },
+            };
+          }),
+        };
+      });
+      console.log(
+        `[geometry] SiteFooter layout @${width}: footerLeft=${layout.footerLeft} paddingLeft=${layout.paddingLeft} linkLeft=${layout.links[0].left} headingLeft=${layout.headingLeft} top=${layout.links[0].top} headingBottom=${layout.headingBottom} visual=${Math.round(layout.links[0].height)}`,
+      );
+      expect(Math.abs(layout.links[0].left - layout.headingLeft)).toBeLessThanOrEqual(1);
+      expect(layout.links[0].top - layout.headingBottom).toBeGreaterThanOrEqual(16);
+      expect(layout.paddingTop).toBeGreaterThanOrEqual(16);
+
+      const footer = page.locator('[data-site-footer]');
+      const about = footer.getByRole('link', { name: 'About' });
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      });
+      await page.keyboard.press('Tab');
+      expect(await about.evaluate((node) => document.activeElement === node)).toBe(
+        true,
+      );
+      const ring = await focusRingMetrics(about);
+      expect(ring.ring).toContain('1.5px');
+      expect(ring.ring).toContain('inset');
+      expect(ring.ring).toContain('rgb(133, 139, 148)');
+      expect(ring.outlineStyle).toBe('none');
+
+      if (width === 390) {
+        for (const link of layout.links) {
+          expect(link.afterContent, `${link.href} ::after content`).not.toBe('none');
+          expect(link.afterContent, `${link.href} ::after content`).not.toBe(
+            'normal',
+          );
+          const hitWidth = link.hit.right - link.hit.left;
+          const hitHeight = link.hit.bottom - link.hit.top;
+          expect(hitWidth, `${link.href} hit width`).toBeGreaterThanOrEqual(44);
+          expect(hitHeight, `${link.href} hit height`).toBeGreaterThanOrEqual(44);
+        }
+        expect(layout.links[0].hit.right).toBeLessThanOrEqual(
+          layout.links[1].hit.left,
+        );
+        console.log(
+          `[geometry] SiteFooter @${width}: linkLeft=${Math.round(layout.links[0].left)} headingLeft=${Math.round(layout.headingLeft)} gapAbove=${Math.round(layout.links[0].top - layout.headingBottom)} padTop=${layout.paddingTop} ring=${ring.ring.includes('1.5px') ? '1.5px' : '?'} hit=${layout.links
+            .map(
+              (link) =>
+                `${Math.round(link.hit.right - link.hit.left)}x${Math.round(link.hit.bottom - link.hit.top)}`,
+            )
+            .join('/')}`,
+        );
+      } else {
+        console.log(
+          `[geometry] SiteFooter @${width}: linkLeft=${Math.round(layout.links[0].left)} headingLeft=${Math.round(layout.headingLeft)} gapAbove=${Math.round(layout.links[0].top - layout.headingBottom)} padTop=${layout.paddingTop} ring=${ring.ring.includes('1.5px') ? '1.5px' : '?'} visual=${Math.round(layout.links[0].height)}px`,
+        );
+      }
+    });
+  }
+
+  test('AppShell with footer keeps rail 264 and peek 420 in place and puts the footer after the grid at 1280', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openStory(page, 'product-appshell--with-footer');
+    const rail = await boxOf(page, '[data-app-shell-rail]');
+    const peek = await boxOf(page, '[data-app-shell-peek]');
+    const content = await boxOf(page, '[data-app-shell-content]');
+    expect(Math.round(rail.width)).toBe(264);
+    expect(Math.round(peek.width)).toBe(420);
+    expect(Math.round(content.width)).toBe(556);
+    expect(Math.round(rail.x)).toBe(8);
+    expect(Math.round(content.x)).toBe(280);
+    expect(Math.round(peek.x)).toBe(844);
+    expect(Math.round(rail.y)).toBe(52);
+    expect(Math.round(peek.y)).toBe(52);
+    expect(rail.position).toBe('sticky');
+    expect(peek.position).toBe('sticky');
+    const order = await page.evaluate(() => {
+      const shell = document.querySelector<HTMLElement>('[data-app-shell]')!;
+      const grid = document.querySelector<HTMLElement>('[data-app-shell-grid]')!;
+      const footer = document.querySelector<HTMLElement>('[data-site-footer]')!;
+      return {
+        last: shell.lastElementChild === footer,
+        previous: footer.previousElementSibling === grid,
+        footerTop: footer.getBoundingClientRect().top,
+        gridBottom: grid.getBoundingClientRect().bottom,
+      };
+    });
+    expect(order.last).toBe(true);
+    expect(order.previous).toBe(true);
+    expect(order.footerTop).toBeGreaterThanOrEqual(order.gridBottom - 1);
+    console.log(
+      `[geometry] AppShell WithFooter @1280: rail=${Math.round(rail.width)}@x=${Math.round(rail.x)} peek=${Math.round(peek.width)}@x=${Math.round(peek.x)} list=${Math.round(content.width)}@x=${Math.round(content.x)}; footer after grid=${order.previous} top=${Math.round(order.footerTop)} >= gridBottom=${Math.round(order.gridBottom)}`,
+    );
+  });
+
+  test('every page: one main and one contentinfo, footer after the list at the end of scroll, left-aligned and not covered at 1280, 900 and 390', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const pages: Array<{
+      name: string;
+      path: string;
+      status: number;
+      ready: (p: Page) => Promise<void>;
+    }> = [
+      {
+        name: 'roles',
+        path: '/',
+        status: 200,
+        ready: async (p) => {
+          await expect(
+            p.locator('[data-roles-list] a[data-row-link]').first(),
+          ).toBeVisible({ timeout: 20_000 });
+        },
+      },
+      {
+        name: 'companies',
+        path: '/companies',
+        status: 200,
+        ready: async (p) => {
+          await expect(
+            p.locator('[data-coverage-list] [data-row]').first(),
+          ).toBeVisible({ timeout: 20_000 });
+        },
+      },
+      {
+        name: 'about',
+        path: '/about',
+        status: 200,
+        ready: async (p) => {
+          await expect(p.getByRole('heading', { level: 1 })).toHaveText(
+            'About ancora',
+          );
+        },
+      },
+      {
+        name: 'job open',
+        path: '/jobs/p1-senior-product-designer',
+        status: 200,
+        ready: async (p) => {
+          await expect(p.locator('[data-facts-body]')).toBeVisible();
+        },
+      },
+      {
+        name: 'job unavailable',
+        path: '/jobs/p98-role',
+        status: 200,
+        ready: async (p) => {
+          await expect(p.locator('[data-job-state="unavailable"]')).toBeVisible();
+        },
+      },
+      {
+        name: 'job not-found',
+        path: '/jobs/p404-missing',
+        status: 404,
+        ready: async (p) => {
+          await expect(
+            p.getByRole('heading', { level: 1, name: 'Role not found' }),
+          ).toBeVisible();
+        },
+      },
+    ];
+
+    for (const width of [1280, 900, 390] as const) {
+      const height = width === 390 ? 844 : 900;
+      for (const entry of pages) {
+        await page.setViewportSize({ width, height });
+        const response = await page.goto(entry.path);
+        expect(response?.status(), `${entry.name} status`).toBe(entry.status);
+        await entry.ready(page);
+        const stickyBar = page.locator('[data-sticky-bar]').first();
+        if (await stickyBar.count()) {
+          await expect(stickyBar).toHaveAttribute('data-search-anim', 'none');
+        }
+        await expect(page.getByRole('main'), `${entry.name} main`).toHaveCount(1);
+        await expect(
+          page.getByRole('contentinfo'),
+          `${entry.name} contentinfo`,
+        ).toHaveCount(1);
+        await expect(
+          page.locator('main [data-site-footer]'),
+          `${entry.name} footer outside main`,
+        ).toHaveCount(0);
+
+        const before = await page.evaluate(() => {
+          const main = document.querySelector<HTMLElement>('main')!;
+          const footer = document.querySelector<HTMLElement>('[data-site-footer]')!;
+          const grid = document.querySelector<HTMLElement>('[data-app-shell-grid]');
+          const surface = main.querySelector<HTMLElement>('[data-surface]');
+          const about = footer.querySelector<HTMLAnchorElement>(
+            'a[data-site-footer-link="about"], a[href="/about"]',
+          )!;
+          const privacy = footer.querySelector<HTMLAnchorElement>(
+            'a[data-site-footer-link="privacy"], a[href="/about#about-privacy"]',
+          )!;
+          const mainRect = main.getBoundingClientRect();
+          const gridRect = grid?.getBoundingClientRect() ?? null;
+          const footerRect = footer.getBoundingClientRect();
+          const aboutRect = about.getBoundingClientRect();
+          return {
+            mainCount: document.querySelectorAll('main').length,
+            footerCount: document.querySelectorAll('footer').length,
+            insideMain: Boolean(footer.closest('main')),
+            insideGrid: Boolean(footer.closest('[data-app-shell-grid]')),
+            aboutHref: about.getAttribute('href'),
+            privacyHref: privacy.getAttribute('href'),
+            aboutCurrent: about.getAttribute('aria-current'),
+            privacyCurrent: privacy.getAttribute('aria-current'),
+            aboutText: about.textContent,
+            privacyText: privacy.textContent,
+            text: footer.textContent,
+            mainLeft: mainRect.left,
+            mainBottom: mainRect.bottom + window.scrollY,
+            gridBottom: gridRect ? gridRect.bottom + window.scrollY : null,
+            footerTop: footerRect.top + window.scrollY,
+            linkLeft: aboutRect.left,
+            linkTop: aboutRect.top + window.scrollY,
+            gutterLeft: surface
+              ? parseFloat(getComputedStyle(surface).paddingLeft)
+              : 0,
+          };
+        });
+
+        expect(before.mainCount, `${entry.name} @${width} main`).toBe(1);
+        expect(before.footerCount, `${entry.name} @${width} footer`).toBe(1);
+        expect(before.insideMain, `${entry.name} @${width} footer in main`).toBe(
+          false,
+        );
+        expect(before.insideGrid, `${entry.name} @${width} footer in grid`).toBe(
+          false,
+        );
+        expect(before.aboutHref, `${entry.name} @${width} About href`).toBe('/about');
+        expect(before.privacyHref, `${entry.name} @${width} Privacy href`).toBe(
+          '/about#about-privacy',
+        );
+        expect(before.aboutText, `${entry.name} @${width} About label`).toBe(
+          'About',
+        );
+        expect(before.privacyText, `${entry.name} @${width} Privacy label`).toBe(
+          'Privacy',
+        );
+        expect(before.text, `${entry.name} @${width} footer text`).toBe(
+          'AboutPrivacy',
+        );
+        expect(
+          before.aboutCurrent,
+          `${entry.name} @${width} About aria-current`,
+        ).toBe(entry.path === '/about' ? 'page' : null);
+        expect(
+          before.privacyCurrent,
+          `${entry.name} @${width} Privacy aria-current`,
+        ).toBeNull();
+
+        const expectedLeft = before.mainLeft + before.gutterLeft;
+        expect(
+          Math.abs(before.linkLeft - expectedLeft),
+          `${entry.name} @${width} footer left-aligned to content column`,
+        ).toBeLessThanOrEqual(1);
+        const aboveFooter = before.gridBottom ?? before.mainBottom;
+        expect(
+          before.footerTop,
+          `${entry.name} @${width} footer after main/grid`,
+        ).toBeGreaterThanOrEqual(aboveFooter - 1);
+        expect(
+          before.linkTop - aboveFooter,
+          `${entry.name} @${width} space above footer`,
+        ).toBeGreaterThanOrEqual(16);
+
+        await page.evaluate(() =>
+          window.scrollTo(0, document.documentElement.scrollHeight),
+        );
+        await page.waitForFunction(
+          () =>
+            window.scrollY >=
+            document.documentElement.scrollHeight - window.innerHeight - 1,
+        );
+        if (await page.locator('[data-sticky-bar]').count()) {
+          await expect(
+            page.locator('[data-sticky-bar]').first(),
+          ).toHaveAttribute('data-search-anim', 'none');
+        }
+        const after = await page.evaluate(() => {
+          // The Next dev overlay (a fixed bottom-left button on the dev server)
+          // is tooling, not the page; hide it so the hit test measures the page.
+          for (const portal of Array.from(
+            document.querySelectorAll<HTMLElement>('nextjs-portal'),
+          )) {
+            portal.style.display = 'none';
+          }
+          const footer = document.querySelector<HTMLElement>('[data-site-footer]')!;
+          const rect = footer.getBoundingClientRect();
+          const links = Array.from(
+            footer.querySelectorAll<HTMLAnchorElement>('a'),
+          ).map((link) => {
+            const linkRect = link.getBoundingClientRect();
+            const cx = linkRect.left + linkRect.width / 2;
+            const cy = linkRect.top + linkRect.height / 2;
+            const hit = document.elementFromPoint(cx, cy);
+            return {
+              href: link.getAttribute('href'),
+              visible:
+                linkRect.top >= 0 &&
+                linkRect.bottom <= window.innerHeight &&
+                linkRect.left >= 0 &&
+                linkRect.right <= window.innerWidth,
+              hit: Boolean(hit && (hit === link || link.contains(hit))),
+              hitTag: hit
+                ? `${hit.tagName.toLowerCase()}${hit.getAttribute('data-site-footer-link') ? `[${hit.getAttribute('data-site-footer-link')}]` : ''}`
+                : 'none',
+              hitClass: hit instanceof HTMLElement ? hit.className.slice(0, 80) : '',
+            };
+          });
+          const stickyBars = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-sticky-bar]'),
+          ).map((node) => {
+            const bar = node.getBoundingClientRect();
+            return (
+              !(
+                rect.bottom <= bar.top ||
+                rect.top >= bar.bottom ||
+                rect.right <= bar.left ||
+                rect.left >= bar.right
+              )
+            );
+          });
+          return {
+            footerTop: rect.top,
+            footerBottom: rect.bottom,
+            visible: rect.top >= 0 && rect.bottom <= window.innerHeight,
+            links,
+            stickyOverlap: stickyBars.some(Boolean),
+            pageOverflow:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+          };
+        });
+
+        console.log(
+          `[geometry] footer ${entry.name} @${width}: left=${Math.round(before.linkLeft)} (main=${Math.round(before.mainLeft)}+gutter=${Math.round(before.gutterLeft)}); gapAbove=${Math.round(before.linkTop - aboveFooter)}; y=${Math.round(before.footerTop)}; atEnd top=${Math.round(after.footerTop)} bottom=${Math.round(after.footerBottom)}/${height}; main=1 contentinfo=1; links=${after.links
+            .map((link) => `${link.href}:${link.hit ? 'hit' : `blocked-by-${link.hitTag}`}`)
+            .join(' ')}; stickyOverlap=${after.stickyOverlap}; overflow=${after.pageOverflow}`,
+        );
+        expect(after.visible, `${entry.name} @${width} footer in viewport at end`).toBe(
+          true,
+        );
+        expect(after.stickyOverlap, `${entry.name} @${width} sticky overlap`).toBe(
+          false,
+        );
+        expect(after.pageOverflow, `${entry.name} @${width} overflow`).toBeLessThanOrEqual(
+          0,
+        );
+        for (const link of after.links) {
+          expect(link.visible, `${entry.name} @${width} ${link.href} visible`).toBe(
+            true,
+          );
+          expect(
+            link.hit,
+            `${entry.name} @${width} ${link.href} hit by ${link.hitTag} (${link.hitClass})`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  test('Roles: End and Tab reach the footer links with the search shown and with it hidden at 1280 and 390', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const scrollSettled = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let last = window.scrollY;
+            let lastChange = performance.now();
+            const tick = () => {
+              if (window.scrollY !== last) {
+                last = window.scrollY;
+                lastChange = performance.now();
+              }
+              if (performance.now() - lastChange >= 250) resolve();
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+      );
+    for (const width of [1280, 390] as const) {
+      const height = width === 390 ? 844 : 900;
+      for (const state of ['shown', 'hidden'] as const) {
+        await page.setViewportSize({ width, height });
+        await page.goto('/');
+        await expect(
+          page.locator('[data-roles-list] a[data-row-link]').first(),
+        ).toBeVisible({ timeout: 20_000 });
+        await expect
+          .poll(async () =>
+            page
+              .locator('[data-roles-container]')
+              .evaluate((node) =>
+                (node as HTMLElement).style.getPropertyValue('--jb-fuse-width'),
+              ),
+          )
+          .not.toBe('');
+        const bar = page.locator('[data-sticky-bar]').first();
+        await expect(bar).toHaveAttribute('data-search-anim', 'none');
+        if (state === 'shown') {
+          await expect(bar).toHaveAttribute('data-search-hidden', 'false');
+          await expect(bar).toHaveAttribute('data-search-layout', 'full');
+        } else {
+          await page.evaluate(() => window.scrollTo(0, 1200));
+          await expect(bar).toHaveAttribute('data-search-hidden', 'true');
+          await expect(bar).toHaveAttribute('data-search-layout', 'compact');
+          await expect(bar).toHaveAttribute('data-search-anim', 'none');
+        }
+
+        await page.keyboard.press('End');
+        await scrollSettled();
+        if (state === 'shown') {
+          await expect(bar).toHaveAttribute('data-search-hidden', 'true');
+          await expect(bar).toHaveAttribute('data-search-layout', 'compact');
+        }
+        await expect(bar).toHaveAttribute('data-search-anim', 'none');
+        const atEnd = await page.evaluate(() => {
+          const footer = document.querySelector<HTMLElement>(
+            '[data-site-footer]',
+          )!;
+          return {
+            footerBottom: footer.getBoundingClientRect().bottom,
+            viewportHeight: window.innerHeight,
+            links: Array.from(
+              footer.querySelectorAll<HTMLAnchorElement>('a'),
+            ).map((link) => {
+              const rect = link.getBoundingClientRect();
+              return {
+                href: link.getAttribute('href'),
+                top: rect.top,
+                bottom: rect.bottom,
+              };
+            }),
+          };
+        });
+        for (const link of atEnd.links) {
+          expect(
+            link.bottom,
+            `roles ${state} @${width} ${link.href} bottom inside viewport after End`,
+          ).toBeLessThanOrEqual(atEnd.viewportHeight);
+          expect(
+            link.top,
+            `roles ${state} @${width} ${link.href} top inside viewport after End`,
+          ).toBeGreaterThanOrEqual(0);
+        }
+
+        let reachedFooter = false;
+        for (let index = 0; index < 400; index += 1) {
+          await page.keyboard.press('Tab');
+          reachedFooter = await page.evaluate(() => {
+            const active = document.activeElement;
+            return (
+              active instanceof HTMLAnchorElement &&
+              active.closest('[data-site-footer]') !== null
+            );
+          });
+          if (reachedFooter) break;
+        }
+        expect(
+          reachedFooter,
+          `roles ${state} @${width} footer link reached by Tab`,
+        ).toBe(true);
+        await expect(bar).toHaveAttribute('data-search-anim', 'none');
+        const focused = await page.evaluate(() => {
+          const active = document.activeElement as HTMLAnchorElement;
+          const activeRect = active.getBoundingClientRect();
+          const footer = active.closest<HTMLElement>('[data-site-footer]')!;
+          return {
+            activeHref: active.getAttribute('href'),
+            activeTop: activeRect.top,
+            activeBottom: activeRect.bottom,
+            viewportHeight: window.innerHeight,
+            links: Array.from(
+              footer.querySelectorAll<HTMLAnchorElement>('a'),
+            ).map((link) => {
+              const rect = link.getBoundingClientRect();
+              return {
+                href: link.getAttribute('href'),
+                top: rect.top,
+                bottom: rect.bottom,
+              };
+            }),
+          };
+        });
+        expect(
+          focused.activeBottom,
+          `roles ${state} @${width} focused ${focused.activeHref} bottom inside viewport`,
+        ).toBeLessThanOrEqual(focused.viewportHeight);
+        expect(
+          focused.activeTop,
+          `roles ${state} @${width} focused ${focused.activeHref} top inside viewport`,
+        ).toBeGreaterThanOrEqual(0);
+        for (const link of focused.links) {
+          expect(
+            link.bottom,
+            `roles ${state} @${width} ${link.href} bottom inside viewport`,
+          ).toBeLessThanOrEqual(focused.viewportHeight);
+        }
+        console.log(
+          `[geometry] Roles footer after End + Tab (${state}) @${width}: atEnd footerBottom=${Math.round(atEnd.footerBottom)}/${atEnd.viewportHeight}; focused=${focused.activeHref} box=${Math.round(focused.activeTop)}-${Math.round(focused.activeBottom)}; links=${focused.links
+            .map(
+              (link) =>
+                `${link.href}:${Math.round(link.top)}-${Math.round(link.bottom)}`,
+            )
+            .join(' ')}`,
+        );
+      }
+    }
+  });
+});
+
+test('SiteHeader, SiteFooter and AppShell have 0 axe serious or critical violations across stories and widths', async ({
   page,
 }) => {
   test.setTimeout(240000);
@@ -1047,6 +1695,12 @@ test('SiteHeader and AppShell have 0 axe serious or critical violations across s
     'product-siteheader--narrow-320',
     'product-siteheader--dark',
   ];
+  const footerStories = [
+    'product-sitefooter--default',
+    'product-sitefooter--about-current',
+    'product-sitefooter--dark',
+    'product-sitefooter--width-320',
+  ];
   const shellStories = [
     'product-appshell--rail-list-peek',
     'product-appshell--rail-list',
@@ -1058,11 +1712,14 @@ test('SiteHeader and AppShell have 0 axe serious or critical violations across s
     'product-appshell--own-peek-landmark',
     'product-appshell--real-peek',
     'product-appshell--real-peek-at-390',
+    'product-appshell--with-footer',
     'product-appshell--dark',
   ];
   const runs: Array<{ id: string; width: number }> = [];
   for (const width of [1280, 390] as const) {
-    for (const id of headerStories) runs.push({ id, width });
+    for (const id of [...headerStories, ...footerStories]) {
+      runs.push({ id, width });
+    }
   }
   for (const width of [1280, 900, 390] as const) {
     for (const id of shellStories) runs.push({ id, width });

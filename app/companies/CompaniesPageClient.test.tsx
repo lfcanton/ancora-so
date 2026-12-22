@@ -106,6 +106,8 @@ describe('CompaniesPageClient route shell', () => {
     expect(
       within(nav).getByRole('link', { name: 'Roles' }).getAttribute('aria-current'),
     ).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'About' })).toBeNull();
+    expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
   });
 
   test('groups and counts come from the fixture at the 8 h rule (Unreachable 2, Checking 1, Checked 17, Companies 20)', () => {

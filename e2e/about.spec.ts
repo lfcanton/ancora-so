@@ -46,17 +46,34 @@ test('About page content, landmarks and absolute canonical at 1280 and 390', asy
       'About ancora',
     );
     await expect(page.getByRole('main')).toHaveCount(1);
+    await expect(page.getByRole('contentinfo')).toHaveCount(1);
     const nav = page.getByRole('navigation', { name: 'Main' });
-    const aboutLink = nav.getByRole('link', { name: 'About' });
+    await expect(nav.getByRole('link', { name: 'About' })).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute(
+      'href',
+      '/',
+    );
+    await expect(nav.getByRole('link', { name: 'Companies' })).toHaveAttribute(
+      'href',
+      '/companies',
+    );
+    const footer = page.getByRole('contentinfo');
+    const aboutLink = footer.getByRole('link', { name: 'About' });
     await expect(aboutLink).toHaveAttribute('href', '/about');
     await expect(aboutLink).toHaveAttribute('aria-current', 'page');
+    const privacyLink = footer.getByRole('link', { name: 'Privacy' });
+    await expect(privacyLink).toHaveAttribute('href', '/about#about-privacy');
+    await expect(privacyLink).not.toHaveAttribute('aria-current', 'page');
 
     await expect(
       page.getByText('This notice is a draft pending legal review.'),
     ).toBeVisible();
+    await expect(page.locator('[data-controller-details]')).toHaveText(
+      'Luis Fernando Cantón Balcázar',
+    );
     await expect(
       page.getByText('Operator details: added before launch.'),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
       page.getByText(
         /A posting we have not been able to check in the last 8 hours is hidden from the list/,
@@ -76,7 +93,7 @@ test('About page content, landmarks and absolute canonical at 1280 and 390', asy
       'index, follow',
     );
     console.log(
-      `[about] /about @${width}: h1="About ancora", main=1, About aria-current=page, canonical=${ORIGIN}/about`,
+      `[about] /about @${width}: h1="About ancora", main=1, contentinfo=1, footer About aria-current=page, controller="Luis Fernando Cantón Balcázar", canonical=${ORIGIN}/about`,
     );
   }
 });
@@ -124,12 +141,88 @@ test('320 px has no horizontal scroll on About', async ({ page }) => {
   console.log(`[about] 320 px: pageOverflow=${overflow}`);
 });
 
-test('About is reachable by keyboard from the header and navigation lands on /about', async ({
+test('footer Privacy lands the Privacy notice heading fully visible below the sticky header from About, a direct load and a job page at 1280 and 390', async ({
   page,
 }) => {
-  await page.goto('/?region=all');
-  const nav = page.getByRole('navigation', { name: 'Main' });
-  const aboutLink = nav.getByRole('link', { name: 'About' });
+  test.setTimeout(180_000);
+  const readLanding = () =>
+    page.evaluate(() => {
+      const heading = document.getElementById('about-privacy')!;
+      const header = document.querySelector<HTMLElement>('[data-site-header]')!;
+      const headingRect = heading.getBoundingClientRect();
+      const headerRect = header.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        headingRect.left + headingRect.width / 2,
+        headingRect.top + headingRect.height / 2,
+      );
+      return {
+        headingTop: headingRect.top,
+        headingBottom: headingRect.bottom,
+        headerBottom: headerRect.bottom,
+        viewportHeight: window.innerHeight,
+        hitHeading: Boolean(
+          hit && (hit === heading || heading.contains(hit)),
+        ),
+      };
+    });
+
+  for (const width of [1280, 390] as const) {
+    const height = width === 390 ? 844 : 900;
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const entry of ['about-click', 'direct-load', 'job-click'] as const) {
+        if (entry === 'direct-load') {
+          await page.goto('/about#about-privacy');
+        } else if (entry === 'about-click') {
+          await page.goto('/about');
+          await page
+            .getByRole('contentinfo')
+            .getByRole('link', { name: 'Privacy' })
+            .click();
+          await page.waitForURL('**/about#about-privacy');
+        } else {
+          await page.goto('/jobs/p1-senior-product-designer');
+          await page
+            .getByRole('contentinfo')
+            .getByRole('link', { name: 'Privacy' })
+            .click();
+          await page.waitForURL('**/about#about-privacy');
+        }
+        await expect(
+          page.getByRole('heading', { level: 2, name: 'Privacy notice' }),
+        ).toBeVisible();
+        await expect
+          .poll(async () => {
+            const landing = await readLanding();
+            return landing.headingTop - landing.headerBottom;
+          })
+          .toBeGreaterThanOrEqual(0);
+        const landing = await readLanding();
+        const label = `privacy anchor ${entry} @${width} ${colorScheme}`;
+        expect(
+          landing.headingTop,
+          `${label} heading top below header bottom`,
+        ).toBeGreaterThanOrEqual(landing.headerBottom);
+        expect(
+          landing.headingBottom,
+          `${label} heading bottom within viewport`,
+        ).toBeLessThanOrEqual(landing.viewportHeight);
+        expect(landing.hitHeading, `${label} heading not covered`).toBe(true);
+        console.log(
+          `[about] ${label}: headingTop=${Math.round(landing.headingTop)} headerBottom=${Math.round(landing.headerBottom)} headingBottom=${Math.round(landing.headingBottom)}/${landing.viewportHeight}`,
+        );
+      }
+    }
+  }
+});
+
+test('About is reachable by keyboard from the footer and navigation lands on /about with aria-current=page', async ({
+  page,
+}) => {
+  await page.goto('/jobs/p404-missing');
+  const footer = page.getByRole('contentinfo');
+  const aboutLink = footer.getByRole('link', { name: 'About' });
   await expect(aboutLink).toHaveAttribute('href', '/about');
 
   let reached = false;
@@ -140,7 +233,7 @@ test('About is reachable by keyboard from the header and navigation lands on /ab
       return (
         active instanceof HTMLAnchorElement &&
         active.getAttribute('href') === '/about' &&
-        active.closest('nav[aria-label="Main"]') !== null
+        active.closest('footer') !== null
       );
     });
     if (reached) break;
@@ -155,9 +248,11 @@ test('About is reachable by keyboard from the header and navigation lands on /ab
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'About ancora',
   );
-  await expect(aboutLink).toHaveAttribute('aria-current', 'page');
+  await expect(
+    page.getByRole('contentinfo').getByRole('link', { name: 'About' }),
+  ).toHaveAttribute('aria-current', 'page');
   console.log(
-    `[about] keyboard: reached header link "About" by Tab and Enter -> ${new URL(page.url()).pathname}, aria-current=page`,
+    `[about] keyboard: reached footer link "About" by Tab and Enter -> ${new URL(page.url()).pathname}, aria-current=page`,
   );
 });
 

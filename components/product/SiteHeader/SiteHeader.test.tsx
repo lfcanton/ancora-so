@@ -35,17 +35,12 @@ describe('SiteHeader', () => {
     expect(
       within(nav).getByRole('link', { name: 'Companies' }).getAttribute('href'),
     ).toBe('/companies');
-    expect(within(nav).getByRole('link', { name: 'About' }).getAttribute('href')).toBe(
-      '/about',
-    );
+    expect(within(nav).queryByRole('link', { name: 'About' })).toBeNull();
     expect(
       within(nav).getByRole('link', { name: 'Roles' }).getAttribute('aria-current'),
     ).toBe('page');
     expect(
       within(nav).getByRole('link', { name: 'Companies' }).getAttribute('aria-current'),
-    ).toBeNull();
-    expect(
-      within(nav).getByRole('link', { name: 'About' }).getAttribute('aria-current'),
     ).toBeNull();
 
     rerender(<SiteHeader current="companies" />);
@@ -56,13 +51,8 @@ describe('SiteHeader', () => {
       within(nav).getByRole('link', { name: 'Roles' }).getAttribute('aria-current'),
     ).toBeNull();
 
-    rerender(<SiteHeader current="about" />);
-    expect(
-      within(nav).getByRole('link', { name: 'About' }).getAttribute('aria-current'),
-    ).toBe('page');
-
     rerender(<SiteHeader current={null} />);
-    for (const label of ['Roles', 'Companies', 'About']) {
+    for (const label of ['Roles', 'Companies']) {
       expect(
         within(nav).getByRole('link', { name: label }).getAttribute('aria-current'),
       ).toBeNull();
@@ -142,7 +132,6 @@ describe('SiteHeader', () => {
       screen.getByRole('link', { name: 'ancora' }),
       screen.getByRole('link', { name: 'Roles' }),
       screen.getByRole('link', { name: 'Companies' }),
-      screen.getByRole('link', { name: 'About' }),
     ];
     for (const element of expected) {
       await user.tab();
@@ -151,7 +140,7 @@ describe('SiteHeader', () => {
   });
 
   test('pages without a rail keep a non-interactive spacer in the toggle slot', () => {
-    const { container } = render(<SiteHeader current="about" />);
+    const { container } = render(<SiteHeader current={null} />);
     expect(screen.queryByRole('button')).toBeNull();
     const spacer = container.querySelector('[data-site-header-spacer]');
     expect(spacer).not.toBeNull();
@@ -185,7 +174,7 @@ describe('SiteHeader', () => {
     const name = screen.getByRole('link', { name: 'Northstar Studio' });
     expect(name.textContent).toBe('Northstar Studio');
     expect(name.getAttribute('data-custom-link')).not.toBeNull();
-    expect(document.querySelectorAll('[data-custom-link]')).toHaveLength(4);
+    expect(document.querySelectorAll('[data-custom-link]')).toHaveLength(3);
   });
 
   test('adds one passive scroll listener and removes it on unmount', () => {
