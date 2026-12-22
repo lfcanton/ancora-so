@@ -222,9 +222,19 @@ export async function schemaSignature(client: Queryable, options: { singletons?:
       `SELECT sequencename, data_type, start_value, min_value, max_value, increment_by, cycle, cache_size
          FROM pg_sequences WHERE schemaname = 'public' AND $1::text[] IS NOT NULL ORDER BY 1`,
     ),
+    // Views by their full definition (D1b: visible_postings), and every function's volatility.
+    views: await q(
+      `SELECT c.relname, pg_get_viewdef(c.oid, true) AS def FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm') AND c.relname <> ALL($1::text[]) ORDER BY 1`,
+    ),
+    functionVolatility: await q(
+      `SELECT p.proname, p.provolatile, pg_get_function_result(p.oid) AS result FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND $1::text[] IS NOT NULL ORDER BY 1`,
+    ),
     singletons: options.singletons === false ? null : {
       snapshotPointer: (await client.query(`SELECT id, g, cut_at::text FROM snapshot_pointer`).catch(() => ({ rows: null }))).rows,
       activePolicyVersion: (await client.query(`SELECT id, version, field_policy FROM active_policy_version`).catch(() => ({ rows: null }))).rows,
+      visibilitySettings: (await client.query(`SELECT id, min_role_confidence::text, board_max_age::text FROM visibility_settings`).catch(() => ({ rows: null }))).rows,
     },
   };
   return JSON.stringify(parts, null, 1);

@@ -3474,3 +3474,62 @@ Fallback Checker (Gemini; Codex hit its usage limit; different model family from
 **Gates (re-review):** lint, typecheck, `npm test` 1420 passed (1 skipped, Postgres stopped), `check:stories` 50 of 50, `npm run test:db` 65 passed on PostgreSQL 17.12, `npm run db:generate` no drift, `npm run build` OK.
 
 **Unproven until L1 (Neon):** `fsync` is off and the C locale locally; connection limits, suspend and resume, and whether Neon lets the migration role create `unaccent` and `pg_trgm` and run `DROP EXTENSION` in the 0000 down. Concurrent migrators and the `FOR UPDATE` lease commit (C3) are for D5b and D6 to test. Local Postgres: PostgreSQL 17.12 installed with Homebrew (keg-only, no service), data in `.pgdata/` (git-ignored).
+
+## Row D1b (Checker, 2026-12-22)
+
+Fallback Checker (Gemini; Codex hit its usage limit; different model family from the Sonnet Builder). Full fresh review of uncommitted D1b work against `docs/briefs/row-d1b.md`, `docs/architecture.md` §3/§4.1/§4.2/§4.6, `docs/contracts.md` C1/C2/C4/C6, and `docs/research-marketing.md` §5.6. Read-only on code; this section is the only edit. Ignored `docs/playbook.md`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Exit 0, zero warnings |
+| `npm run typecheck` | Exit 0 |
+| `npm test -- --maxWorkers=2` | 114 files, 1,420 passed, 1 skipped (Postgres stopped; `*.db.test.ts` excluded) |
+| `npm run check:stories` | All 50 component file(s) have a sibling story |
+| `npm run db:generate` | 20 tables; "No schema changes, nothing to migrate" |
+| `npm run test:db` | 6 files, 116 passed on local PostgreSQL 17; started and stopped PID 5775 |
+| Independent scratch-DB probes (5 scratch DBs, all dropped; owned Postgres PID 6962 started and stopped via `scripts/pg-local.mjs`) | Fail-closed matrix (all 7 `input_hash` fields, `NaN`, missing `active_policy_version`, NULL booleans/tier, `jb.as_of` extremes, future receipt skew); Drizzle `select().from(visiblePostings)`; `jb_as_of()` `STABLE` in `REPEATABLE READ` vs `clock_timestamp()` and `pg.Pool` session leakage; 0003 down blocked by dependent view (no `CASCADE`); `EXPLAIN (ANALYZE, BUFFERS)` at 10k postings / 50k classifications (5 versions) with and without `classifications(version)` index; 4 view-condition mutations against test assertions |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D1b-1 | should | `db/migrations/0003_visible_postings.sql:106` | `b.last_healthy_fetch_at > jb_as_of() - s.board_max_age` has no upper bound. Probed live: a board with `last_healthy_fetch_at = now() + 2 hours` (or `jb.as_of` set in the past / `-infinity`) is returned as visible. C1's freshness skew rule (W11, backlog 124, `lib/freshness.ts:8-21`) hides receipts more than 5 minutes ahead of `now` everywhere, so `visible_postings` and public open-role reads would disagree under clock skew. Not in the D1b brief or amended §3, and web already hides > 5 min skew; add `AND b.last_healthy_fetch_at <= jb_as_of() + interval '5 minutes'` before D14a's C1 projection parity test. |
+| D1b-2 | should | `db/migrations/0003_visible_postings.sql:58,91` | `visible_postings` masks `company_logo_path` to `NULL` when `co.logo_blocked` is true (`:60`), but projects raw `c.summary` even when `allow_summary` is `false` (probed: no `ats_terms` row returns `allowSummary: false, summary: 'A great design role.'`). Matches D1a-7's caution on J102: if `allow_summary` is later switched off while stored summaries remain, D14a must null `summary` before writing `DetailBlob`, or mask `CASE WHEN coalesce(t.allow_summary, false) THEN c.summary ELSE NULL END` directly in the view so the boundary enforces J102. |
+| D1b-3 | should | `db/migrations/0003_visible_postings.sql:20`, `db/README.md:46`, `db/testing/populated.ts:220` | README and SQL comments lead with session-scoped `set_config('jb.as_of', ..., false)` instead of transaction-scoped `true` (`SET LOCAL`). Probed live with `pg.Pool({ max: 1 })`: a session-level setting leaks to the next pool checkout, whereas `true` auto-resets on commit/rollback. README guidance alone cannot guard production against a leaked session variable: prefer `SET LOCAL` in docs/tests, and have D14a assert `current_setting('jb.as_of', true)` is empty (or fail closed) before taking a production repeatable-read cut. |
+| D1b-4 | should | `db/migrations/0003_visible_postings.sql:96`, `db/schema/classifications.ts:132` | Builder's suggested index on `classifications (version)` is validated by scratch `EXPLAIN (ANALYZE, BUFFERS)` (500 companies, 800 boards, 10,000 postings, 50,000 classifications across 5 versions -> 3,247 visible): without it, the full snapshot scan loops `classifications_posting_version_uq` on `posting_id` only and discards 15,752 old-version rows (43.4 ms, 80,607 shared buffer hits); with `classifications (version)`, it reads only the active version and drops to 28.2 ms and 49,853 buffers (~38% fewer buffers, ~35% faster). Single-posting lookup is 0.114 ms either way. Nothing is quadratic; add the index when D10c/D14a introduces multiple versions and benchmarks real volumes. |
+| D1b-5 | note | `db/migrations/0003_visible_postings.sql:14-15`, `lib/data/schema.ts:16,151` | Like `snapshot_pointer` and `active_policy_version` (D1a-6), `visibility_settings` guards `DELETE` via row trigger but not `TRUNCATE` (view still fails closed to 0 rows if truncated). Changing `board_max_age` updates both visibility and `expires_at`, while `lib/data/schema.ts` `receiptWindowSchema` strictly asserts `expires_at - verified_at === 8 h`; the Builder already documented this contract coupling in `db/schema/visibility.ts:10-11` and `db/README.md:44`. |
+| D1b-6 | note | `db/migrations/0003_visible_postings.sql:43`, `db/README.md:59` | `classifications.family_facts` is deliberately omitted today (R1 `DetailBlob` has no field for it). Enabling a second family (`marketing`) with shared fields works by data alone with no migration; surfacing marketing-specific peek facts (`Channels`, `docs/research-marketing.md` §5.6) at J17 will need a small view update to project `family_facts`. |
+| D1b-7 | note | `db/reference.db.test.ts:89-102` | Confirmed `pg_get_viewdef('visible_postings', true)` contains no `"design"`, but `reference.db.test.ts`'s role-agnostic scan does not yet inspect view bodies (already noted in D1a-9). |
+
+### Judgement of the Builder's open points
+
+1. **Candidate boards (`b.tier = 'active'` only)** — **Accept** (decided by Lead and amended in `docs/architecture.md` §3). Per §4.1, any board with a possibly-in-scope title is promoted to `active` in the same run; `candidate`, `watching`, `dormant`, and `gone` boards stay hidden.
+2. **`suspect` not a lifecycle** — **Accept**. `suspect` is a fetch outcome (`fetches.outcome`, C2), not a posting lifecycle (`open | missing | closed`); prolonged suspect fetches stop renewing `last_healthy_fetch_at` and drop out naturally at 8 h.
+3. **Reopen behaviour** — **Accept**. Reopening an unchanged posting with the same id shows it again if its classification still matches `active_policy_version` and `input_hash`; if either changed while closed, it stays hidden until reclassified (§4.2, C6).
+4. **`apply_url` exposure** — **Accept**. Needed by D14a to populate `DetailBlob.locations[].apply_url` (C1 click-out amendment; `url` is fallback when null); web never queries Postgres and `ResultsBlob` never carries it. Because `postings.apply_url` has no DB check, D2 adapters and D14a (`applyUrlSchema`) must enforce `https`-only and reject URLs with credentials.
+5. **`field_policy` not applied in the view** — **Accept** (confirmed in amended §3). Disabling a field turns it to "Not stated" without hiding the posting; D14a reads `active_policy_version` in the same repeatable-read transaction and applies `field_policy` (and derives `summary_confident` from `field_meta`).
+6. **Extra C2 conditions (`tier = 'active'` covering `gone`, `NOT blocked_by_robots`)** — **Accept**. Required by C2 (`docs/contracts.md:57,59`) and matches amended §3.
+
+### Checked and fine
+
+- **Fail closed and uniqueness.** Every join is on a primary or unique key (`visibility_settings`, `active_policy_version`, `classifications (posting_id, version)`, `postings.id`, `boards.id`, `companies.id`, `role_taxonomy (family, role)`, `ats_terms.ats`), making duplicate rows per posting impossible across arbitrary version counts. Probed all negative conditions (`missing`/`closed`, no classification, `pending`, stale/unknown version, `input_hash` change across all 7 fields, disabled taxonomy, confidence < threshold / `NULL` / `NaN`, 8 h and 8 h + 1 s vs 7 h 59 min, all 4 non-active tiers, `blocked_by_robots`, blocked company, missing settings or pointer row, `NULL` booleans/tier, malformed/whitespace `jb.as_of` raising `22007`): all fail closed.
+- **Controlled clock.** `jb_as_of()` is `STABLE` SQL (`provolatile = 's'`), returns `now()` (transaction start) fixed across a `REPEATABLE READ` transaction while `clock_timestamp()` advances, and returns real time when unset or `''`.
+- **Columns and Drizzle parity.** All 48 columns in `visible_postings` cover D14a's `ResultRow`, `DetailBlob`, `card_id` (`cluster_key`), `verified_at`, `expires_at`, and `policy_version`; all internal/raw/lease/health/cost columns (`desc_excerpt`, `desc_hash`, `input_hash`, `external_id`, `*_raw` except renamed `title`/`department`, `cost_usd`, etc.) are absent. `db/schema/visibility.ts` `.existing()` declaration matches column names, order, SQL types, and effective nullability, and live `drizzle(client).select().from(visiblePostings)` works.
+- **Thresholds and migrations.** `min_role_confidence` (0.800) and `board_max_age` (8 h) live in `visibility_settings` with working `DELETE`, duplicate, `id=false`, range/`NaN`, and `> 0` checks; changing them changes visibility and `expires_at`. `0003` cleanly separates generated DDL from hand-written SQL, runs cleanly up/down on empty and populated 0002 databases with exact catalog and data preservation, has no `CASCADE` (probed: a dependent view blocks rollback with `2BP01`), and `db:generate` shows zero drift.
+- **Role-agnostic and test quality.** Enabling `marketing` by inserts alone shows rows with no schema change. `db/visibleView.db.test.ts` asserts real visibility outcomes (not SQL text), covers tiers, input-hash edits, and reopens; 4 live view mutations (dropping `input_hash`, `tier = 'active'`, `role_confidence`, `blocked_by_robots`) each broke their matching test assertions. Scope is clean (`db/` only; `lib/`, `components/`, `app/`, `prototypes/`, and `docs/` untouched apart from the ignored `docs/playbook.md`).
+
+**Verdict: ACCEPTED** (0 must, 4 should, 3 note).
+
+## Row D1b (Lead acceptance, 2026-12-22)
+
+**Verdict: ACCEPTED** (full review by the fallback Checker, 0 must, 4 should). The shoulds are in the backlog (158 to 161); backlog 157 holds the D14a notes from the Builder.
+
+**Fallback (CLAUDE.md J87):** Codex `gpt-6.2-sol` was tried first and failed in its first minute (usage limit still reached); the review ran on Gemini (Antigravity `gemini-4-neon`, reported as `gemini-4-neon-high`), a different family than the Sonnet Builder.
+
+**Times (J88, thread createdAt/updatedAt, UTC, 2026-12-22):** Builder 12:41 to 12:48 (7 min); Lead change (view requires `tier = 'active'`, decided from architecture 4.1) 12:47 to 12:50 (3 min); Codex Checker attempt 12:49 to 12:50 (failed); Gemini Checker 12:50 to 12:56 (6 min). Brief to accepted about 20 min with the Lead's reading.
+
+**Gates:** lint, typecheck, `npm test` 1420 passed (1 skipped, no Postgres), `check:stories` 50 of 50, `npm run test:db` 116 passed, `db:generate` no drift.
+
+**Lead decisions recorded.** (1) The view requires `board.tier = 'active'` (architecture §4.1), plus not `blocked_by_robots` and not `gone` via the tier (C2). (2) Candidate, watching and dormant boards never show. (3) Suspect is a fetch outcome, not a lifecycle (open, missing, closed). (4) A reopened posting with unchanged input shows again at once; with changed input it stays hidden until reclassified. (5) `apply_url` is exposed (C1 click-out) and sanitised in D14a. (6) `field_policy` (AC-Q6) is applied in D10/D14a, not in the view. `docs/architecture.md` §3 amended to match.

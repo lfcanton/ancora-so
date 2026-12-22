@@ -7,3 +7,4 @@ export * from './policy.ts';
 export * from './postings.ts';
 export * from './requests.ts';
 export * from './spend.ts';
+export * from './visibility.ts';

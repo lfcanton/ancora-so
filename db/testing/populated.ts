@@ -52,8 +52,11 @@ export const POPULATED_INPUT_HASH = computeInputHash(POSTING_HASH_INPUT);
  * `companyDomain` is the one value that differs: 0000's schema accepts a mixed-case domain
  * (which 0001 normalises), 0001's schema does not.
  */
-async function populateWithCurrentFlag(client: Queryable, companyDomain: string): Promise<void> {
+async function populateWithCurrentFlag(client: Queryable, companyDomain: string, withFlag = true): Promise<void> {
   const q = (text: string, values?: unknown[]) => client.query(text, values);
+  // 0000 and 0001 have `classifications.is_current`, 0002 dropped it (D1a-1).
+  const flagColumn = withFlag ? ', is_current' : '';
+  const flag = (value: boolean) => (withFlag ? `, ${value}` : '');
   await q(`INSERT INTO role_taxonomy (family, role, enabled) VALUES ('design', 'product', true), ('design', 'research', true), ('marketing', 'growth', false)`);
   await q(`INSERT INTO ats_terms (ats, allow_summary, terms_checked_at, notes) VALUES ('greenhouse', false, NULL, 'seeded off'), ('lever', true, '2026-12-01T00:00:00Z', 'checked')`);
   await q(
@@ -94,19 +97,19 @@ async function populateWithCurrentFlag(client: Queryable, companyDomain: string)
   await q(
     `INSERT INTO classifications (id, posting_id, version, input_hash, status, role_family, role, role_confidence, track,
                                   experience_min, experience_max, languages, visa, key_skills, seniority, work_mode,
-                                  salary_min, salary_max, salary_currency, salary_period, field_meta, cost_usd, is_current)
+                                  salary_min, salary_max, salary_currency, salary_period, field_meta, cost_usd${flagColumn})
      VALUES (1, 1, 'rules-1', $1, 'classified', 'design', 'product', 0.97, 'ic', 3, 6, ARRAY['en','de'], 'sponsors',
              ARRAY['figma','research'], 'senior', 'hybrid', 75000, 90000, 'EUR', 'year',
-             '{"role": {"source": "rule", "confidence": 0.97}}', 0.000123, true)`,
+             '{"role": {"source": "rule", "confidence": 0.97}}', 0.000123${flag(true)})`,
     [POPULATED_INPUT_HASH],
   );
   // The three states the old flag could be in besides "current at the active version" (D1a-1):
   // an older version of the same posting (not current, not at the active version), and a row
   // flagged current for another posting at a version the pointer does not name.
   await q(
-    `INSERT INTO classifications (id, posting_id, version, input_hash, status, track, field_meta, cost_usd, is_current)
-     VALUES (2, 1, 'rules-0', $1, 'pending', 'not_stated', '{}', 0.000050, false),
-            (3, 2, 'rules-2', $2, 'pending', 'ic', '{}', 0, true)`,
+    `INSERT INTO classifications (id, posting_id, version, input_hash, status, track, field_meta, cost_usd${flagColumn})
+     VALUES (2, 1, 'rules-0', $1, 'pending', 'not_stated', '{}', 0.000050${flag(false)}),
+            (3, 2, 'rules-2', $2, 'pending', 'ic', '{}', 0${flag(true)})`,
     [POPULATED_INPUT_HASH, computeInputHash({ titleRaw: 'UX Researcher' })],
   );
   await q(`INSERT INTO recheck_requests (id, posting_id, status, ip_hash) VALUES (1, 1, 'pending', '0123456789abcdef')`);
@@ -126,6 +129,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   // Mixed-case domain with a trailing blank: exactly what 0001 must normalise.
   '0000_init': (client) => populateWithCurrentFlag(client, 'Example.COM '),
   '0001_company_domain_normalised': (client) => populateWithCurrentFlag(client, 'example.com'),
+  // The schema of 0002 has no stored flag; the same rows otherwise.
+  '0002_classification_current_from_pointer': (client) => populateWithCurrentFlag(client, 'example.com', false),
 };
 
 export const verify: Record<string, Verify> = {
@@ -198,5 +203,29 @@ export const verify: Record<string, Verify> = {
         [POPULATED_INPUT_HASH.replace(/^./, 'f')],
       ),
     ).rejects.toMatchObject({ code: '23505', constraint: 'classifications_posting_version_uq' });
+  },
+
+  '0003_visible_postings': async ({ client, before, after }) => {
+    // 0003 only adds objects: every table that existed is byte-for-byte what it was, and the one
+    // new table is the single-row settings table holding its initial values.
+    expect([...after.keys()].sort()).toEqual([...before.keys(), 'visibility_settings'].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    const settings = await client.query(`SELECT id, min_role_confidence::text, board_max_age::text FROM visibility_settings`);
+    expect(settings.rows).toEqual([{ id: true, min_role_confidence: '0.800', board_max_age: '08:00:00' }]);
+    // The populated posting 1 (open, classified at the active version 'rules-1' with a matching
+    // input hash, role design/product enabled at 0.97, board fetched 2026-12-20 10:00Z) is visible
+    // two hours after that fetch and not nine hours after it. Posting 2 (closed) never is.
+    await client.query(`SELECT set_config('jb.as_of', '2026-12-20T12:00:00Z', false)`);
+    const visible = await client.query(`SELECT posting_id::text, policy_version,
+        to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') AS verified_at,
+        to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') AS expires_at FROM visible_postings ORDER BY posting_id`);
+    expect(visible.rows).toEqual([
+      { posting_id: '1', policy_version: 'rules-1', verified_at: '2026-12-20T10:00:00', expires_at: '2026-12-20T18:00:00' },
+    ]);
+    await client.query(`SELECT set_config('jb.as_of', '2026-12-20T19:00:00Z', false)`);
+    expect((await client.query(`SELECT posting_id FROM visible_postings`)).rows).toEqual([]);
+    await client.query(`SELECT set_config('jb.as_of', '', false)`);
   },
 };

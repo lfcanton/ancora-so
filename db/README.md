@@ -22,6 +22,7 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 - `migrations/NNNN_name.sql` + `NNNN_name.down.sql`: reviewable plain SQL. `0000_init.sql` is drizzle-kit output plus hand-written extensions (with a `migration_extensions` marker so the rollback drops only the extensions 0000 itself installed), triggers and the two single-row inserts; later migrations are generated, then edited into stages (backfill → add constraint `NOT VALID` → validate). `meta/` is drizzle-kit's snapshot, needed for the next `db:generate`.
 - `migrate.ts`: our runner. drizzle-kit's migrator has no rollback, so each migration runs in one transaction with its row in `schema_migrations`. Files must be contiguous from `0000`, one `down` per `up`.
 - "Current" classification is derived (0002): `classifications.version = active_policy_version.version`; activation and rollback are one UPDATE of the pointer row. There is no `is_current` column.
+- `visible_postings` (0003) is hand-written SQL, declared `.existing()` in `schema/visibility.ts` so drizzle-kit never touches it; `visibility_settings` is a normal table there.
 - `inputHash.ts`: `postings.input_hash` (C6, plus the department).
 - `seed.ts`: reference data. `testing/`: helpers used by the `*.db.test.ts` files.
 
@@ -29,6 +30,34 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 
 1. Change `db/schema/*.ts`. 2. `npm run db:generate -- --name what_it_does`. 3. Edit the SQL into stages if it touches existing rows, and write `NNNN_name.down.sql`. 4. In `db/testing/populated.ts` add data for the schema **before** the new migration (`populate`) and checks for the migration itself (`verify`, or `'schema-only'`); `npm run test:db` fails until you do. 5. `npm run db:generate` must then report "No schema changes".
 
+## The visibility rule: `visible_postings` (row D1b, migration 0003)
+
+The ONE rule (principle 6): the snapshot builder (D14a) reads postings only through this view. A posting is visible only if **all** hold (a missing row anywhere means invisible):
+
+1. `postings.lifecycle = 'open'`.
+2. Its **current** classification (`classifications.version = active_policy_version.version`, C6) has `status = 'classified'` and `input_hash` equal to the posting's current `input_hash` (an edited posting is hidden until reclassified). At most one row per posting by the unique `(posting_id, version)`.
+3. Its `(role_family, role)` is `enabled` in `role_taxonomy` (a family is switched on by data, J17).
+4. `role_confidence >= visibility_settings.min_role_confidence` (0.8; a NULL confidence fails).
+5. `boards.last_healthy_fetch_at > jb_as_of() - visibility_settings.board_max_age` (8 h, strictly younger).
+6. The board is `tier = 'active'` and not `blocked_by_robots` (C2), and the company is not `blocked`. Why `active` and not just "not gone": every visible posting comes from an active board (architecture §4.1), and the tier machine promotes a board to active in the same run a possibly-in-scope title is seen, so a `candidate`, `watching`, `dormant` or `gone` board has nothing in scope to show.
+
+**Thresholds, one place:** the single row of `visibility_settings` (`min_role_confidence`, `board_max_age`). `UPDATE` it and the view follows; no migration. `expires_at = verified_at + board_max_age`; the C1 zod schema still asserts 8 h, so changing it is a contract change too.
+
+**Controlled clock (GB-12):** `jb_as_of()` is `coalesce(nullif(current_setting('jb.as_of', true), '')::timestamptz, now())`. Only the pipeline and test sessions set it (`SELECT set_config('jb.as_of', '2026-12-22T10:00:00Z', false)`, or `true` for one transaction). **Production sessions must not set `jb.as_of`**: without it the view uses the real transaction start time, which is also what C1's repeatable-read cut wants. The web never connects to Postgres.
+
+**Columns** (what the C1 builder needs, nothing else; typed in `db/schema/visibility.ts`):
+
+| Columns | Why |
+|---|---|
+| `posting_id`, `board_id`, `company_id`, `policy_version` | identity, receipts per board, company join, the version it was classified under (C6 fence) |
+| `title`, `url`, `apply_url`, `department`, `ats_posted_at`, `first_seen_at`, `cluster_key`, `source` (= `boards.ats`) | result row and detail blob fields; `apply_url` is the click-out target (C1) and `cluster_key` feeds `card_id` (C4) |
+| `company_name`, `company_logo_path` (NULL when `logo_blocked`), `company_industry` | result row (`company`, `logo`, `industry`); a blocked logo hides without hiding the role (R7) |
+| `allow_summary` | `ats_terms.allow_summary`, false when the source has no row (J102) |
+| `verified_at`, `expires_at` | the receipt (C1) |
+| `role_family`, `role`, `track`, `seniority`, `employment_type`, `work_mode`, `remote_regions`, `remote_countries`, `countries`, `city_ids`, salary (4), `experience_min/max`, `languages`, `visa`, `relocation`, `tools`, `remote_hours`, `key_skills`, `reports_to`, `portfolio`, `interview_process`, `equity`, `apply_by`, `summary`, `focus_tags`, `field_meta` | the classified fields the results and detail blobs carry (J37, J39, J49); `field_meta` carries per-field source and confidence (AC-Q4, `summary_confident`) |
+
+**Left out on purpose:** `desc_excerpt`, `desc_hash`, `input_hash`, `external_id`, the `*_raw` posting columns, `last_seen_at`, `miss_count`, `closed_at`, the classification `id`/`status`/`role_confidence`/`cost_usd`/`created_at`, `family_facts`, and every lease, health and counter column of `boards`. `active_policy_version.field_policy` is not joined: the builder reads the pointer row in the same transaction.
+
 ## Not here
 
-`visible_postings` is row D1b. `alerts` and `alert_sends` (R2) and `robots_cache` are not built (no columns specified yet). The Neon-specific behaviour (connection limits, extension availability, suspend) is unproven here and is rechecked at L1.
+`alerts` and `alert_sends` (R2) and `robots_cache` are not built (no columns specified yet). The Neon-specific behaviour (connection limits, extension availability, suspend) and the view's performance on a large table are unproven here and are rechecked at L1 and benchmarked in D14a.
