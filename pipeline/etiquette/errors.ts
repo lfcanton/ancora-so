@@ -1,0 +1,22 @@
+/** The two typed failures of the limiter. Pure; nothing here reads a clock. */
+
+/** An `AbortError` like the one a real `fetch` rejects with when its signal aborts. */
+export function abortError(): Error {
+  return new DOMException('This operation was aborted', 'AbortError');
+}
+
+export function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
+}
+
+/** `acquire` on a parked host rejects at once with this; the host is free again at `until`. */
+export class HostParkedError extends Error {
+  readonly host: string;
+  readonly until: Date;
+  constructor(host: string, until: Date) {
+    super(`${host} is parked until ${until.toISOString()}`);
+    this.name = 'HostParkedError';
+    this.host = host;
+    this.until = until;
+  }
+}

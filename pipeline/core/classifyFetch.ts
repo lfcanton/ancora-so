@@ -10,7 +10,7 @@
  *   observations at least 24 h apart, reset by a healthy fetch). This function only reports
  *   what ONE observation says about them: `comparable` (board, pagination total, validation
  *   flag, count), `notFoundCountsTowardGone` and `resetsNotFoundCount`.
- * - D3 owns permits, the robots cache and the real clock; D4 owns the board tier machine and
+ * - D3 owns permits (D3a, `pipeline/etiquette`), the robots cache (D3b) and the real clock; D4 owns the board tier machine and
  *   `gone` itself; D5a owns the lifecycle machine that `applyMisses` feeds.
  * - Nothing here reads a clock, a random source or the network: time comes from the
  *   observation (`observedAt`), jitter from `policy.jitterFraction`.
@@ -27,8 +27,13 @@ import { DEFAULT_POLICY, type FetchPolicy } from './policy.ts';
 import { parseRetryAfter } from './retryAfter.ts';
 import { listedPostings, validatePostings, type ValidationIssue } from './validate.ts';
 
-/** The four outcomes the `fetches` table stores, plus the two that change no fetch row (C2). */
-export const FETCH_OUTCOMES = ['healthy', 'suspect', 'failed', 'not_found', 'defer', 'blocked'] as const;
+/**
+ * The four outcomes the `fetches` table stores, plus three that write NO fetch row: `defer`
+ * (robots refresh failed, or the host is parked or its breaker is open), `blocked` (robots
+ * disallows) and `aborted` (the shard budget or a caller's signal ended the fetch). The
+ * `fetches` check constraint in `db/schema/boards.ts` is deliberately not widened for them.
+ */
+export const FETCH_OUTCOMES = ['healthy', 'suspect', 'failed', 'not_found', 'defer', 'blocked', 'aborted'] as const;
 export type FetchOutcome = (typeof FETCH_OUTCOMES)[number];
 
 export const REASONS = [
@@ -45,6 +50,8 @@ export const REASONS = [
   'rate_limited',
   'rate_limited_parked',
   'rate_limited_no_retry_after',
+  'service_unavailable_retry_after',
+  'service_unavailable_parked',
   'server_error',
   'timeout',
   'network_error',
@@ -53,6 +60,9 @@ export const REASONS = [
   'not_found_unconfirmed',
   'robots_refresh_failed',
   'robots_disallowed',
+  'aborted',
+  'host_parked',
+  'host_breaker_open',
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -63,10 +73,18 @@ export type RetryPlan =
   | { readonly kind: 'refetch_suspect'; readonly afterMs: number }
   /** The 2 h / 6 h / 24 h ladder, jitter included. `step` is 1, 2 or 3. */
   | { readonly kind: 'backoff'; readonly step: 1 | 2 | 3; readonly afterMs: number }
-  /** 429: the FULL `Retry-After` (floored, never capped). */
+  /**
+   * 429, or a 503 with a valid `Retry-After` (C2 amendment f): the larger of the ladder step
+   * (jitter included) and the FULL header (floored, never capped). The host itself is parked for
+   * the header window alone (`parkHost`).
+   */
   | { readonly kind: 'retry_after'; readonly afterMs: number; readonly until: Date }
-  /** 429 with `Retry-After` beyond 24 h: the board is parked and reported. */
+  /** The same with a `Retry-After` beyond 24 h: the board is parked and reported. */
   | { readonly kind: 'park_board'; readonly afterMs: number; readonly until: Date }
+  /** The fetch was aborted (C2 amendment e): the board keeps its `next_due_at` and goes first next run. */
+  | { readonly kind: 'keep_due' }
+  /** The host is parked or its breaker is open: skip the board until the host is available again. */
+  | { readonly kind: 'after_host'; readonly until: Date }
   /** A definitive 404 or 410: look again after the `gone` spacing. */
   | { readonly kind: 'recheck_not_found'; readonly afterMs: number }
   /** robots.txt refresh failed: no feed fetch until the refresh succeeds. */
@@ -106,9 +124,9 @@ export interface FetchClassification {
   readonly resetsNotFoundCount: boolean;
   /** robots now disallows our path: suppress the board's postings (`boards.blocked_by_robots`). */
   readonly suppressPostings: boolean;
-  /** 429: park the host for the whole window; the caller also releases that host's in-flight permits (C2). */
+  /** 429, or a 503 with a valid `Retry-After`: park the host for the header window (C2); the limiter releases its in-flight permits. */
   readonly parkHost: { readonly host: string; readonly until: Date } | null;
-  /** 429 with `Retry-After` above 24 h: park the BOARD (C2). */
+  /** 429 or 503 with `Retry-After` above 24 h: park the BOARD (C2). */
   readonly parkBoard: boolean;
   /** The caller must report this observation (a parked board). */
   readonly report: boolean;
@@ -253,15 +271,24 @@ function until(observedAt: Date, afterMs: number): Date {
   return new Date(observedAt.getTime() + afterMs);
 }
 
-function classifyRateLimited(
+/**
+ * 429, and a 503 that carries a VALID `Retry-After` (C2 amendments e/f). The board's retry is
+ * `max(ladder step with jitter, header)` where the header is floored at `minRateLimitWaitMs`;
+ * the HOST is parked for the header window itself (floored). A header above `parkAfterMs` parks
+ * the board and reports it. A 429 without a usable header keeps the ladder; so does a 503
+ * (handled by the caller, which only comes here for a valid header).
+ */
+function classifyRetryAfter(
+  status: 429 | 503,
   result: Extract<FetchResult, { kind: 'http_error' }>,
   obs: FetchObservation,
   board: BoardRef,
   policy: FetchPolicy,
 ): FetchClassification {
   const retryAfter = parseRetryAfter(result.retryAfterRaw, obs.observedAt);
+  const plan = backoff(board, policy);
   if (retryAfter.kind !== 'delay') {
-    const plan = backoff(board, policy);
+    // Only a 429 gets here (a 503 without a valid header is an ordinary server error).
     return build({
       outcome: 'failed',
       reason: 'rate_limited_no_retry_after',
@@ -270,18 +297,22 @@ function classifyRateLimited(
       parkHost: { host: board.host, until: until(obs.observedAt, plan.afterMs) },
     });
   }
-  // The FULL header is honoured: it is floored, and clamped only so the date is representable.
-  const afterMs = Math.min(Math.max(retryAfter.ms, policy.minRateLimitWaitMs), policy.maxDelayMs);
+  // The FULL header is honoured: floored, and clamped only so the date is representable.
+  const headerMs = Math.min(Math.max(retryAfter.ms, policy.minRateLimitWaitMs), policy.maxDelayMs);
+  const afterMs = Math.max(plan.afterMs, headerMs);
   const wakeAt = until(obs.observedAt, afterMs);
+  const hostUntil = until(obs.observedAt, headerMs);
   const parked = retryAfter.ms > policy.parkAfterMs;
+  const reason: Reason =
+    status === 429 ? (parked ? 'rate_limited_parked' : 'rate_limited') : parked ? 'service_unavailable_parked' : 'service_unavailable_retry_after';
   return build({
     outcome: 'failed',
-    reason: parked ? 'rate_limited_parked' : 'rate_limited',
+    reason,
     detail: parked
-      ? `429 with Retry-After beyond ${policy.parkAfterMs} ms: board parked until ${wakeAt.toISOString()}`
-      : `429: wait the full Retry-After (${afterMs} ms)`,
+      ? `${status} with Retry-After beyond ${policy.parkAfterMs} ms: board parked until ${wakeAt.toISOString()}`
+      : `${status}: wait the larger of the ladder step (${plan.afterMs} ms) and the full Retry-After (${headerMs} ms)`,
     retry: parked ? { kind: 'park_board', afterMs, until: wakeAt } : { kind: 'retry_after', afterMs, until: wakeAt },
-    parkHost: { host: board.host, until: wakeAt },
+    parkHost: { host: board.host, until: hostUntil },
     parkBoard: parked,
     report: parked,
   });
@@ -294,7 +325,10 @@ function classifyHttpError(
   policy: FetchPolicy,
 ): FetchClassification {
   const status = result.status;
-  if (status === 429) return classifyRateLimited(result, obs, board, policy);
+  if (status === 429) return classifyRetryAfter(429, result, obs, board, policy);
+  if (status === 503 && parseRetryAfter(result.retryAfterRaw, obs.observedAt).kind === 'delay') {
+    return classifyRetryAfter(503, result, obs, board, policy);
+  }
   if (status === 404 || status === 410) {
     if (result.definitiveNotFound === true) {
       return build({
@@ -342,6 +376,26 @@ export function classifyFetch(
         reason: 'robots_refresh_failed',
         detail: 'robots.txt refresh failed and the cached rules are expired: no feed fetch until it succeeds',
         retry: { kind: 'after_robots_refresh' },
+      });
+    case 'aborted':
+      return build({
+        outcome: 'aborted',
+        reason: 'aborted',
+        detail: 'the fetch was aborted (shard budget or caller): not a failure, the board keeps its due time',
+        retry: { kind: 'keep_due' },
+      });
+    case 'host_unavailable':
+      if (!(result.until instanceof Date) || !Number.isFinite(result.until.getTime())) {
+        return failed('inconsistent_result', 'a host_unavailable result without a valid end time', board, policy);
+      }
+      return build({
+        outcome: 'defer',
+        reason: result.reason === 'breaker_open' ? 'host_breaker_open' : 'host_parked',
+        detail:
+          result.reason === 'breaker_open'
+            ? `the circuit breaker of ${board.host} is open until ${result.until.toISOString()}: the board is skipped, nothing about it changed`
+            : `${board.host} is parked until ${result.until.toISOString()}: the board is skipped, nothing about it changed`,
+        retry: { kind: 'after_host', until: result.until },
       });
     case 'robots_blocked':
       return build({

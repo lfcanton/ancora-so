@@ -1,7 +1,8 @@
 /**
- * Test doubles for `FetchContext` (D2: "interfaces only, plus fakes for tests"). D3 replaces
- * the permit and robots fakes with the real ones; D7 and later adapters use these in their
- * fixture tests. Deterministic: the clock only moves when a test moves it.
+ * Test doubles for `FetchContext` (D2: "interfaces only, plus fakes for tests"). D3a added the
+ * real limiter (`pipeline/etiquette`); D7 and later adapters use these in their fixture tests.
+ * Deterministic: the clock only moves when a test moves it, and `fakeFetch` honours `signal`
+ * the way a real `fetch` does (it rejects with the signal's reason).
  */
 import type { BoardRef, FetchContext, FetchLike, HostPermits, PermitHandle, RobotsDecision, RobotsGate } from './adapter.ts';
 
@@ -30,20 +31,47 @@ export interface FakeRoute {
   readonly body?: string;
   /** Reject with this error instead of answering (a network failure; name "TimeoutError" is a timeout). */
   readonly error?: Error;
+  /** Never answer: the request stays open until `signal` aborts, then rejects with the signal's reason. */
+  readonly hang?: boolean;
 }
 
-/** `fetch` that answers from a table keyed by URL, records every call and never touches the network. */
-export function fakeFetch(routes: Readonly<Record<string, FakeRoute>>): FetchLike & { readonly calls: string[] } {
+/** An `AbortError` like the one a real `fetch` rejects with when its signal aborts without a reason. */
+export function abortError(): Error {
+  return new DOMException('This operation was aborted', 'AbortError');
+}
+
+/**
+ * `fetch` that answers from a table keyed by URL, records every call (and the `init` it got) and
+ * never touches the network. A route may be a list: each call takes the next entry and the last
+ * one repeats. An already-aborted `signal` rejects before anything is recorded as answered.
+ */
+export function fakeFetch(
+  routes: Readonly<Record<string, FakeRoute | readonly FakeRoute[]>>,
+): FetchLike & { readonly calls: string[]; readonly inits: (RequestInit | undefined)[] } {
   const calls: string[] = [];
-  const impl = async (input: string | URL): Promise<Response> => {
+  const inits: (RequestInit | undefined)[] = [];
+  const used = new Map<string, number>();
+  const impl = async (input: string | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     calls.push(url);
-    const route = routes[url];
+    inits.push(init);
+    const signal = init?.signal ?? undefined;
+    if (signal?.aborted) throw signal.reason ?? abortError();
+    const entry = routes[url];
+    const route = Array.isArray(entry) ? entry[Math.min(used.get(url) ?? 0, entry.length - 1)] : (entry as FakeRoute | undefined);
+    used.set(url, (used.get(url) ?? 0) + 1);
     if (!route) return new Response('not found', { status: 404 });
+    if (route.hang) {
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason ?? abortError()), { once: true });
+      });
+    }
     if (route.error) throw route.error;
-    return new Response(route.body ?? '', { status: route.status ?? 200, headers: route.headers });
+    const status = route.status ?? 200;
+    const noBody = status === 101 || status === 204 || status === 205 || status === 304;
+    return new Response(noBody ? null : (route.body ?? ''), { status, headers: route.headers });
   };
-  return Object.assign(impl, { calls });
+  return Object.assign(impl, { calls, inits });
 }
 
 export interface FakePermits extends HostPermits {
@@ -60,11 +88,19 @@ export function fakePermits(): FakePermits {
     acquired,
     released,
     parked,
-    async acquire(host): Promise<PermitHandle> {
+    async acquire(host, signal): Promise<PermitHandle> {
+      if (signal.aborted) throw signal.reason ?? abortError();
       acquired.push(host);
-      return { release: () => void released.push(host) };
+      let done = false;
+      return {
+        async release() {
+          if (done) return;
+          done = true;
+          released.push(host);
+        },
+      };
     },
-    park(host, until) {
+    async park(host, until) {
       parked.push({ host, until });
     },
   };

@@ -11,6 +11,8 @@
  *   7  board becomes gone                 (D4 / D5b)     -> R7: only the single-observation signal is tested here
  *   8  robots refresh failed, expired     defer          -> R8
  *   9  robots now disallows               blocked        -> R9
+ *  D3a (C2 amendments e, f): aborted -> R10; host parked or breaker open -> R11;
+ *      429 and 503 with Retry-After: max(ladder, header) -> R4 and R12
  */
 import { describe, expect, test } from 'vitest';
 import type { BoardRef, FetchResult } from './adapter.ts';
@@ -112,7 +114,10 @@ const cases: Case[] = [
   // ---- Row 5: 5xx, timeout, network ----------------------------------------------------
   { id: 'R5-500', name: '500', result: httpError(500), expect: { ...FAILED, reason: 'server_error', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
   { id: 'R5-502', name: '502', result: httpError(502), expect: { ...FAILED, reason: 'server_error' } },
-  { id: 'R5-503-with-header', name: '503 with a Retry-After keeps the ladder (C2 says backoff)', result: httpError(503, { retryAfterRaw: '5' }), expect: { ...FAILED, reason: 'server_error', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
+  { id: 'R5-503-bare', name: '503 without a Retry-After is the ordinary ladder', result: httpError(503), expect: { ...FAILED, reason: 'server_error', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR }, parkHost: null } },
+  { id: 'R5-503-invalid-header', name: '503 with an unusable Retry-After is the ordinary ladder, and parks nothing', result: httpError(503, { retryAfterRaw: 'soon' }), expect: { ...FAILED, reason: 'server_error', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR }, parkHost: null } },
+  { id: 'R5-500-with-header', name: '500 with a Retry-After ignores it (only 429 and 503 honour it)', result: httpError(500, { retryAfterRaw: '600' }), expect: { ...FAILED, reason: 'server_error', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR }, parkHost: null } },
+  { id: 'R5-502-with-header', name: '502 with a Retry-After is the ordinary ladder', result: httpError(502, { retryAfterRaw: '600' }), expect: { ...FAILED, reason: 'server_error', parkHost: null } },
   { id: 'R5-599', name: '599', result: httpError(599), expect: { ...FAILED, reason: 'server_error' } },
   { id: 'R5-timeout', name: 'timeout', result: { kind: 'transport_error', error: 'timeout', message: '20 s' }, expect: { ...FAILED, reason: 'timeout' } },
   { id: 'R5-network', name: 'network error', result: { kind: 'transport_error', error: 'network', message: 'ECONNRESET' }, expect: { ...FAILED, reason: 'network_error' } },
@@ -144,6 +149,24 @@ const cases: Case[] = [
   // ---- Rows 8 and 9: robots -------------------------------------------------------------
   { id: 'R8-defer', name: 'robots refresh failed and cached rules expired', result: { kind: 'robots_refresh_failed' }, expect: { outcome: 'defer', reason: 'robots_refresh_failed', receiptAdvance: false, applyMisses: false, retry: { kind: 'after_robots_refresh' }, notFoundCountsTowardGone: false, suppressPostings: false, resetsNotFoundCount: false } },
   { id: 'R9-blocked', name: 'robots now disallows our path', result: { kind: 'robots_blocked' }, expect: { outcome: 'blocked', reason: 'robots_disallowed', receiptAdvance: false, applyMisses: false, suppressPostings: true, retry: { kind: 'recheck_robots', afterMs: 24 * HOUR }, notFoundCountsTowardGone: false } },
+
+  // ---- Row 10 (D3a, amendment e): aborted ----------------------------------------------------
+  { id: 'R10-aborted', name: 'the signal aborted: no backoff, no miss, no receipt, the board keeps its due time', board: { consecutiveFailures: 2 }, result: { kind: 'aborted' }, expect: { outcome: 'aborted', reason: 'aborted', receiptAdvance: false, applyMisses: false, notFoundCountsTowardGone: false, resetsNotFoundCount: false, suppressPostings: false, parkHost: null, parkBoard: false, report: false, retry: { kind: 'keep_due' }, count: null, comparable: null } },
+
+  // ---- Row 11 (D3a): the host is not available -------------------------------------------------
+  { id: 'R11-parked', name: 'the host is parked (a 429 or 503 window set by any shard): defer, no failure', board: { consecutiveFailures: 2 }, result: { kind: 'host_unavailable', reason: 'parked', until: at(2 * HOUR) }, expect: { outcome: 'defer', reason: 'host_parked', receiptAdvance: false, applyMisses: false, notFoundCountsTowardGone: false, resetsNotFoundCount: false, suppressPostings: false, parkHost: null, parkBoard: false, retry: { kind: 'after_host', until: at(2 * HOUR) } } },
+  { id: 'R11-breaker', name: 'the circuit breaker of the host is open: defer, no failure', result: { kind: 'host_unavailable', reason: 'breaker_open', until: at(15 * 60_000) }, expect: { outcome: 'defer', reason: 'host_breaker_open', receiptAdvance: false, applyMisses: false, parkHost: null, retry: { kind: 'after_host', until: at(15 * 60_000) } } },
+  { id: 'R11-bad-until', name: 'a host_unavailable result with no valid end is an inconsistent result, not a crash', result: { kind: 'host_unavailable', reason: 'parked', until: new Date('nope') }, expect: { ...FAILED, reason: 'inconsistent_result' } },
+
+  // ---- Row 12 (D3a, amendment f): 503 ------------------------------------------------------------
+  { id: 'R12-503-seconds', name: '503 with Retry-After 120: the ladder (2 h) is larger, the host is parked for the 120 s', result: httpError(503, { retryAfterRaw: '120' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', retry: { kind: 'retry_after', afterMs: 2 * HOUR, until: at(2 * HOUR) }, parkHost: { host: 'boards.example.com', until: at(120_000) }, parkBoard: false, report: false } },
+  { id: 'R12-503-long', name: '503 with Retry-After 5.5 h: the header is larger and honoured in full', result: httpError(503, { retryAfterRaw: '19800' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', retry: { kind: 'retry_after', afterMs: 19_800_000, until: at(19_800_000) }, parkHost: { host: 'boards.example.com', until: at(19_800_000) } } },
+  { id: 'R12-503-date', name: '503 with an HTTP date four hours ahead', result: httpError(503, { retryAfterRaw: 'Tue, 22 Dec 2026 14:00:00 GMT' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', retry: { kind: 'retry_after', afterMs: 4 * HOUR } } },
+  { id: 'R12-503-past', name: '503 with an HTTP date already past waits the floor on the host', result: httpError(503, { retryAfterRaw: 'Mon, 21 Dec 2026 09:00:00 GMT' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', retry: { kind: 'retry_after', afterMs: 2 * HOUR }, parkHost: { host: 'boards.example.com', until: at(60_000) } } },
+  { id: 'R12-503-zero', name: '503 with Retry-After 0 parks the host for the floor, not zero', result: httpError(503, { retryAfterRaw: '0' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', parkHost: { host: 'boards.example.com', until: at(60_000) } } },
+  { id: 'R12-503-parked', name: '503 with Retry-After beyond 24 h parks the board and reports it', result: httpError(503, { retryAfterRaw: '86401' }), expect: { ...FAILED, reason: 'service_unavailable_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: 86_401_000, until: at(86_401_000) }, parkHost: { host: 'boards.example.com', until: at(86_401_000) } } },
+  { id: 'R12-503-absurd', name: '503 with an absurdly large Retry-After parks, clamped to what a Date can hold', result: httpError(503, { retryAfterRaw: '1000000000000' }), expect: { ...FAILED, reason: 'service_unavailable_parked', parkBoard: true, retry: { kind: 'park_board', afterMs: DEFAULT_POLICY.maxDelayMs } } },
+  { id: 'R12-503-third-failure', name: '503 on the third failure in a row: the 24 h ladder step beats a 1 h header', board: { consecutiveFailures: 2 }, result: httpError(503, { retryAfterRaw: '3600' }), expect: { ...FAILED, reason: 'service_unavailable_retry_after', retry: { kind: 'retry_after', afterMs: 24 * HOUR }, parkHost: { host: 'boards.example.com', until: at(HOUR) } } },
 ];
 
 describe('classifyFetch: C2 state table', () => {
@@ -152,9 +175,9 @@ describe('classifyFetch: C2 state table', () => {
     expect(classification).toMatchObject(expected);
   });
 
-  test('the four outcomes the fetches table stores are all outcomes of the classifier (no Postgres involved)', () => {
+  test('the four outcomes the fetches table stores are all outcomes of the classifier; defer, blocked and aborted write no fetch row', () => {
     for (const stored of STORED_OUTCOMES) expect(FETCH_OUTCOMES).toContain(stored);
-    expect(FETCH_OUTCOMES.filter((outcome) => !STORED_OUTCOMES.includes(outcome as never))).toEqual(['defer', 'blocked']);
+    expect(FETCH_OUTCOMES.filter((outcome) => !STORED_OUTCOMES.includes(outcome as never))).toEqual(['defer', 'blocked', 'aborted']);
   });
 
   test('an ok result with no body is an inconsistent result, not a crash', () => {
@@ -250,22 +273,23 @@ describe('suspectReason (pure helper for D5b)', () => {
   });
 });
 
-describe('R4: 429 and Retry-After', () => {
-  const retryCases: { name: string; raw: string | null; failures?: number; expected: Record<string, unknown> }[] = [
-    { name: 'seconds', raw: '120', expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 120_000, until: at(120_000) }, parkBoard: false, report: false } },
-    { name: 'a long but not parked wait (5.5 h) is honoured in full, never capped', raw: '19800', expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 19_800_000, until: at(19_800_000) } } },
-    { name: 'exactly 24 h is not parked', raw: '86400', expected: { reason: 'rate_limited', parkBoard: false, report: false, retry: { kind: 'retry_after', afterMs: 86_400_000, until: at(86_400_000) } } },
-    { name: '24 h and one second parks the board and reports it', raw: '86401', expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: 86_401_000, until: at(86_401_000) } } },
-    { name: 'an HTTP date in the future', raw: 'Tue, 22 Dec 2026 14:00:00 GMT', expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 4 * HOUR, until: at(4 * HOUR) } } },
-    { name: 'an HTTP date two days ahead parks', raw: 'Thu, 24 Dec 2026 10:00:00 GMT', expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: 48 * HOUR, until: at(48 * HOUR) } } },
-    { name: 'an HTTP date in the past waits the floor, not zero', raw: 'Mon, 21 Dec 2026 09:00:00 GMT', expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 60_000, until: at(60_000) } } },
-    { name: 'zero seconds waits the floor', raw: '0', expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 60_000, until: at(60_000) } } },
-    { name: 'absurdly large (10^12 s) parks, clamped to what a Date can hold', raw: '1000000000000', expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: DEFAULT_POLICY.maxDelayMs, until: at(DEFAULT_POLICY.maxDelayMs) } } },
-    { name: 'a 400-digit header parks', raw: '9'.repeat(400), expected: { reason: 'rate_limited_parked', parkBoard: true, retry: { kind: 'park_board', afterMs: DEFAULT_POLICY.maxDelayMs } } },
-    { name: 'missing header falls back to backoff step 1', raw: null, expected: { reason: 'rate_limited_no_retry_after', parkBoard: false, report: false, retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
-    { name: 'missing header, third failure: 24 h', raw: null, failures: 2, expected: { reason: 'rate_limited_no_retry_after', retry: { kind: 'backoff', step: 3, afterMs: 24 * HOUR } } },
-    { name: 'an unusable header falls back to backoff too', raw: 'soon', expected: { reason: 'rate_limited_no_retry_after', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
-    { name: 'a negative number is unusable', raw: '-1', expected: { reason: 'rate_limited_no_retry_after' } },
+describe('R4: 429 and Retry-After (C2 amendment f: max(ladder, header), the host parked for the header)', () => {
+  // Ladder at 0 failures is 2 h. `host` is the header window itself, floored, the park of the HOST.
+  const retryCases: { name: string; raw: string | null; failures?: number; host: number; expected: Record<string, unknown> }[] = [
+    { name: 'seconds: the ladder step (2 h) is larger than 120 s, so the board waits it; the host is parked 120 s', raw: '120', host: 120_000, expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 2 * HOUR, until: at(2 * HOUR) }, parkBoard: false, report: false } },
+    { name: 'a long but not parked wait (5.5 h) is honoured in full, never capped', raw: '19800', host: 19_800_000, expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 19_800_000, until: at(19_800_000) } } },
+    { name: 'exactly 24 h is not parked', raw: '86400', host: 86_400_000, expected: { reason: 'rate_limited', parkBoard: false, report: false, retry: { kind: 'retry_after', afterMs: 86_400_000, until: at(86_400_000) } } },
+    { name: '24 h and one second parks the board and reports it', raw: '86401', host: 86_401_000, expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: 86_401_000, until: at(86_401_000) } } },
+    { name: 'an HTTP date in the future', raw: 'Tue, 22 Dec 2026 14:00:00 GMT', host: 4 * HOUR, expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 4 * HOUR, until: at(4 * HOUR) } } },
+    { name: 'an HTTP date two days ahead parks', raw: 'Thu, 24 Dec 2026 10:00:00 GMT', host: 48 * HOUR, expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: 48 * HOUR, until: at(48 * HOUR) } } },
+    { name: 'an HTTP date in the past: the host waits the floor, the board the ladder', raw: 'Mon, 21 Dec 2026 09:00:00 GMT', host: 60_000, expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 2 * HOUR, until: at(2 * HOUR) } } },
+    { name: 'zero seconds: the host waits the floor, not zero', raw: '0', host: 60_000, expected: { reason: 'rate_limited', retry: { kind: 'retry_after', afterMs: 2 * HOUR, until: at(2 * HOUR) } } },
+    { name: 'absurdly large (10^12 s) parks, clamped to what a Date can hold', raw: '1000000000000', host: DEFAULT_POLICY.maxDelayMs, expected: { reason: 'rate_limited_parked', parkBoard: true, report: true, retry: { kind: 'park_board', afterMs: DEFAULT_POLICY.maxDelayMs, until: at(DEFAULT_POLICY.maxDelayMs) } } },
+    { name: 'a 400-digit header parks', raw: '9'.repeat(400), host: DEFAULT_POLICY.maxDelayMs, expected: { reason: 'rate_limited_parked', parkBoard: true, retry: { kind: 'park_board', afterMs: DEFAULT_POLICY.maxDelayMs } } },
+    { name: 'missing header falls back to backoff step 1 (and the host waits that step, as before)', raw: null, host: 2 * HOUR, expected: { reason: 'rate_limited_no_retry_after', parkBoard: false, report: false, retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
+    { name: 'missing header, third failure: 24 h', raw: null, failures: 2, host: 24 * HOUR, expected: { reason: 'rate_limited_no_retry_after', retry: { kind: 'backoff', step: 3, afterMs: 24 * HOUR } } },
+    { name: 'an unusable header falls back to backoff too', raw: 'soon', host: 2 * HOUR, expected: { reason: 'rate_limited_no_retry_after', retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
+    { name: 'a negative number is unusable', raw: '-1', host: 2 * HOUR, expected: { reason: 'rate_limited_no_retry_after' } },
   ];
 
   test.each(retryCases)('429, $name', ({ raw, failures, expected }) => {
@@ -273,11 +297,9 @@ describe('R4: 429 and Retry-After', () => {
     expect(r).toMatchObject({ ...FAILED, ...expected });
   });
 
-  test.each(retryCases)('429, $name: the host is parked for the whole window', ({ raw, failures }) => {
+  test.each(retryCases)('429, $name: the host is parked for the header window itself', ({ raw, failures, host }) => {
     const r = classifyFetch(observation(httpError(429, { retryAfterRaw: raw })), fakeBoard({ host: 'api.example.com', consecutiveFailures: failures ?? 0 }));
-    const retry = r.retry as { until?: Date; afterMs: number };
-    expect(r.parkHost).toEqual({ host: 'api.example.com', until: at(retry.afterMs) });
-    if (retry.until) expect(retry.until).toEqual(r.parkHost?.until);
+    expect(r.parkHost).toEqual({ host: 'api.example.com', until: at(host) });
   });
 
   test('429 never advances the receipt, applies misses or touches the not-found count', () => {
@@ -285,23 +307,65 @@ describe('R4: 429 and Retry-After', () => {
     expect(r).toMatchObject({ outcome: 'failed', receiptAdvance: false, applyMisses: false, notFoundCountsTowardGone: false, resetsNotFoundCount: false });
   });
 
-  test('only 429 parks a host', () => {
-    for (const c of cases.filter((x) => !('retryAfterRaw' in x.result && x.result.kind === 'http_error' && x.result.status === 429))) {
-      expect(classifyFetch(observation(c.result), fakeBoard(c.board)).parkHost).toBeNull();
+  test('only a 429, or a 503 with a valid Retry-After, parks a host', () => {
+    const parks = (c: Case) =>
+      c.result.kind === 'http_error' &&
+      (c.result.status === 429 || (c.result.status === 503 && /^\d+$|GMT$/.test(c.result.retryAfterRaw ?? '')));
+    for (const c of cases.filter((x) => !parks(x))) {
+      expect(classifyFetch(observation(c.result), fakeBoard(c.board)).parkHost, c.id).toBeNull();
+    }
+    for (const c of cases.filter(parks)) {
+      expect(classifyFetch(observation(c.result), fakeBoard(c.board)).parkHost, c.id).not.toBeNull();
     }
   });
 
-  test('jitter never touches a Retry-After: the full header, exactly', () => {
-    const policy = makePolicy({ jitterFraction: 1 });
-    const r = classifyFetch(observation(httpError(429, { retryAfterRaw: '120' })), fakeBoard(), policy);
-    expect(r.retry).toEqual({ kind: 'retry_after', afterMs: 120_000, until: at(120_000) });
+  // [failures before, jitterFraction, header seconds] -> board afterMs. Ladder 2 h / 6 h / 24 h, jitter +20 % at 1.
+  const maxRows: [number, number, string, number][] = [
+    [0, 0, '3600', 7_200_000],
+    [0, 1, '3600', 8_640_000],
+    [0, 0, '14400', 14_400_000],
+    [0, 1, '14400', 14_400_000],
+    [0, 1, '28800', 28_800_000],
+    [1, 0, '14400', 21_600_000],
+    [1, 1, '14400', 25_920_000],
+    [1, 0, '43200', 43_200_000],
+    [1, 1, '43200', 43_200_000],
+    [2, 0, '43200', 86_400_000],
+    [2, 1, '43200', 103_680_000],
+    [2, 0, '86400', 86_400_000],
+    [2, 1, '86400', 103_680_000],
+    [2, 1, '90000', 103_680_000],
+    [2, 0, '90000', 90_000_000],
+  ];
+  test.each(maxRows)('%s failures, jitter %s, header %s s: the board waits max(ladder, header) = %s ms', (failures, jitterFraction, raw, afterMs) => {
+    const policy = makePolicy({ jitterFraction });
+    for (const status of [429, 503]) {
+      const r = classifyFetch(observation(httpError(status, { retryAfterRaw: raw })), fakeBoard({ consecutiveFailures: failures }), policy);
+      expect((r.retry as { afterMs: number }).afterMs, `status ${status}`).toBe(afterMs);
+      // The host is parked for the header alone, never lengthened by the ladder or by jitter.
+      expect(r.parkHost?.until, `status ${status}`).toEqual(at(Number(raw) * 1000));
+    }
+  });
+
+  test('the board never waits less than the header or less than the ladder step', () => {
+    for (const jitterFraction of [0, 0.5, 1]) {
+      for (const failures of [0, 1, 2]) {
+        for (const raw of ['0', '60', '3600', '21600', '86400']) {
+          const r = classifyFetch(observation(httpError(429, { retryAfterRaw: raw })), fakeBoard({ consecutiveFailures: failures }), makePolicy({ jitterFraction }));
+          const afterMs = (r.retry as { afterMs: number }).afterMs;
+          const ladder = Math.round(DEFAULT_POLICY.backoffMs[failures] * (1 + 0.2 * jitterFraction));
+          expect(afterMs).toBeGreaterThanOrEqual(Math.max(ladder, Number(raw) * 1000));
+        }
+      }
+    }
   });
 
   test('the park threshold and the floor are policy, not constants in the code', () => {
     const policy = makePolicy({ parkAfterMs: 10 * 60_000, minRateLimitWaitMs: 5_000 });
     expect(classifyFetch(observation(httpError(429, { retryAfterRaw: '601' })), fakeBoard(), policy)).toMatchObject({ parkBoard: true });
     expect(classifyFetch(observation(httpError(429, { retryAfterRaw: '600' })), fakeBoard(), policy)).toMatchObject({ parkBoard: false });
-    expect(classifyFetch(observation(httpError(429, { retryAfterRaw: '0' })), fakeBoard(), policy).retry).toMatchObject({ afterMs: 5_000 });
+    expect(classifyFetch(observation(httpError(429, { retryAfterRaw: '0' })), fakeBoard(), policy).parkHost?.until).toEqual(at(5_000));
+    expect(classifyFetch(observation(httpError(503, { retryAfterRaw: '0' })), fakeBoard(), policy).parkHost?.until).toEqual(at(5_000));
   });
 });
 

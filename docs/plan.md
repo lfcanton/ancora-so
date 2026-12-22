@@ -38,7 +38,8 @@ Local Postgres and recorded fixtures until L1. Fault-injection and a controlled 
 | 11 | D1a | `db/`: Drizzle schema + SQL migrations, extensions, indexes (staged, with rollback, tested from empty and from a prior populated schema) | P0 | arch §3 | C3, C6 |
 | 12 | D1b | `visible_postings` view with unique current classification, expiry columns, view tests incl. input-hash change and reopen | P0 | AC-R5, Q1 | D1a, C1, C6 |
 | 13 | D2 | `pipeline/core` types, `RawPosting`, adapter interface, fetch-outcome classifier and validation (pure, state-table tests) | P0 | AC-F3 | C2 |
-| 14 | D3 | Etiquette: shared per-host limiter, `Retry-After`, backoff with jitter, circuit breaker, robots fetch + 24 h cache + defer on refresh failure | P0 | AC-P2 | D2, S3a |
+| 14 | D3a | Etiquette 1: shared per-host permit limiter (memory + Postgres `host_permits`, 4 per host), abort contract (`aborted`), `Retry-After` for 429 and 503, host parking, per-host circuit breaker, `guardedFetch` helper (UA, 20 s timeout, 2 retries) | P0 | AC-P2 | D2 |
+| 14b | D3b | Etiquette 2: robots.txt parser (RFC 9309), 24 h cache (new `robots_cache` table, staged migration), `RobotsGate`, defer on refresh failure with expired rules, blocked on Disallow | P0 | AC-P2 | D3a, S3a |
 | 15 | D4 | Board tier machine, backoff, `gone` rule, tier scheduler with fair carry-over of overdue work | P0 | AC-P6 | D2, C7 |
 | 16 | D5a | Posting lifecycle machine (pure) | P0 | AC-F1, F4 | D2 |
 | 17 | D5b | Lifecycle applied in one transaction with observation key, receipt update, suspect acceptance (3 fetches over 6 h on comparable observations) | P0 | AC-F1–F3 | D5a, D1a, C3 |

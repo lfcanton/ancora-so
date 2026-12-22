@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 // JB_PG_ADMIN_URL; each test file creates and drops its own jb_test_<uuid> database.
 export default defineConfig({
   test: {
-    include: ['db/**/*.db.test.ts'],
+    include: ['db/**/*.db.test.ts', 'pipeline/**/*.db.test.ts'],
     exclude: ['node_modules/**'],
     maxWorkers: 2,
     testTimeout: 60_000,

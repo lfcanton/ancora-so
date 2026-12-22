@@ -1,19 +1,36 @@
 /**
- * Two source scans that keep `pipeline/core` what the brief says it is:
+ * Two source scans that keep `pipeline/core` and `pipeline/etiquette` what the brief says they are:
  *
  * 1. FAMILY-NEUTRAL (J17, J111, research-marketing §5.6): the word "design" appears nowhere in
- *    the core's code or fixtures, except inside comments and inside test titles. Like D1a did
+ *    the code or fixtures, except inside comments and inside test titles. Like D1a did
  *    for SQL. Comments are skipped by walking the TypeScript syntax tree (a "//" inside a URL
  *    string does not hide the rest of its line).
- * 2. PURE (D2): no network, database, clock, randomness or `next/*`.
+ * 2. PURE (D2, D3a): no network, database, clock, randomness, timer or `next/*`; every one of
+ *    them arrives through injected values. `pipeline/etiquette` has two explicit exceptions:
+ *    `realTimers.ts` (timers and randomness, the production side of the injection) and
+ *    `pgPermitStore.ts` (the only importer of `pg`).
+ *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
+ *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
+ *    `import()` included: backlog 164/165).
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
 
 const CORE = fileURLToPath(new URL('.', import.meta.url));
+const ETIQUETTE = join(CORE, '../etiquette');
+const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
+
+interface Area {
+  readonly name: string;
+  readonly dir: string;
+}
+const AREAS: Area[] = [
+  { name: 'pipeline/core', dir: CORE },
+  { name: 'pipeline/etiquette', dir: ETIQUETTE },
+];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -21,15 +38,13 @@ function walk(dir: string): string[] {
   );
 }
 
-const files = walk(CORE);
 const isTest = (file: string) => /\.test\.ts$/.test(file);
-const sourceFiles = files.filter((file) => file.endsWith('.ts') && !isTest(file));
-const fixtureFiles = files.filter((file) => relative(CORE, file).startsWith('fixtures'));
+const sourceFilesOf = (dir: string) => walk(dir).filter((file) => file.endsWith('.ts') && !isTest(file));
+const sourceFiles = sourceFilesOf(CORE);
+const fixtureFiles = walk(CORE).filter((file) => relative(CORE, file).startsWith('fixtures'));
 
 /** Every token of the file, comments excluded (comments are trivia, never leaves of the tree). */
-function codeTokens(file: string): string[] {
-  const text = readFileSync(file, 'utf8');
-  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.ES2022, true);
+function tokensOf(sourceFile: ts.SourceFile): string[] {
   const tokens: string[] = [];
   const visit = (node: ts.Node) => {
     // JSDoc blocks are comments, but the parser hangs them on the tree as nodes.
@@ -41,6 +56,8 @@ function codeTokens(file: string): string[] {
   visit(sourceFile);
   return tokens;
 }
+
+const codeTokens = (file: string): string[] => tokensOf(ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true));
 
 /** Title-like keys in JSON fixtures: titles are allowed to say anything. */
 const TITLE_KEYS = new Set(['title', 'clean', 'titleRaw', 'titleClean']);
@@ -56,14 +73,20 @@ function jsonWithoutTitles(file: string): string[] {
   return out;
 }
 
-describe('pipeline/core is family-neutral', () => {
+describe.each(AREAS)('$name is family-neutral', ({ dir }) => {
+  const own = sourceFilesOf(dir);
   test('it scans something', () => {
-    expect(sourceFiles.length).toBeGreaterThanOrEqual(10);
-    expect(fixtureFiles.length).toBeGreaterThanOrEqual(2);
+    expect(own.length).toBeGreaterThanOrEqual(dir === CORE ? 10 : 9);
   });
 
-  test.each(sourceFiles.map((file) => [relative(CORE, file), file]))('no "design" in the code of %s', (_name, file) => {
+  test.each(own.map((file) => [relative(dir, file), file]))('no "design" in the code of %s', (_name, file) => {
     expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+});
+
+describe('pipeline/core fixtures are family-neutral', () => {
+  test('it scans something', () => {
+    expect(fixtureFiles.length).toBeGreaterThanOrEqual(2);
   });
 
   test.each(fixtureFiles.map((file) => [relative(CORE, file), file]))('no "design" in the fixture %s outside titles', (_name, file) => {
@@ -74,16 +97,8 @@ describe('pipeline/core is family-neutral', () => {
   test('the scanner would catch it: a token with the word fails the check', () => {
     expect(['const designer = 1;'].filter((token) => /design/i.test(token))).toHaveLength(1);
     const tmp = ts.createSourceFile('x.ts', 'const a = "x"; // design\n/* design */ const b = "Design";', ts.ScriptTarget.ES2022, true);
-    const tokens: string[] = [];
-    const visit = (node: ts.Node) => {
-      if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode) return;
-      const children = node.getChildren(tmp);
-      if (children.length === 0) tokens.push(node.getText(tmp));
-      else children.forEach(visit);
-    };
-    visit(tmp);
     // The comments are skipped, the string literal is not.
-    expect(tokens.filter((token) => /design/i.test(token))).toEqual(['"Design"']);
+    expect(tokensOf(tmp).filter((token) => /design/i.test(token))).toEqual(['"Design"']);
   });
 
   test('fixture titles do cover other departments (not a one-family corpus)', () => {
@@ -92,51 +107,159 @@ describe('pipeline/core is family-neutral', () => {
   });
 });
 
-describe('pipeline/core is pure', () => {
-  const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
-  const walkTree = (node: ts.Node, visit: (node: ts.Node) => void) => {
-    visit(node);
-    node.forEachChild((child) => walkTree(child, visit));
-  };
-  const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
+const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
+const walkTree = (node: ts.Node, visit: (node: ts.Node) => void) => {
+  visit(node);
+  node.forEachChild((child) => walkTree(child, visit));
+};
 
-  test.each(sourceFiles.map((file) => [relative(CORE, file), file]))('%s imports only zod, node:crypto, files of pipeline/core and db/inputHash.ts', (_name, file) => {
+/** Globals whose reach through `globalThis` is a clock, randomness, a timer or the network. */
+const GLOBAL_THIS_FORBIDDEN = new Set(['fetch', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'WebSocket', 'crypto', 'performance', 'Date', 'Math', 'process']);
+const FORBIDDEN_CALLS = ['Date.now', 'Math.random', 'performance.now', 'crypto.randomUUID', 'crypto.getRandomValues', 'AbortSignal.timeout'];
+const FORBIDDEN_IDENTIFIERS = ['randomUUID', 'randomBytes', 'randomInt', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'WebSocket'];
+
+/**
+ * What a source file reaches for that must be injected instead: a clock, randomness, a timer, the
+ * network, the environment, or a module loaded at run time. Returns the offending patterns.
+ */
+export function findImpurities(sourceFile: ts.SourceFile): string[] {
+  const found: string[] = [];
+  walkTree(sourceFile, (node) => {
+    if (ts.isCallExpression(node)) {
+      if (ts.isPropertyAccessExpression(node.expression)) {
+        const call = `${node.expression.expression.getText(sourceFile)}.${node.expression.name.text}`;
+        if (FORBIDDEN_CALLS.includes(call)) found.push(call);
+      }
+      if (ts.isIdentifier(node.expression)) {
+        if (node.expression.text === 'fetch') found.push('fetch()');
+        // `Date()` without `new` is the current time as a string.
+        if (node.expression.text === 'Date') found.push('Date()');
+      }
+      // A dynamic `import(...)` loads code the static import rules cannot see.
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) found.push('import()');
+    }
+    if (ts.isNewExpression(node) && node.expression.getText(sourceFile) === 'Date' && (node.arguments?.length ?? 0) === 0) found.push('new Date()');
+    if (ts.isIdentifier(node) && FORBIDDEN_IDENTIFIERS.includes(node.text)) found.push(node.text);
+    if (ts.isPropertyAccessExpression(node)) {
+      const text = node.getText(sourceFile);
+      if (text === 'process.env') found.push('process.env');
+      if (node.expression.getText(sourceFile) === 'globalThis' && GLOBAL_THIS_FORBIDDEN.has(node.name.text)) found.push(`globalThis.${node.name.text}`);
+    }
+    if (ts.isElementAccessExpression(node) && node.expression.getText(sourceFile) === 'globalThis') found.push('globalThis[...]');
+  });
+  return found;
+}
+
+/** Calls and identifiers an etiquette file may use because it IS the production side of the injection. */
+const ETIQUETTE_ALLOWED_IMPURITIES: Record<string, readonly string[]> = {
+  'realTimers.ts': ['setTimeout', 'crypto.randomUUID', 'randomUUID', 'Math.random', 'AbortSignal.timeout'],
+};
+/** The one file of pipeline/etiquette that may import `pg`. */
+const PG_FILE = 'pgPermitStore.ts';
+
+/** Why an import specifier is acceptable for `file` in `area`, or a sentence on why not. */
+function importProblem(area: Area, file: string, name: string): string | null {
+  if (area.dir === CORE) {
+    if (name === 'zod' || name === 'node:crypto') return null;
+    if (!name.startsWith('.')) return `${name} must be a relative import`;
+    const target = join(file, '..', name);
+    return !relative(CORE, target).startsWith('..') || target === DB_INPUT_HASH ? null : `${name} leaves pipeline/core`;
+  }
+  // pipeline/etiquette: itself, pipeline/core, `pg` in one file, `vitest` in test support.
+  if (name === 'pg') return basename(file) === PG_FILE ? null : `only ${PG_FILE} may import pg`;
+  if (name === 'vitest') return relative(ETIQUETTE, file).startsWith('testing') ? null : 'vitest is for test support only';
+  if (!name.startsWith('.')) return `${name} is not allowed in pipeline/etiquette`;
+  const target = join(file, '..', name);
+  const inside = !relative(ETIQUETTE, target).startsWith('..') || !relative(CORE, target).startsWith('..');
+  return inside ? null : `${name} leaves pipeline/etiquette and pipeline/core`;
+}
+
+describe.each(AREAS)('$name is pure', (area) => {
+  const own = sourceFilesOf(area.dir);
+  const label = area.dir === CORE ? 'zod, node:crypto, files of pipeline/core and db/inputHash.ts' : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts)';
+
+  test.each(own.map((file) => [relative(area.dir, file), file]))(`%s imports only ${label}`, (_name, file) => {
     parse(file).forEachChild((node) => {
       if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
       const specifier = node.moduleSpecifier;
       if (!specifier || !ts.isStringLiteral(specifier)) return;
-      const name = specifier.text;
-      if (name === 'zod' || name === 'node:crypto') return;
-      expect(name.startsWith('.'), `${name} must be a relative import`).toBe(true);
-      const target = join(file, '..', name);
-      const insideCore = relative(CORE, target).startsWith('..') === false;
-      expect(insideCore || target === DB_INPUT_HASH, `${name} leaves pipeline/core`).toBe(true);
+      expect(importProblem(area, file, specifier.text), `${relative(area.dir, file)}: ${specifier.text}`).toBeNull();
     });
   });
 
-  test.each(sourceFiles.map((file) => [relative(CORE, file), file]))('%s reads no clock, randomness, environment or timer', (_name, file) => {
-    const found: string[] = [];
-    walkTree(parse(file), (node) => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-        const call = `${node.expression.expression.getText()}.${node.expression.name.text}`;
-        if (['Date.now', 'Math.random', 'performance.now', 'crypto.randomUUID', 'crypto.getRandomValues'].includes(call)) found.push(call);
-      }
-      if (ts.isNewExpression(node) && node.expression.getText() === 'Date' && (node.arguments?.length ?? 0) === 0) found.push('new Date()');
-      if (ts.isIdentifier(node) && ['randomUUID', 'randomBytes', 'randomInt', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'WebSocket'].includes(node.text)) found.push(node.text);
-      if (ts.isPropertyAccessExpression(node) && node.getText() === 'process.env') found.push('process.env');
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetch') found.push('fetch()');
-    });
-    expect(found).toEqual([]);
+  test.each(own.map((file) => [relative(area.dir, file), file]))('%s reads no clock, randomness, environment, timer or network', (_name, file) => {
+    const allowed = area.dir === ETIQUETTE ? (ETIQUETTE_ALLOWED_IMPURITIES[basename(file)] ?? []) : [];
+    expect(findImpurities(parse(file)).filter((pattern) => !allowed.includes(pattern))).toEqual([]);
+  });
+});
+
+describe('the purity rules of pipeline/etiquette are as narrow as the brief says', () => {
+  test('core never imports etiquette (the dependency points one way)', () => {
+    for (const file of sourceFiles) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(ETIQUETTE), relative(CORE, file)).toBe(false);
+        }
+      });
+    }
   });
 
-  test('the detector sees what it is looking for', () => {
-    const sample = ts.createSourceFile('x.ts', 'const a = Date.now(); const b = new Date(); const c = new Date(0); Math.random(); fetch("x");', ts.ScriptTarget.ES2022, true);
-    const found: string[] = [];
-    walkTree(sample, (node) => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) found.push(`${node.expression.expression.getText()}.${node.expression.name.text}`);
-      if (ts.isNewExpression(node) && (node.arguments?.length ?? 0) === 0) found.push('new Date()');
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetch') found.push('fetch()');
-    });
-    expect(found).toEqual(['Date.now', 'new Date()', 'Math.random', 'fetch()']);
+  test('only realTimers.ts uses a timer or randomness, and only pgPermitStore.ts imports pg', () => {
+    const own = sourceFilesOf(ETIQUETTE);
+    const withImpurity = own.filter((file) => findImpurities(parse(file)).length > 0).map((file) => basename(file));
+    expect(withImpurity).toEqual(['realTimers.ts']);
+    const importsPg = own.filter((file) => /from 'pg'/.test(readFileSync(file, 'utf8'))).map((file) => basename(file));
+    expect(importsPg).toEqual([PG_FILE]);
+  });
+
+  test('the allow-list names files that exist', () => {
+    const names = sourceFilesOf(ETIQUETTE).map((file) => basename(file));
+    for (const name of [...Object.keys(ETIQUETTE_ALLOWED_IMPURITIES), PG_FILE]) expect(names).toContain(name);
+  });
+});
+
+describe('the detector sees what it is looking for (backlog 164/165)', () => {
+  const sample = (code: string) => findImpurities(ts.createSourceFile('x.ts', code, ts.ScriptTarget.ES2022, true));
+
+  test('a sample with every pattern lists every pattern', () => {
+    const code = [
+      'const a = Date.now();',
+      'const b = new Date();',
+      'const c = new Date(0);', // allowed: a date from a value
+      'Math.random();',
+      'fetch("x");',
+      'globalThis.fetch("x");',
+      'const d = Date();',
+      'await import("x");',
+      'setTimeout(() => 1, 5);',
+      'AbortSignal.timeout(5);',
+      'crypto.randomUUID();',
+      'performance.now();',
+      'process.env.X;',
+      'globalThis["fetch"]("x");',
+      'globalThis.setTimeout(() => 1, 5);',
+    ].join('\n');
+    expect(sample(code)).toEqual([
+      'Date.now',
+      'new Date()',
+      'Math.random',
+      'fetch()',
+      'globalThis.fetch',
+      'Date()',
+      'import()',
+      'setTimeout',
+      'AbortSignal.timeout',
+      'crypto.randomUUID',
+      'randomUUID',
+      'performance.now',
+      'process.env',
+      'globalThis[...]',
+      'globalThis.setTimeout',
+      'setTimeout',
+    ]);
+  });
+
+  test('what is injected is fine: ctx.fetch, deps.now(), new Date(value), AbortSignal.any, clearTimeout', () => {
+    expect(sample('ctx.fetch(url); deps.now(); new Date(5); AbortSignal.any([a, b]); clearTimeout(t); const x = Date.UTC(2020, 0);')).toEqual([]);
   });
 });

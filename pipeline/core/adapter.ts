@@ -1,8 +1,8 @@
 /**
  * The adapter interface (D2). INTERFACES AND TYPES ONLY: the adapters themselves are D7 and
- * later, the per-host limiter and robots cache that implement `HostPermits` and `RobotsGate`
- * are D3. Nothing here touches the network, a clock or randomness: everything arrives through
- * `FetchContext`.
+ * later; the per-host limiter that implements `HostPermits` is `pipeline/etiquette` (D3a) and
+ * the robots cache that implements `RobotsGate` is D3b. Nothing here touches the network, a
+ * clock or randomness: everything arrives through `FetchContext`.
  */
 import type { RawPosting } from './rawPosting.ts';
 
@@ -23,15 +23,22 @@ export interface BoardRef {
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 export interface PermitHandle {
-  release(): void;
+  /** Idempotent: releasing a handle twice, or after `park` released it, is a no-op. Never rejects. */
+  release(): Promise<void>;
 }
 
-/** D3 implements this on top of the Postgres `host_permits` table (at most 4 per host). */
+/** `pipeline/etiquette` implements this on top of the Postgres `host_permits` table (at most 4 per host). */
 export interface HostPermits {
-  /** Resolves when a permit for `host` is held; rejects when `signal` aborts first. */
+  /**
+   * Resolves when a permit for `host` is held. Rejects with an `AbortError` when `signal`
+   * aborts first, and with `HostParkedError` (`pipeline/etiquette`) when the host is parked.
+   */
   acquire(host: string, signal: AbortSignal): Promise<PermitHandle>;
-  /** C2 (429): the host is parked for the whole `Retry-After` window and in-flight permits are released. */
-  park(host: string, until: Date): void;
+  /**
+   * C2 (429, and a 503 with a valid `Retry-After`): the host is parked for the whole window and
+   * this process's in-flight permits for it are released. Only ever extends an existing park.
+   */
+  park(host: string, until: Date): Promise<void>;
 }
 
 export type RobotsDecision =
@@ -88,7 +95,16 @@ export type BodyOutcome =
   /** The body parses but its shape is not the one the adapter knows (a schema change). */
   | { readonly kind: 'schema_changed'; readonly message: string };
 
-/** What one fetch of one board produced. The classifier consumes this and nothing else. */
+/**
+ * What one fetch of one board produced. The classifier consumes this and nothing else.
+ *
+ * `aborted` (C2 amendment e): `ctx.signal` aborted (the shard budget or a caller). It is a typed
+ * result, never a thrown `AbortError` and never a `transport_error`. A request that timed out on
+ * its own timer is a `timeout`, not `aborted`.
+ *
+ * `host_unavailable` (D3a): the host is parked (a 429 or 503 window, set by any shard) or its
+ * circuit breaker is open. It is the host's state, not the board's: nothing about the board changed.
+ */
 export type FetchResult =
   | { readonly kind: 'ok'; readonly status: number; readonly body: BodyOutcome }
   | {
@@ -101,7 +117,9 @@ export type FetchResult =
     }
   | { readonly kind: 'transport_error'; readonly error: 'network' | 'timeout'; readonly message: string }
   | { readonly kind: 'robots_blocked' }
-  | { readonly kind: 'robots_refresh_failed' };
+  | { readonly kind: 'robots_refresh_failed' }
+  | { readonly kind: 'aborted' }
+  | { readonly kind: 'host_unavailable'; readonly reason: 'parked' | 'breaker_open'; readonly until: Date };
 
 /** One logical poll's result, stamped. `observedAt` is `ctx.now()` taken when the result was complete. */
 export interface FetchObservation {
@@ -124,6 +142,12 @@ export interface NotFoundProbe {
 
 export interface Adapter {
   readonly source: string;
+  /**
+   * Fetches one board. Never throws an `AbortError`: when `ctx.signal` aborts, at any point
+   * (a permit wait, the request, a body read, a retry sleep), it returns `{ kind: 'aborted' }`.
+   * Requests go through `guardedFetch` (`pipeline/etiquette`), which holds the permit, the
+   * breaker, the User-Agent, the timeout and the retries, and returns `aborted` itself.
+   */
   fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult>;
   /**
    * True when a 404 or 410 is this ATS's definitive board-level "no such board" shape, as

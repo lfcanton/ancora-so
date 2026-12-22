@@ -1,0 +1,87 @@
+/**
+ * The ONE etiquette policy (architecture §4.7 "Etiquette", contracts C2, D3a): every number the
+ * per-host limiter, the circuit breaker and the guarded request helper use is a named field
+ * here. Nothing is a magic number elsewhere in `pipeline/etiquette`.
+ *
+ * Jitter is never drawn here: `jitterRatio` is only the largest extension (0.2 = up to +20 %);
+ * the draw in [0, 1] is injected into the code that waits (`deps.jitter`), so a test can pin it.
+ */
+
+/** Sent on every request (§4.7: a generic User-Agent naming the site and its /about URL). */
+export const USER_AGENT = 'ancora/1.0 (+https://ancora.so/about)';
+
+/** The robots.txt product token (D3b matches `User-agent:` groups against it). */
+export const ROBOTS_PRODUCT_TOKEN = 'ancora';
+
+export interface EtiquettePolicy {
+  /** At most this many LIVE permits per host (§4.7: 4). */
+  readonly maxPermitsPerHost: number;
+  /** A permit older than this is dead: frees the slot of a crashed process. Longer than `requestTimeoutMs`. */
+  readonly permitTtlMs: number;
+  /** Base poll step while a host is full (never a busy loop). */
+  readonly permitPollMs: number;
+  /** The largest proportional extension jitter may add to a poll step or a retry delay. */
+  readonly jitterRatio: number;
+  /** One request, headers to last body byte (§4.7: 20 s). */
+  readonly requestTimeoutMs: number;
+  /** Retries within ONE request (§4.7: 2). */
+  readonly maxRetries: number;
+  /** Delay before retry 1, 2, ... (1 s then 3 s); one entry per allowed retry. */
+  readonly retryDelaysMs: readonly number[];
+  /** Consecutive failed requests on a host that open the breaker. */
+  readonly breakerFailureThreshold: number;
+  /** How long an open breaker skips the host before one half-open probe. */
+  readonly breakerCooldownMs: number;
+}
+
+export const DEFAULT_ETIQUETTE: EtiquettePolicy = Object.freeze({
+  maxPermitsPerHost: 4,
+  permitTtlMs: 60_000,
+  permitPollMs: 250,
+  jitterRatio: 0.2,
+  requestTimeoutMs: 20_000,
+  maxRetries: 2,
+  retryDelaysMs: Object.freeze([1_000, 3_000]) as readonly number[],
+  breakerFailureThreshold: 5,
+  breakerCooldownMs: 15 * 60_000,
+});
+
+function assertNumber(name: string, value: number, min: number, max = Number.POSITIVE_INFINITY): void {
+  if (!Number.isFinite(value) || value < min || value > max) {
+    throw new RangeError(`etiquette.${name} must be a finite number in [${min}, ${max}], got ${value}`);
+  }
+}
+
+/** The one place an etiquette policy is built and checked. Throws RangeError on a nonsensical value. */
+export function makeEtiquettePolicy(overrides: Partial<EtiquettePolicy> = {}): EtiquettePolicy {
+  const policy: EtiquettePolicy = { ...DEFAULT_ETIQUETTE, ...overrides };
+  for (const [name, min] of [
+    ['maxPermitsPerHost', 1],
+    ['permitTtlMs', 1],
+    ['permitPollMs', 1],
+    ['requestTimeoutMs', 1],
+    ['breakerFailureThreshold', 1],
+    ['breakerCooldownMs', 1],
+  ] as const) {
+    assertNumber(name, policy[name], min);
+    if (!Number.isInteger(policy[name])) throw new RangeError(`etiquette.${name} must be an integer, got ${policy[name]}`);
+  }
+  assertNumber('jitterRatio', policy.jitterRatio, 0, 1);
+  assertNumber('maxRetries', policy.maxRetries, 0);
+  if (!Number.isInteger(policy.maxRetries)) throw new RangeError(`etiquette.maxRetries must be an integer, got ${policy.maxRetries}`);
+  if (policy.retryDelaysMs.length < policy.maxRetries) {
+    throw new RangeError('etiquette.retryDelaysMs needs one delay for every allowed retry');
+  }
+  policy.retryDelaysMs.forEach((delay, index) => assertNumber(`retryDelaysMs[${index}]`, delay, 0));
+  // A permit must outlive the request that holds it, or a slow request would free its own slot.
+  if (policy.permitTtlMs <= policy.requestTimeoutMs) {
+    throw new RangeError('etiquette.permitTtlMs must be longer than requestTimeoutMs');
+  }
+  return Object.freeze({ ...policy, retryDelaysMs: Object.freeze([...policy.retryDelaysMs]) });
+}
+
+/** `base` extended by up to `jitterRatio` using one injected draw in [0, 1]; only ever lengthens. */
+export function jittered(baseMs: number, draw: number, policy: EtiquettePolicy): number {
+  const fraction = Number.isFinite(draw) ? Math.min(1, Math.max(0, draw)) : 0;
+  return Math.round(baseMs * (1 + policy.jitterRatio * fraction));
+}
