@@ -69,6 +69,18 @@ Notes:
 
 On terms: no ATS states terms for its public feed. Lever says outright that published postings are public. I read this as low risk, but it is **not legal advice**. We should follow each robots.txt, rate-limit politely, and identify our client with a generic User-Agent.
 
+### 2.1b Which sources are worth adding (2026-12-22)
+
+Evidence: the founder read UX Jobs' "Source" filter on 2026-12-22 (screenshots, not stored in the repo): live design roles per source, 45 sources, **4,264 roles in total** (my sum of the visible counts; unverified that no row was missed). This is UX Jobs' mix (US-heavy, see §1), not the market: the real denominator stays unknown.
+
+| Group | Sources (roles) | Share of that mix | Decision |
+|---|---|---|---|
+| Tier 1, first adapters (D7, D8a–d) | Ashby 777, Greenhouse 705, Lever 131, Recruitee 103, Personio 68 | 1,784 (41.8 %) | In the plan. |
+| Tier 2, Europe-relevant, public feed, P2 rows (D26a–c + S3f–h) | Workable 235, Teamtailor 212, SmartRecruiters 165 | 612 (14.4 %) | After Tier 1 is live; Tier 1 + 2 = 2,396 (56.2 %). Workable's public endpoint is undocumented and Teamtailor's feed format is unverified: the S3 row decides. |
+| Tier 2b, small ATS, cheap if the public JSON is stable (unverified) | BambooHR 100, JazzHR 69, Rippling 69, Breezy 55, Pinpoint 33 (UK), JOIN 31 (DACH), HiBob 14, Gem 54 | about 425 (10 %) | Terms and endpoint check first (S3 rows); add only the ones that pass. JOIN and Pinpoint weigh more in Europe than this mix shows. |
+| Tier 3, big but heavy | Workday 686 (16.1 %) | | Undocumented per-tenant API (research §2.1), enterprise roles, tenant discovery is its own problem. After launch, own S3 row, legal read first. |
+| Skip | Enterprise ATS with no public feed (SuccessFactors 96, Oracle Cloud 65, Avature 34, Jobvite 26, Phenom 24, iCIMS 21, Paylocity 21, ServiceNow 14, Eightfold 4); aggregators and boards, not ATS feeds (Direct Corp 117, Recruiters 55, Dribbble 4, We Work Remotely 3, Start-Ups & VC 11, USAJOBS 1); out of the Europe focus (Keka 84 India, HERP 57, HRMOS 40 and Japan Dev 2 Japan, DOU 20 Ukraine) | | Principle 9 (ATS feeds only) and the Europe focus. Revisit if the founder widens the region. |
+
 ### 2.2 Boards with their own API (secondary, all with conditions)
 
 - **Remotive:** attribution and a link back are required, listings are delayed 24 h, and its jobs may not be passed on to Google Jobs or LinkedIn ([API page](https://remotive.com/remote-jobs/api)).
