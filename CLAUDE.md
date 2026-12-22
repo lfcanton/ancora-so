@@ -88,7 +88,7 @@ The agent that finds a problem does not fix it. A "must" finding blocks the merg
 6. **One visibility rule.** Web code reads postings only through the `visible_postings` view (`docs/architecture.md` §3).
 7. **Money has a hard cap.** €10 a month in total. The model spend guard stops calls at its cap, and the site keeps working rules-only.
 8. **Components before screens.** Tokens only (enforced by lint). A component without a catalogue story is a defect.
-9. **Sources:** applicant tracking system feeds only, robots.txt respected, polite rates. No LinkedIn, ever.
+9. **Sources (J109, amended 2026-12-22):** public, machine-readable job data only: applicant tracking system feeds, `schema.org/JobPosting` markup on company career pages, and official board APIs used within their terms. robots.txt respected, polite rates. Never LinkedIn, never logged-in or paywalled pages, never HTML scraping without structured data. Each new source type gets a terms and robots row (Track S) before any adapter is built.
 10. **Follow `docs/playbook.md` (D14 O1, 2026-12-20).** It is the founder's generic playbook for building products with agents: process, product principles, design system, quality, roles and models, and running an agent factory on this Mac. Every rule applies unless its *When* line excludes this project. Where it conflicts with this file, this file wins. Don't edit it: propose changes in `docs/decisions.md`. The founder's assistant keeps it current.
 
 ## Docs map

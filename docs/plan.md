@@ -10,7 +10,7 @@ Date: 2026-12-20. Status: **v3, gate B first review and re-check folded in** (`d
 
 | Ord | # | Row | Pri | Role | AC | Deps | Needs |
 |---|---|---|---|---|---|---|---|
-| 1 | S3a–e | Terms + robots.txt + live endpoint check, **one row per ATS** (Greenhouse, Lever, Ashby, Recruitee, Personio), recorded in `docs/research.md` §2.1; a deferred ATS gets its own row later (S3f–i: Workable, Teamtailor, SmartRecruiters, Workday) | P0 | Lead | AC-P2 | none | none |
+| 1 | S3a–e | Terms + robots.txt + live endpoint check, **one row per ATS** (Greenhouse, Lever, Ashby, Recruitee, Personio), recorded in `docs/research.md` §2.1; a deferred ATS gets its own row later (S3i Workday first (J110), then S3f–h: Workable, Teamtailor, SmartRecruiters); **S4a/S4b (J109, after the first coverage measurement, backlog 147): terms, robots and live check for `schema.org/JobPosting` on company career pages and for official board APIs, before any adapter** | P0 | Lead | AC-P2 | none | none |
 | 2 | S1a | Accounts on **free or hard-stop tiers with no payment method**: Vercel, Neon, Upstash, Vercel Blob, public GitHub repo + Actions secrets (Resend later, R2) | P0 | Founder | arch §1, §8 | signature | keys |
 | 3b | S1b | Anthropic key + console cap equal to the guard cap, issued **only after S2 passes** (GB-22) | P0 | Founder | AC-Q2 | S2 | keys |
 | 3 | S2 | Limits spike (billable paths stay off, C5): verify every **unverified** figure (Blob quota, writes and transfer; Upstash commands/day; Vercel function duration and invocations; Neon connections and suspend; Actions minutes for public repos; Haiku price; bot commits keep schedules alive). Create `docs/research.md` §6 "Vendor limits" and the **R1 envelope** (boards by tier and host, bytes, request rates, headroom, from gate B's arithmetic). Also the EUR budget: fixed charges, tax, conservative currency conversion; paid usage stays off where €10 could be breached (GB-6). **One tax-inclusive EUR budget incl. Blob, compute and Actions overages; repeated on any tier change.** **A pre-launch capacity gate (L2)** | P0 | Lead | arch §1, §7 | S1a | keys |
@@ -70,7 +70,7 @@ Local Postgres and recorded fixtures until L1. Fault-injection and a controlled 
 | 42 | D23 | Discovery: slug lists, Common Crawl match, approved suggestions, `canonical_domain` merge | P1 | §4.8 | D18 |
 | 43 | D24 | Company enrichment: logo fetch (SSRF hardening, re-encode), Wikidata exact match | P1 | §4.7b | D23, legal |
 | 44 | D25 | Optional extraction call (facts, summary, focus tags, industry) with `allow_summary` gate and $2 stop; runs in production only after L4 passes for it | P1 | J37, J39, J49, AC-Q3b | D13, D11b, legal, L4 |
-| 45 | D26a–d | Adapters 2, one row each: Workable, Teamtailor, SmartRecruiters, Workday (paginated total check) | P2 | AC-P1 | D8d, S3f–i |
+| 45 | D26a–d | Adapters 2, one row each, **in this order (J110): Workday (D26d, paginated total check, tenant discovery, relative dates), then Workable, Teamtailor, SmartRecruiters** | P2 | AC-P1 | D8d, S3i first, then S3f–h |
 
 ## Track W: web (Builder; keyless on fixtures; may run before the signature, it touches no pipeline code)
 
