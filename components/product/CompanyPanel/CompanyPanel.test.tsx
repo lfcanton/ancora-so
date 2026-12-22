@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { createRef } from 'react';
+import { createRef, type ReactNode } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { toCoverageCompany } from '../../../lib/companies/toCoverage';
+import type { CoverageCompany } from '../CoverageList/types';
 import {
   CHECKING_COMPANY,
   FULL_FACTS_COMPANY,
@@ -11,6 +13,42 @@ import {
   UNREACHABLE_COMPANY,
 } from '../CoverageList/fixtures';
 import { CompanyPanel } from './CompanyPanel';
+
+const CAP_FIXTURE_NOW = '2026-12-20T12:00:00.000Z';
+
+function cappedCompany(maxRoles?: number): CoverageCompany {
+  return toCoverageCompany(
+    {
+      id: 'co-capped',
+      name: 'Northstar Studio',
+      country: 'DE',
+      country_name: 'Germany',
+      website: 'northstar.example',
+      industry: 'Software & SaaS',
+      founded: 2018,
+      headquarters: 'Berlin',
+      size: '51–200',
+      size_year: 2025,
+      boards: [
+        {
+          ats: 'Greenhouse',
+          tier: 'active',
+          cadence: '15 min',
+          verified_at: '2026-12-20T10:48:00.000Z',
+          expires_at: '2026-12-20T18:48:00.000Z',
+        },
+      ],
+      open_roles: 8,
+      roles: Array.from({ length: 8 }, (_, index) => ({
+        id: `r${index + 1}`,
+        title: `Product Designer ${index + 1}`,
+        locations: [{ city: 'Berlin' }],
+        level: 'Senior',
+      })),
+    },
+    { now: CAP_FIXTURE_NOW, ...(maxRoles !== undefined ? { maxRoles } : {}) },
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -127,6 +165,139 @@ describe('CompanyPanel', () => {
         "Hidden while we can't reach its hiring page, so nothing shown can be out of date.",
       ),
     ).toBeTruthy();
+  });
+
+  test('capped roles say "Showing 5 of 8" under the rows and link to the Roles search for the company', () => {
+    const capped = cappedCompany();
+    expect(capped.openRoles).toBe(8);
+    expect(capped.roles).toHaveLength(5);
+    render(<CompanyPanel company={capped} onClose={() => {}} />);
+    const panel = screen.getByRole('complementary', { name: 'Northstar Studio' });
+    expect(
+      within(panel).getByRole('heading', {
+        level: 3,
+        name: /Open design roles\s*8/,
+      }),
+    ).toBeTruthy();
+    const rowLinks = Array.from(
+      panel.querySelectorAll('[data-company-roles] [data-row-link]'),
+    );
+    expect(rowLinks).toHaveLength(5);
+    for (const link of rowLinks) {
+      expect(link.getAttribute('href')).toMatch(/^\/jobs\//);
+    }
+    expect(within(panel).getByText('Showing 5 of 8')).toBeTruthy();
+    const seeAll = within(panel).getByRole('link', {
+      name: 'See all roles at Northstar Studio',
+    });
+    expect(seeAll.getAttribute('href')).toBe('/?region=all&q=Northstar+Studio');
+    expect(panel.querySelector('[data-wikidata-credit]')?.textContent).toContain(
+      'Wikidata (CC0)',
+    );
+  });
+
+  test('the shown count comes from the rows, not a constant cap', () => {
+    const capped = cappedCompany(3);
+    expect(capped.roles).toHaveLength(3);
+    expect(capped.openRoles).toBe(8);
+    render(<CompanyPanel company={capped} onClose={() => {}} />);
+    const panel = screen.getByRole('complementary', { name: 'Northstar Studio' });
+    expect(
+      within(panel).getByRole('heading', {
+        level: 3,
+        name: /Open design roles\s*8/,
+      }),
+    ).toBeTruthy();
+    expect(
+      panel.querySelectorAll('[data-company-roles] [data-row-link]'),
+    ).toHaveLength(3);
+    expect(within(panel).getByText('Showing 3 of 8')).toBeTruthy();
+  });
+
+  test('uncapped roles and zero open roles show nothing extra; hidden states stay unchanged', () => {
+    render(<CompanyPanel company={FULL_FACTS_COMPANY} onClose={() => {}} />);
+    const uncapped = screen.getByRole('complementary', { name: 'Lumen Health' });
+    expect(uncapped.querySelector('[data-company-roles-cap]')).toBeNull();
+    expect(within(uncapped).queryByText(/^Showing /)).toBeNull();
+    expect(
+      within(uncapped).queryByRole('link', { name: /^See all roles at / }),
+    ).toBeNull();
+    cleanup();
+
+    const noRoles: CoverageCompany = {
+      ...FULL_FACTS_COMPANY,
+      id: 'co-none',
+      name: 'Quiet Studio',
+      openRoles: 0,
+      roles: [],
+    };
+    render(<CompanyPanel company={noRoles} onClose={() => {}} />);
+    const empty = screen.getByRole('complementary', { name: 'Quiet Studio' });
+    expect(within(empty).getByText('No open design roles right now.')).toBeTruthy();
+    expect(empty.querySelector('[data-company-roles-cap]')).toBeNull();
+    cleanup();
+
+    for (const hidden of [CHECKING_COMPANY, UNREACHABLE_COMPANY]) {
+      render(<CompanyPanel company={hidden} onClose={() => {}} />);
+      const panel = screen.getByRole('complementary', { name: hidden.name });
+      expect(panel.querySelector('[data-company-roles-cap]')).toBeNull();
+      expect(
+        within(panel).queryByRole('link', { name: /^See all roles at / }),
+      ).toBeNull();
+      cleanup();
+    }
+  });
+
+  test('the empty state follows openCount when roles are not attached', () => {
+    const missingRoles: CoverageCompany = {
+      ...FULL_FACTS_COMPANY,
+      id: 'co-missing',
+      name: 'Northstar Studio',
+      openRoles: 3,
+      roles: [],
+    };
+    render(<CompanyPanel company={missingRoles} onClose={() => {}} />);
+    const panel = screen.getByRole('complementary', { name: 'Northstar Studio' });
+    expect(
+      within(panel).queryByText('No open design roles right now.'),
+    ).toBeNull();
+    expect(within(panel).getByText('Showing 0 of 3')).toBeTruthy();
+    expect(
+      within(panel)
+        .getByRole('link', { name: 'See all roles at Northstar Studio' })
+        .getAttribute('href'),
+    ).toBe('/?region=all&q=Northstar+Studio');
+  });
+
+  test('uses the supplied LinkComponent for the Roles link', () => {
+    function CustomLink({
+      href,
+      children,
+      ...rest
+    }: {
+      href: string;
+      children?: ReactNode;
+      [key: string]: unknown;
+    }) {
+      return (
+        <a href={href} data-custom-link="" {...rest}>
+          {children}
+        </a>
+      );
+    }
+
+    render(
+      <CompanyPanel
+        company={cappedCompany()}
+        onClose={() => {}}
+        LinkComponent={CustomLink}
+      />,
+    );
+    const seeAll = screen.getByRole('link', {
+      name: 'See all roles at Northstar Studio',
+    });
+    expect(seeAll.getAttribute('data-custom-link')).not.toBeNull();
+    expect(seeAll.getAttribute('href')).toBe('/?region=all&q=Northstar+Studio');
   });
 
   test('focuses the heading on open; Close and Escape call onClose and return focus', async () => {

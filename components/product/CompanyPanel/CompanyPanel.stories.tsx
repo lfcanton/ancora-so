@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import preview from '../../../.storybook/preview';
+import { toCoverageCompany } from '../../../lib/companies/toCoverage';
 import {
   CHECKING_COMPANY,
   FULL_FACTS_COMPANY,
@@ -8,6 +9,38 @@ import {
   UNREACHABLE_COMPANY,
 } from '../CoverageList/fixtures';
 import { CompanyPanel } from './CompanyPanel';
+
+const CAPPED_ROLES_COMPANY = toCoverageCompany(
+  {
+    id: 'co-capped',
+    name: 'Northstar Studio',
+    country: 'DE',
+    country_name: 'Germany',
+    website: 'northstar.example',
+    industry: 'Software & SaaS',
+    founded: 2018,
+    headquarters: 'Berlin',
+    size: '51–200',
+    size_year: 2025,
+    boards: [
+      {
+        ats: 'Greenhouse',
+        tier: 'active',
+        cadence: '15 min',
+        verified_at: '2026-12-20T10:48:00.000Z',
+        expires_at: '2026-12-20T18:48:00.000Z',
+      },
+    ],
+    open_roles: 8,
+    roles: Array.from({ length: 8 }, (_, index) => ({
+      id: `r${index + 1}`,
+      title: `Product Designer ${index + 1}`,
+      locations: [{ city: 'Berlin' }],
+      level: 'Senior',
+    })),
+  },
+  { now: '2026-12-20T12:00:00.000Z' },
+);
 
 const meta = preview.meta({
   title: 'Product/CompanyPanel',
@@ -69,6 +102,14 @@ export const Unreachable = meta.story({
   render: () => (
     <PanelFrame>
       <CompanyPanel company={UNREACHABLE_COMPANY} onClose={() => {}} />
+    </PanelFrame>
+  ),
+});
+
+export const CappedRoles = meta.story({
+  render: () => (
+    <PanelFrame>
+      <CompanyPanel company={CAPPED_ROLES_COMPANY} onClose={() => {}} />
     </PanelFrame>
   ),
 });

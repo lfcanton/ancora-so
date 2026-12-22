@@ -1,6 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  type ElementType,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { resolveRoute } from '../../../lib/filters/url';
 import { Button } from '../../primitives/Button';
 import { Count } from '../../primitives/Count';
 import { Mark, type MarkStatus } from '../../primitives/Mark';
@@ -8,6 +17,7 @@ import { Row } from '../../primitives/Row';
 import { RowList } from '../../primitives/RowList';
 import { Surface } from '../../primitives/Surface';
 import { TextLink } from '../../primitives/TextLink';
+import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 import { formatFuseAge } from '../Fuse';
 import {
   FactList,
@@ -40,8 +50,16 @@ export interface CompanyPanelProps {
    * hydration it prints a neutral absolute UTC time instead of a relative age.
    */
   now?: number;
+  /** Link element for "See all roles at …" (defaults to a plain anchor). */
+  LinkComponent?: ElementType;
   className?: string;
 }
+
+type PanelLinkComponent = ElementType<{
+  href: string;
+  className?: string;
+  children?: ReactNode;
+}>;
 
 const STATUS_MARK: Readonly<Record<CompanyStatus, MarkStatus>> = {
   active: 'fresh',
@@ -129,8 +147,10 @@ export function CompanyPanel({
   onClose,
   returnFocusRef,
   now,
+  LinkComponent = 'a',
   className,
 }: CompanyPanelProps) {
+  const Link = LinkComponent as PanelLinkComponent;
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const titleId = `company-title-${reactId}`;
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -217,7 +237,14 @@ export function CompanyPanel({
   ];
 
   const roles = company.roles ?? [];
+  const shownCount = roles.length;
   const openCount = coverageOpenRoles(company);
+  const capped = shownCount < openCount;
+  const rolesCanonical = resolveRoute({
+    pathname: '/',
+    params: { q: company.name, region: 'all' },
+  }).canonical;
+  const rolesHref = `${rolesCanonical.pathname}${rolesCanonical.search}`;
   let rolesBody: ReactNode;
   if (status === 'checking') {
     rolesBody = (
@@ -232,22 +259,50 @@ export function CompanyPanel({
         out of date.
       </p>
     );
-  } else if (roles.length > 0) {
+  } else if (shownCount > 0 || openCount > 0) {
     rolesBody = (
       <div data-company-roles="" className="jb:mt-(--jb-stack-related)">
-        <RowList in="panel">
-          {roles.map((role) => (
-            <Row
-              key={role.id}
-              density="compact"
-              href={role.href ?? `#job-${role.id}`}
-              title={
-                <span className="jb:font-medium">{role.title}</span>
-              }
-              subtitle={role.subtitle?.trim() || undefined}
-            />
-          ))}
-        </RowList>
+        {shownCount > 0 ? (
+          <RowList in="panel">
+            {roles.map((role) => (
+              <Row
+                key={role.id}
+                density="compact"
+                href={role.href ?? `#job-${role.id}`}
+                title={
+                  <span className="jb:font-medium">{role.title}</span>
+                }
+                subtitle={role.subtitle?.trim() || undefined}
+              />
+            ))}
+          </RowList>
+        ) : null}
+        {capped ? (
+          <div
+            data-company-roles-cap=""
+            className={[
+              shownCount > 0 ? 'jb:mt-(--jb-stack-related)' : '',
+              'jb:flex jb:flex-col jb:items-start jb:gap-(--jb-inline-pair)',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <p className="jb:m-[0px] jb:text-xs jb:text-text-tertiary">
+              Showing {shownCount} of {openCount}
+            </p>
+            <p className="jb:m-[0px] jb:text-button-label jb:text-text-secondary">
+              <Link
+                href={rolesHref}
+                className={[
+                  'jb:relative jb:inline jb:text-link jb:underline jb:underline-offset-4',
+                  FOCUS_VISIBLE_RING,
+                ].join(' ')}
+              >
+                See all roles at {company.name}
+              </Link>
+            </p>
+          </div>
+        ) : null}
       </div>
     );
   } else {

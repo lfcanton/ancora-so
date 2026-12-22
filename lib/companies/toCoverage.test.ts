@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { getCompanies, getResults } from '../data';
 import { FIXTURE_NOW } from '../data/fixture';
+import { resolveRoute } from '../filters/url';
+import { regionFromCountry } from '../region';
 import {
   coverageAgeHours,
   deriveCoverageStatus,
@@ -354,5 +356,69 @@ describe('toCoverage fixture mapping and roles', () => {
       subtitle: 'Berlin · Senior',
     });
     expect(many.roles?.[0].href).toBe('/jobs/p1-designer-1');
+  });
+
+  test('the Roles page search query for each fixture company name lists exactly that company’s visible roles for any visitor region', () => {
+    const companies = getCompanies({ now: FIXTURE_NOW });
+    expect(companies.status).toBe('ok');
+    if (companies.status !== 'ok') return;
+    const withRoles = companies.data.companies.filter(
+      (item) => item.open_roles > 0,
+    );
+    expect(withRoles.length).toBeGreaterThan(0);
+    // US and German visitors get non-default region buckets from the proxy
+    // (`lib/region.ts`); `region=all` must still list every role.
+    const visitorRegions = [regionFromCountry('US'), regionFromCountry('DE')];
+    expect(visitorRegions).toEqual(['North America', 'Europe']);
+    let narrowedDiffers = false;
+    for (const visitorRegion of visitorRegions) {
+      for (const company of withRoles) {
+        const route = resolveRoute({
+          pathname: '/',
+          params: { q: company.name, region: 'all' },
+          regionFromLocation: visitorRegion,
+        });
+        expect(route.status).toBe('ok');
+        expect(route.canonical.pathname).toBe('/');
+        expect(route.region).toBe('all');
+        expect(route.hasExplicitRegion).toBe(true);
+        expect(route.q).toBe(company.name);
+        const results = getResults(
+          { scope: route.scope, filters: route.filters, q: route.q },
+          { now: FIXTURE_NOW },
+        );
+        expect(results.status, company.name).toBe('ok');
+        if (results.status !== 'ok') continue;
+        const listedIds = results.data.rows.map((row) => row.id).sort();
+        const expectedIds = company.roles.map((row) => row.id).sort();
+        expect(results.data.rows, company.name).toHaveLength(
+          company.roles.length,
+        );
+        expect(listedIds, company.name).toEqual(expectedIds);
+        for (const row of results.data.rows) {
+          expect(row.company_id, company.name).toBe(company.id);
+        }
+
+        const narrowed = resolveRoute({
+          pathname: '/',
+          params: { q: company.name },
+          regionFromLocation: visitorRegion,
+        });
+        expect(narrowed.region).toBe(visitorRegion);
+        expect(narrowed.hasExplicitRegion).toBe(false);
+        const narrowedResults = getResults(
+          { scope: narrowed.scope, filters: narrowed.filters, q: narrowed.q },
+          { now: FIXTURE_NOW },
+        );
+        expect(narrowedResults.status, company.name).toBe('ok');
+        if (narrowedResults.status !== 'ok') continue;
+        if (narrowedResults.data.rows.length !== company.roles.length) {
+          narrowedDiffers = true;
+        }
+      }
+    }
+    // Without `region=all`, the visitor's region narrows at least one fixture
+    // company's roles, so the guard above is real.
+    expect(narrowedDiffers).toBe(true);
   });
 });

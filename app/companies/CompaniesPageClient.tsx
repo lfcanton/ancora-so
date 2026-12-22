@@ -394,6 +394,7 @@ export function CompaniesPageClient({
         id={COMPANY_PANEL_ID}
         company={selectedCompany}
         now={anchoredNowMs}
+        LinkComponent={NextLink}
         onClose={closeSide}
         returnFocusRef={returnFocusRef}
       />
