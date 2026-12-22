@@ -13,6 +13,7 @@ function oneWith(change: (posting: Record<string, unknown>) => void): string {
   change(copy);
   return JSON.stringify([copy]);
 }
+const DESCRIPTION_FIELDS = ['description', 'descriptionPlain', 'opening', 'openingPlain', 'additional', 'additionalPlain', 'descriptionBody', 'descriptionBodyPlain'] as const;
 const categoriesOf = (posting: Record<string, unknown>) => posting.categories as Record<string, unknown>;
 
 describe('parseBoard: the real capture', () => {
@@ -121,6 +122,32 @@ const FAILURES: readonly Case[] = [
   ['a repeated id', fixture('synthetic-schema-duplicate-id.json'), 'schema_changed', /^postings\[1\]\.id repeats an earlier posting$/],
 ];
 
+describe('parseBoard: no description at all (D8b-1)', () => {
+  const NONE: ReadonlyArray<readonly [string, (posting: Record<string, unknown>) => void]> = [
+    ['no text field and no lists', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), delete p.lists)],
+    ['every text field null and no lists', (p) => (DESCRIPTION_FIELDS.forEach((key) => (p[key] = null)), delete p.lists)],
+    ['every text field absent and lists empty', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = []))],
+    ['every text field absent and a list with neither text nor content', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = [{}]))],
+    ['every text field absent and lists of empty objects', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = [{}, {}]))],
+  ];
+  test.each(NONE)('%s is schema_changed, naming the posting by index and no value', (_name, change) => {
+    const parsed = parseBoard(oneWith(change));
+    expect(parsed.kind).toBe('schema_changed');
+    if (parsed.kind === 'ok') return;
+    expect(parsed.message).toMatch(/^postings\[0\] has no description \(none of description, descriptionPlain, opening, openingPlain, descriptionBody, descriptionBodyPlain, additional, additionalPlain is a string/);
+  });
+
+  test('the second posting without a description names index 1', () => {
+    const first = JSON.parse(JSON.stringify(realBoard[0])) as Record<string, unknown>;
+    const second = JSON.parse(JSON.stringify(realBoard[1])) as Record<string, unknown>;
+    first.id = 'a';
+    second.id = 'b';
+    DESCRIPTION_FIELDS.forEach((key) => delete second[key]);
+    delete second.lists;
+    expect(parseBoard(JSON.stringify([first, second]))).toMatchObject({ kind: 'schema_changed', message: expect.stringMatching(/^postings\[1\] has no description/) });
+  });
+});
+
 describe('parseBoard: the failures', () => {
   test.each(FAILURES)('%s', (_name, body, kind, message) => {
     const parsed = parseBoard(body);
@@ -172,8 +199,16 @@ describe('parseBoard: what is allowed to be absent or null', () => {
     ['no lists', (p) => delete p.lists],
     ['lists empty', (p) => (p.lists = [])],
     ['a list with neither text nor content', (p) => (p.lists = [{}])],
-    ['no text field at all', (p) => ['description', 'descriptionPlain', 'opening', 'openingPlain', 'additional', 'additionalPlain', 'descriptionBody', 'descriptionBodyPlain'].forEach((key) => delete p[key])],
-    ['every text field null', (p) => ['description', 'descriptionPlain', 'opening', 'openingPlain', 'additional', 'additionalPlain', 'descriptionBody', 'descriptionBodyPlain'].forEach((key) => (p[key] = null))],
+    // D8b-1: the description parts may all be missing only while a list still says something (the posting has a description).
+    ['no text field at all, but the lists carry text', (p) => DESCRIPTION_FIELDS.forEach((key) => delete p[key])],
+    ['every text field null, but the lists carry text', (p) => DESCRIPTION_FIELDS.forEach((key) => (p[key] = null))],
+    ['no text field, a list with a heading only', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = [{ text: 'Requirements' }]))],
+    ['no text field, a list with content only', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = [{ content: '<li>a</li>' }]))],
+    ['no text field, a list with an empty heading (a confirmed empty part)', (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), (p.lists = [{ text: '' }]))],
+    ...DESCRIPTION_FIELDS.map((field): [string, (posting: Record<string, unknown>) => void] => [
+      `only ${field} as an empty string, nothing else (a confirmed empty description)`,
+      (p) => (DESCRIPTION_FIELDS.forEach((key) => delete p[key]), delete p.lists, (p[field] = '')),
+    ]),
     ['createdAt 0 (the epoch)', (p) => (p.createdAt = 0)],
     ['createdAt as the last millisecond of year 9999', (p) => (p.createdAt = 253_402_300_799_999)],
     ['an integer written as 1.0', (p) => (p.createdAt = JSON.parse('1786469891368.0'))],

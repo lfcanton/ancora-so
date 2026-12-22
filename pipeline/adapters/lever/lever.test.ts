@@ -494,6 +494,29 @@ describe('D8a-2 and D8a-4 through the whole adapter', () => {
     expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed', applyMisses: false });
   });
 
+  // D8b-1: Lever always sends the description parts; a posting with none of them as a string and no list is a feed fault (the
+  // commit would overwrite the stored description with ''), never an erased description.
+  const NO_TEXT = { description: undefined, descriptionPlain: undefined, opening: undefined, openingPlain: undefined, additional: undefined, additionalPlain: undefined, descriptionBody: undefined, descriptionBodyPlain: undefined };
+  test.each([
+    ['no description part and no lists', { ...NO_TEXT, lists: undefined }],
+    ['every description part null and empty lists', { ...NO_TEXT, description: null, descriptionPlain: null, additional: null, additionalPlain: null, lists: [] }],
+    ['no description part and a list with neither text nor content', { ...NO_TEXT, lists: [{}] }],
+  ])('%s is schema_changed, not an erased description (no miss, no receipt)', async (_name, override) => {
+    const r = rig({ routes: { [BOARD_URL]: json([leverPosting(1), leverPosting(2, override)]) }, board: { lastJobCount: 2 } });
+    const { result, classification } = await r.poll();
+    expect(result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed', message: expect.stringContaining('postings[1] has no description') } });
+    expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed', applyMisses: false, receiptAdvance: false });
+  });
+
+  test.each([
+    ['every part an explicit empty string and no lists', { ...NO_TEXT, description: '', descriptionPlain: '', additional: '', additionalPlain: '', lists: [] }],
+    ['no part but a list heading', { ...NO_TEXT, lists: [{ text: 'Requirements' }] }],
+  ])('%s is a confirmed description: healthy', async (_name, override) => {
+    const r = rig({ routes: { [BOARD_URL]: json([leverPosting(1, override)]) }, board: { lastJobCount: 1 } });
+    const { classification } = await r.poll();
+    expect(classification).toMatchObject({ outcome: 'healthy', count: 1, issues: [] });
+  });
+
   test.each([
     ['epoch 0', 0, true],
     ['the last millisecond of year 9999', 253_402_300_799_999, true],

@@ -141,6 +141,15 @@ function readPosting(record: Record<string, unknown>, where: string): LeverPosti
     }
   }
 
+  // D8b-1 (the same rule as Ashby): Lever always sends the description parts, so a posting with NONE of them as a
+  // string and no list that says anything is a feed fault, not an erased description (the commit would overwrite the
+  // stored text with ''). An empty string is a confirmed empty part and counts as present.
+  const hasText = TEXT_FIELDS.some((field) => field !== 'workplaceType' && texts[field] !== null);
+  const hasList = lists.some((list) => list.text !== null || list.content !== null);
+  if (!hasText && !hasList) {
+    return schema(`${where} has no description (none of description, descriptionPlain, opening, openingPlain, descriptionBody, descriptionBodyPlain, additional, additionalPlain is a string, and no list has text)`);
+  }
+
   return {
     id,
     title,

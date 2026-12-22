@@ -192,6 +192,12 @@ export interface NotFoundProbe {
   readonly contentType: string | null;
   /** The body text when it could be read (capped by the adapter), else null. */
   readonly bodyText: string | null;
+  /**
+   * The response headers, when the caller has them. An adapter whose rule needs ORIGIN evidence (a header only the
+   * ATS itself sets, D8b) reads it here; absent means the caller had none, and such a rule then answers false.
+   * Lever and Greenhouse do not read it.
+   */
+  readonly headers?: { get(name: string): string | null };
 }
 
 export interface Adapter {

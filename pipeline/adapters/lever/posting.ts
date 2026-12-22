@@ -18,7 +18,7 @@
  */
 import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
-import { finishDescription } from '../common/description.ts';
+import { finishDescription, repairText, usablePlainText } from '../common/description.ts';
 import { htmlToText } from '../common/htmlText.ts';
 import type { LeverPosting } from './parse.ts';
 
@@ -28,21 +28,34 @@ export const LEVER_SOURCE = 'lever';
 const textOf = (value: string | null): string | null => (value === null || value.trim() === '' ? null : value);
 
 /**
+ * One part of the description (D8b-1): the plain text when its SANITIZED text (NUL dropped, a lone surrogate
+ * repaired, trimmed) still has real text after removing every U+FFFD, otherwise its HTML twin through
+ * `htmlToText` (Lever's HTML is real HTML, not entity-escaped like Greenhouse's, so there is no first decode),
+ * sanitized and trimmed the same way, otherwise `''`.
+ */
+function partText(plain: string | null, html: string | null): string {
+  const text = usablePlainText(plain ?? '');
+  if (text !== null) return text;
+  return repairText(html === null ? '' : htmlToText(html)).trim();
+}
+
+/**
  * The description: `descriptionPlain` (the opening plus the body), then for each list its heading and
  * its bullets, then `additionalPlain`; each part trimmed, empty parts dropped, joined by a blank line.
  * The `lists` and the `additional` text are NOT inside `descriptionPlain` (captured 2026-12-22).
- * When a plain text is absent its HTML twin is used (`htmlToText`: Lever's HTML is real HTML, not
- * entity-escaped like Greenhouse's, so there is no first decode). Lever always sends the fields, and
- * there is no unchanged path here, so an all-empty description is `''`, not an erased one.
+ * A plain part that is blank after sanitizing falls back to its HTML twin (`partText`). The parser
+ * guarantees the posting carried at least one description part or list as a string (none at all is
+ * `schema_changed`: the commit overwrites the stored description, so an omitted one must never reach
+ * here), which makes an all-empty description `''` a CONFIRMED empty one.
  */
 export function descriptionText(posting: Pick<LeverPosting, 'descriptionPlain' | 'descriptionHtml' | 'lists' | 'additionalPlain' | 'additionalHtml'>): string {
   const parts: string[] = [];
-  parts.push(posting.descriptionPlain ?? (posting.descriptionHtml === null ? '' : htmlToText(posting.descriptionHtml)));
+  parts.push(partText(posting.descriptionPlain, posting.descriptionHtml));
   for (const list of posting.lists) {
     if (list.text !== null) parts.push(list.text);
     if (list.content !== null) parts.push(htmlToText(list.content));
   }
-  parts.push(posting.additionalPlain ?? (posting.additionalHtml === null ? '' : htmlToText(posting.additionalHtml)));
+  parts.push(partText(posting.additionalPlain, posting.additionalHtml));
   return finishDescription(
     parts
       .map((part) => part.trim())

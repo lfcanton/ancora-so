@@ -484,6 +484,99 @@ describe('AC-F3: a failing board commits nothing but the fetch row', () => {
     expect(await visibleIds()).toEqual(ALL_IDS);
   });
 
+  const DESCRIPTION_PARTS = ['description', 'descriptionPlain', 'opening', 'openingPlain', 'additional', 'additionalPlain', 'descriptionBody', 'descriptionBodyPlain'] as const;
+
+  test('D8b-1: a healthy poll, then the same feed with every description part and the lists absent: schema_changed, nothing committed, description, hashes and visibility untouched', async () => {
+    const feed = new Feed();
+    await poll(feed, { hours: 0 });
+    await classifyAll();
+    const before = await postingRows();
+    const beforeRow = await posting(SINGAPORE);
+    expect(beforeRow.desc_excerpt).not.toBeNull();
+    for (const key of DESCRIPTION_PARTS) delete feed.get(SINGAPORE)[key];
+    delete feed.get(SINGAPORE).lists;
+    const polled = await poll(feed, { hours: 2 });
+    expect(polled.input.classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed', applyMisses: false, receiptAdvance: false });
+    expect(polled.result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed', message: expect.stringMatching(/^postings\[\d+\] has no description/) } });
+    expect(JSON.stringify(await postingRows())).toBe(JSON.stringify(before));
+    const afterRow = await posting(SINGAPORE);
+    expect(afterRow.desc_excerpt).toBe(beforeRow.desc_excerpt);
+    expect(afterRow.desc_hash).toBe(beforeRow.desc_hash);
+    expect(afterRow.input_hash).toBe(beforeRow.input_hash);
+    expect(await visibleIds()).toEqual(ALL_IDS);
+    expect(await board()).toMatchObject({ last_job_count: 4 });
+  });
+
+  test('D8b-1: every description part null and empty lists is just as untouched', async () => {
+    const feed = new Feed();
+    await poll(feed, { hours: 0 });
+    await classifyAll();
+    const before = JSON.stringify(await postingRows());
+    for (const key of DESCRIPTION_PARTS) feed.get(SINGAPORE)[key] = null;
+    feed.get(SINGAPORE).lists = [];
+    const polled = await poll(feed, { hours: 2 });
+    expect(polled.input.classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });
+    expect(JSON.stringify(await postingRows())).toBe(before);
+    expect(await visibleIds()).toEqual(ALL_IDS);
+  });
+
+  test('D8b-1: EXPLICIT empty description parts (every part "" and no list entries) are confirmed empty: the excerpt and hash are cleared and the row waits to be classified again', async () => {
+    const feed = new Feed();
+    await poll(feed, { hours: 0 });
+    await classifyAll();
+    const before = await posting(SINGAPORE);
+    expect(before.desc_excerpt).not.toBeNull();
+    for (const key of DESCRIPTION_PARTS) feed.get(SINGAPORE)[key] = '';
+    feed.get(SINGAPORE).lists = [{ text: '', content: '' }];
+    const polled = await poll(feed, { hours: 2 });
+    expect(committedOf(polled)).toMatchObject({ outcome: 'healthy', lifecycle: { inserted: 0 } });
+    const after = await posting(SINGAPORE);
+    expect(after.desc_excerpt).toBeNull();
+    expect(after.desc_hash).toBeNull();
+    expect(after.input_hash).not.toBe(before.input_hash);
+    expect(await visibleIds()).toEqual(sorted(IDS.filter((id) => id !== SINGAPORE)));
+  });
+
+  test('D8b-1: a NUL-only plain text with an HTML twin stores the HTML text, never an erased description', async () => {
+    const feed = new Feed();
+    await poll(feed, { hours: 0 });
+    await classifyAll();
+    const before = await posting(PARIS);
+    feed.get(PARIS).descriptionPlain = '\u0000';
+    feed.get(PARIS).description = '<p>Text that only the HTML carries.</p>';
+    feed.get(PARIS).lists = [];
+    feed.get(PARIS).additionalPlain = '';
+    feed.get(PARIS).additional = '';
+    const polled = await poll(feed, { hours: 2 });
+    expect(committedOf(polled)).toMatchObject({ outcome: 'healthy' });
+    const after = await posting(PARIS);
+    expect(after.desc_excerpt).toBe('Text that only the HTML carries.');
+    expect(after.desc_hash).not.toBe(before.desc_hash);
+  });
+
+  test('D8b-1: a surrogate-only plain text with an HTML twin stores the HTML text and the row stays visible', async () => {
+    const feed = new Feed();
+    feed.get(PARIS).descriptionPlain = null;
+    feed.get(PARIS).description = '<p>Text that only the HTML carries.</p>';
+    feed.get(PARIS).lists = [];
+    feed.get(PARIS).additionalPlain = '';
+    feed.get(PARIS).additional = '';
+    await poll(feed, { hours: 0 });
+    await classifyAll();
+    expect(await visibleIds()).toEqual(ALL_IDS);
+    const before = await posting(PARIS);
+    expect(before.desc_excerpt).toBe('Text that only the HTML carries.');
+
+    feed.get(PARIS).descriptionPlain = '\ud800';
+    const polled = await poll(feed, { hours: 2 });
+    expect(committedOf(polled)).toMatchObject({ outcome: 'healthy' });
+    const after = await posting(PARIS);
+    expect(after.desc_excerpt).toBe('Text that only the HTML carries.');
+    expect(after.desc_hash).toBe(before.desc_hash);
+    expect(after.input_hash).toBe(before.input_hash);
+    expect(await visibleIds()).toEqual(ALL_IDS);
+  });
+
   test('an empty board right after a board of 4 is suspect, not a mass closure', async () => {
     const feed = new Feed();
     await poll(feed, { hours: 0 });
