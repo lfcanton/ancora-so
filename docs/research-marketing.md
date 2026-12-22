@@ -304,7 +304,7 @@ Checks a Checker should make now, so marketing costs no schema change later.
 1. `role_family` and `role` are text columns with a foreign key to `role_taxonomy` (family, role), not a Postgres enum and not a check list of design names.
 2. `role_taxonomy` is filled by data (seed file or migration), and a test enables a second family in a test database with no migration.
 3. No column, index or view name carries "design". `boards.last_in_scope_seen_at` and the tier logic (AC-P6) compute "in scope" from enabled families, not from a design check.
-4. `classifications.portfolio` is design-specific. The marketing peek shows Channels (`docs/expansion-families.md` §5). Confirm family-specific facts live in nullable columns or a per-family JSON field, and that `key_skills` and `tools` vocabularies are keyed by family.
+4. `classifications.portfolio` is design-specific. The marketing peek shows Channels (`docs/expansion-families.md` §5). Confirm family-specific facts live in a per-family JSON field (`classifications.family_facts`, D1a) or nullable columns; `portfolio` stays a required column with the default `not_stated` (D1a-10, accepted), and that `key_skills` and `tools` vocabularies are keyed by family.
 5. `input_hash` (C6) covers title, location, workplace, employment, salary and description hash. It does **not** cover `department_raw` or team. Marketing rules read the department, so a department change would not re-trigger classification. Add the department to the hash (or document why not).
 6. `postings` keeps `department_raw` for every ATS (it is in arch §3). Confirm the adapters fill it.
 

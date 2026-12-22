@@ -46,7 +46,7 @@ docs/                Brief, research, concept, decisions, spec, architecture, st
 | `fetches` | id, board_id, run_id, started_at, outcome (healthy · suspect · failed · not_found), http_status, job_count, error. **Kept 30 days** |
 | `postings` | id, board_id, external_id (unique per board), url, apply_url, title_raw, location_raw, workplace_raw, employment_type_raw, salary_raw, department_raw, desc_excerpt (first 8,000 characters, raised from 2,000 so the J37 facts are reachable; internal only, never shown, deleted when the posting closes), desc_hash, ats_posted_at (nullable), first_seen_at, last_seen_at, **lifecycle** (§4.2), miss_count, closed_at, input_hash, cluster_key |
 | `role_taxonomy` | family, role, enabled. Only the design family is enabled in v1 (J17) |
-| `classifications` | posting_id, version, input_hash, status (classified · pending), role_family and role (foreign key to `role_taxonomy`), **track** (ic · management · not stated, J35), **experience_years** {min, max}, **languages[]**, **visa** (sponsors · no · not stated), **relocation** (supports · no · not stated), **tools[]**, **remote_hours** (text, remote roles), **key_skills[]** (≤ 5, fixed vocabulary), **reports_to**, **portfolio** (required · case study · not stated), **interview_process** (text, stages and take-home), **equity** (offered · not stated), **apply_by** (date, nullable; J49), all extracted facts for the peek (J37), each with source and confidence, **summary** (one sentence in our own words, model-written, shown only above the confidence threshold) and **focus_tags[]** (J39), seniority (IC: junior · mid · senior · staff · principal; management: manager · head · director_plus), employment_type, work_mode, remote_regions[], **remote_countries[]** (ISO codes, for "Remote · from Netherlands", R8), countries[], city_ids[], salary {min, max, currency, period}, per-field source (rule or model) and confidence, cost_usd, is_current |
+| `classifications` | posting_id, version, input_hash, status (classified · pending), role_family and role (foreign key to `role_taxonomy`), **track** (ic · management · not stated, J35), **experience_years** {min, max}, **languages[]**, **visa** (sponsors · no · not stated), **relocation** (supports · no · not stated), **tools[]**, **remote_hours** (text, remote roles), **key_skills[]** (≤ 5, fixed vocabulary), **reports_to**, **portfolio** (required · case study · not stated), **interview_process** (text, stages and take-home), **equity** (offered · not stated), **apply_by** (date, nullable; J49), all extracted facts for the peek (J37), each with source and confidence, **summary** (one sentence in our own words, model-written, shown only above the confidence threshold) and **focus_tags[]** (J39), seniority (IC: junior · mid · senior · staff · principal; management: manager · head · director_plus), employment_type, work_mode, remote_regions[], **remote_countries[]** (ISO codes, for "Remote · from Netherlands", R8), countries[], city_ids[], salary {min, max, currency, period}, per-field source (rule or model) and confidence, cost_usd (no stored `is_current`: the current row is the one whose `version` equals `active_policy_version.version`, C6) |
 | `recheck_requests`, `suggestions` | Drained from Redis. ip_hash is set to NULL after 7 days |
 | `counters` | day, kind, key, n (drained from Redis; keys validated, §6) |
 | `model_spend` | month, usd, calls |
@@ -56,7 +56,7 @@ docs/                Brief, research, concept, decisions, spec, architecture, st
 **Indexes and extensions:** `unaccent` and `pg_trgm` are enabled. Indexes:
 - `postings (board_id, lifecycle)`
 - `boards (tier, next_due_at)`
-- `classifications (posting_id) WHERE is_current`
+- `classifications (posting_id, version)` unique; the current row is the one whose `version` equals `active_policy_version.version` (D1a, C6)
 - `fetches (started_at)`, used by the purge
 
 **The single visibility rule** is the view `visible_postings`, and the snapshot is built from it alone. A posting is visible when all of these hold:
@@ -107,7 +107,7 @@ open ──healthy miss──▶ missing ──healthy miss──▶ closed
 
 - **Misses** apply to every non-closed posting, classified or pending.
 - **Classification** runs when a posting is new or its `input_hash` changes (title, location, workplace or description edited), and for every non-closed posting on a version bump.
-- **Version bump:** the new version is written alongside the old one. `is_current` flips per posting only once the new row exists, so the site never drops to zero during a re-classification.
+- **Version bump:** the new version is written alongside the old one. the pointer `active_policy_version` flips only once the full new version exists and is validated (C6), so the site never drops to zero during a re-classification.
 - **Re-classification** uses the stored `desc_excerpt`, so no re-fetch is needed.
 - **pending** happens **only when the role itself is uncertain** and the model is unavailable or capped. Pending postings are never shown. Other uncertain fields become "Not stated" and the posting is shown.
 - **Closed** postings return 410 on their facts page for 90 days, then are deleted. Their `desc_excerpt` is deleted at closing.
@@ -215,7 +215,7 @@ It runs once at discovery and then monthly. Each company needs two polite reques
 - **AC-F7** If the snapshot is older than 6 h, the results page shows a "Data delayed, last update {time}" banner. Postings past the 8 h cutoff are filtered out at request time against the current clock. The banner is a distinct state from "no roles match".
 
 **Classification**
-- **AC-Q1** The rules are deterministic and versioned. A version bump re-classifies every non-closed posting from stored inputs. `is_current` flips per posting, and the visible count never drops by more than 5% during a bump (test).
+- **AC-Q1** The rules are deterministic and versioned. A version bump re-classifies every non-closed posting from stored inputs. the active version flips in one transaction (C6), and the visible count never drops by more than 5% during a bump (test).
 - **AC-Q2** The model is called only for `uncertain` fields. The $5 monthly guard runs before each call.
 - **AC-Q3** The gold set has 300 postings (J7), split into 200 dev and 100 held-out test. Labels, titles, locations and posting references are public in `eval/`. Description excerpts live in a private store (a database table read with a CI secret), never in the repository (J3).
   - Rules-only eval runs on every pull request, forks included.
