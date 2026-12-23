@@ -25,6 +25,20 @@ import { createHash } from 'node:crypto';
  * made: once data is live, a field-list or encoding change needs the staged rollout of C6 (a migration that
  * rehashes, a classification version bump, and no posting hidden while it runs).
  *
+ * 3 (D9a, review D9a-1): the structured pay (`salaryStruct`) and the stored location list (`locationsRaw`) join the
+ * list, at its END (after `descHash`). Reason: `visible_postings` shows the CLASSIFIED salary, and `salary_raw` (hashed
+ * since version 1) is either the feed's text or a rendering of the numbers, so a numeric change under unchanged feed
+ * text (Ashby keeps its summary, Recruitee has none and a minimum-only pay becomes maximum-only) left the old amount
+ * on screen with an unchanged hash. The list is what D9b and D10b read, and `location_raw` (the join with " | ")
+ * cannot tell `["A", "B"]` from `["A | B"]`. The two values come from `canonicalSalary` and `canonicalLocations`
+ * below (one canonical text each, so the same data always hashes alike). `postings.requisition_id` stays OUTSIDE the
+ * hash: it is an identity hint for clustering (C4), not a classifier input; a change in it still triggers a content
+ * write (`pipeline/commit/postingWrites.ts`), never a reclassification.
+ * The field list changed, so the version changed: a hash computed at version 2 never equals one computed at version 3.
+ * Existing rows (prelaunch, nothing deployed): migration 0007 does not touch `input_hash`, so a row keeps its stored
+ * hash until its next FULL write, which rehashes it at version 3; `visible_postings` then hides it until it is
+ * reclassified. Same lazy transition as version 2 and the same limit: never how a DEPLOYED hash changes.
+ *
  * Rules:
  * - values are hashed exactly as stored (no trimming, no case or Unicode folding): the
  *   adapter owns normalisation, and an edit that only changes whitespace is a change;
@@ -34,7 +48,7 @@ import { createHash } from 'node:crypto';
  * - the algorithm is versioned. Changing the field list or the encoding means a new
  *   `INPUT_HASH_VERSION`; for deployed data that also means the staged rollout of C6 (see above).
  */
-export const INPUT_HASH_VERSION = 2;
+export const INPUT_HASH_VERSION = 3;
 
 /** Names follow the `postings` columns, in hash order. */
 export const INPUT_HASH_FIELDS = [
@@ -46,10 +60,39 @@ export const INPUT_HASH_FIELDS = [
   'departmentRaw',
   'teamRaw',
   'descHash',
+  'salaryStruct',
+  'locationsRaw',
 ] as const;
 
 export type InputHashField = (typeof INPUT_HASH_FIELDS)[number];
 export type InputHashInput = { readonly [K in InputHashField]?: string | null };
+
+/** The structured pay as the core validates it (`pipeline/core/rawPosting.ts`); declared here so `db/` imports nothing from `pipeline/`. */
+export interface HashableSalary {
+  readonly min: number | null;
+  readonly max: number | null;
+  readonly currency: string | null;
+  readonly period: string | null;
+}
+
+const canonicalNumber = (value: number | null): string | null => (value === null ? null : String(Number(value)));
+
+/**
+ * The text of the structured pay that is hashed (`salaryStruct`): null for no pay, else the four members in fixed
+ * order as JSON, numbers as `String(Number(n))` (`1e3` and `1000` agree, `-0` is `0`), absent members null.
+ */
+export function canonicalSalary(salary: HashableSalary | null): string | null {
+  if (salary === null) return null;
+  return JSON.stringify([canonicalNumber(salary.min), canonicalNumber(salary.max), salary.currency ?? null, salary.period ?? null]);
+}
+
+/**
+ * The text of the stored location list that is hashed (`locationsRaw`): null for an empty list, else the list as JSON.
+ * Order and every entry matter (`['A | B']` and `['A', 'B']` differ; so do entries that differ only in whitespace).
+ */
+export function canonicalLocations(list: readonly string[]): string | null {
+  return list.length === 0 ? null : JSON.stringify(list);
+}
 
 export function computeInputHash(input: InputHashInput): string {
   const hash = createHash('sha256');

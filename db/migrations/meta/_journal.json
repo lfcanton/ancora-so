@@ -50,6 +50,13 @@
       "when": 1797963747057,
       "tag": "0006_postings_team_raw",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797988462051,
+      "tag": "0007_postings_identity_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -32,6 +32,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0005_postings_ats_revision': { postings: ['ats_revision'] },
   // 0006 adds postings.team_raw (NULL everywhere); the digest of the rows before it has no such key.
   '0006_postings_team_raw': { postings: ['team_raw'] },
+  // 0007 adds three columns (empty or default everywhere) and resets every stored `ats_revision` to NULL (backlog 201).
+  '0007_postings_identity_columns': { postings: ['requisition_id', 'locations_raw', 'salary', 'ats_revision'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -149,6 +151,12 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0005_postings_ats_revision': async (client) => {
     await populate['0004_robots_cache'](client);
     await client.query(`UPDATE postings SET ats_revision = '2026-12-20T09:00:00.000Z' WHERE id = 1`);
+  },
+  // 0006 added the team text: the same rows, with one team stored, so the next migration is shown to keep it. Posting 1
+  // carries a Greenhouse-style stamp (from 0005's data); posting 2 has none.
+  '0006_postings_team_raw': async (client) => {
+    await populate['0005_postings_ats_revision'](client);
+    await client.query(`UPDATE postings SET team_raw = 'Brand' WHERE id = 1`);
   },
 };
 
@@ -330,5 +338,37 @@ export const verify: Record<string, Verify> = {
     await expect(team('\u{1d11e}'.repeat(501))).rejects.toMatchObject({ code: '23514', constraint: 'postings_team_raw_check' });
     const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_team_raw_check'`);
     expect(validated.rows).toEqual([{ convalidated: true }]);
+  },
+
+  '0007_postings_identity_columns': async ({ client, before, after }) => {
+    // 0007 adds three columns and resets one (`ats_revision`); with those four excluded (CHANGED_COLUMNS) every table is
+    // byte-for-byte what it was (the stored `input_hash`, the team and the descriptions included), and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Backlog 201: the Greenhouse-style row whose stamp would have skipped the detail now reads NULL ("fetch in full");
+    // the row that had no stamp is as it was. The three new columns are empty or default for both.
+    const rows = await client.query(
+      `SELECT id::text, external_id, lifecycle, desc_excerpt, desc_hash, input_hash, team_raw, ats_revision, requisition_id, locations_raw, salary FROM postings ORDER BY id`,
+    );
+    expect(rows.rows).toEqual([
+      { id: '1', external_id: 'ext-1', lifecycle: 'open', desc_excerpt: 'We are looking for a designer…', desc_hash: 'abc123', input_hash: POPULATED_INPUT_HASH, team_raw: 'Brand', ats_revision: null, requisition_id: null, locations_raw: [], salary: null },
+      { id: '2', external_id: 'ext-2', lifecycle: 'closed', desc_excerpt: null, desc_hash: null, input_hash: computeInputHash({ titleRaw: 'UX Researcher' }), team_raw: null, ats_revision: null, requisition_id: null, locations_raw: [], salary: null },
+    ]);
+    expect((await client.query(`SELECT count(*)::int AS n FROM robots_cache`)).rows).toEqual([{ n: 1 }]);
+    // The three checks came in staged (NOT VALID, then VALIDATE): validated constraints, not loose ones.
+    const validated = await client.query(
+      `SELECT conname, convalidated FROM pg_constraint WHERE conname IN ('postings_requisition_id_check', 'postings_locations_raw_check', 'postings_salary_check') ORDER BY conname`,
+    );
+    expect(validated.rows).toEqual([
+      { conname: 'postings_locations_raw_check', convalidated: true },
+      { conname: 'postings_requisition_id_check', convalidated: true },
+      { conname: 'postings_salary_check', convalidated: true },
+    ]);
+    // The rules are enforced from now on (the full tables of shapes are in the 0007 describe of migrations.db.test.ts).
+    await expect(client.query(`UPDATE postings SET requisition_id = '  ' WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_requisition_id_check' });
+    await expect(client.query(`UPDATE postings SET salary = '[]'::jsonb WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_salary_check' });
+    await expect(client.query(`UPDATE postings SET locations_raw = ARRAY['']::text[] WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_locations_raw_check' });
   },
 };

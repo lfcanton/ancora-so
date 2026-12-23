@@ -184,7 +184,8 @@ async function readPrevious(query: Query, boardId: number, excludeFetchId: numbe
 async function readPostings(query: Query, boardId: number, externalIds: readonly string[]): Promise<ExistingPosting[]> {
   // Closed rows only matter for ids the feed lists (a reopen); keep the whole filter in one parenthesis under `board_id`.
   const result = await query(
-    `SELECT id::text AS id, external_id, lifecycle, miss_count, closed_at, first_seen_at, last_seen_at, input_hash, url, apply_url, ats_posted_at, ats_revision
+    `SELECT id::text AS id, external_id, lifecycle, miss_count, closed_at, first_seen_at, last_seen_at, input_hash, url, apply_url, ats_posted_at, ats_revision,
+            requisition_id, locations_raw, salary
        FROM postings WHERE board_id = $1 AND (lifecycle <> 'closed' OR external_id = ANY($2::text[]))`,
     [boardId, externalIds],
   );
@@ -206,6 +207,9 @@ async function readPostings(query: Query, boardId: number, externalIds: readonly
       applyUrl: row.apply_url as string | null,
       atsPostedAt: date(row.ats_posted_at),
       atsRevision: row.ats_revision as string | null,
+      requisitionId: row.requisition_id as string | null,
+      locationsRaw: row.locations_raw as string[],
+      salary: row.salary as ExistingPosting['salary'],
     };
   });
 }
@@ -303,7 +307,11 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
     if (mismatches.length > 0) throw new UnchangedMismatchError(mismatches);
     const plan = planLifecycle(existing, seen, mode, observedAt);
     const writes = planPostingWrites(existing, input.postings, plan);
-    for (const rows of chunk(writes.updates)) {
+    // Rows that rewrite content are one set of statements, the rest (receipt, lifecycle, stamp: the whole of a
+    // presence-only poll) another that names no content column (D9a-2).
+    const withContent = writes.updates.filter((row) => row.content !== null);
+    const withoutContent = writes.updates.filter((row) => row.content === null);
+    for (const rows of [...chunk(withContent), ...chunk(withoutContent)]) {
       const statement = buildUpdateStatement(input.boardId, rows);
       await expectRows(query, statement.text, statement.values, rows.length, 'the posting update');
     }

@@ -34,6 +34,9 @@ function stored(n: number, overrides: Partial<ExistingPosting> = {}): ExistingPo
     applyUrl: posting.applyUrl,
     atsPostedAt: posting.atsPostedAt,
     atsRevision: posting.atsRevision,
+    requisitionId: posting.requisitionId,
+    locationsRaw: posting.locationsRaw,
+    salary: posting.salary,
     ...overrides,
   };
 }
@@ -79,6 +82,45 @@ describe('the content refresh rule', () => {
     expect(changed.inputHash).toBe(norm(1).inputHash);
     const { writes } = writesFor([stored(1)], [changed]);
     expect(writes.updates[0]).toMatchObject({ content: changed, description: 'keep' });
+  });
+
+  // D9a: the three identity columns are outside input_hash like the apply link; a difference in ONE of them, in the
+  // stored row against the feed, still writes the content (and keeps the description).
+  const PAY: NonNullable<NormalizedPosting['salary']> = { min: 60_000, max: 80_000, currency: 'EUR', period: 'year' };
+  const identityCases: [string, Parameters<typeof makePosting>[1], Partial<ExistingPosting>][] = [
+    ['requisition id added', { requisitionId: 'REQ-1' }, { requisitionId: null }],
+    ['requisition id changed', { requisitionId: 'REQ-2' }, { requisitionId: 'REQ-1' }],
+    ['requisition id dropped by the feed', { requisitionId: null }, { requisitionId: 'REQ-1' }],
+    ['a location added', { locationsRaw: ['Berlin', 'Paris'], locationRaw: null }, { locationsRaw: ['Berlin'] }],
+    ['the same locations in another order', { locationsRaw: ['Paris', 'Berlin'], locationRaw: null }, { locationsRaw: ['Berlin', 'Paris'] }],
+    ['a stored list the feed no longer sends (single text instead)', {}, { locationsRaw: ['Berlin, Germany', 'Paris'] }],
+    ['a stored empty list (a row from before 0007) against a feed that has a location', {}, { locationsRaw: [] }],
+    ['salary appears', { salary: PAY, salaryRaw: '60000-80000 EUR /year' }, { salary: null }],
+    ['salary max changes', { salary: { ...PAY, max: 85_000 }, salaryRaw: '60000-80000 EUR /year' }, { salary: PAY }],
+    ['salary period changes', { salary: { ...PAY, period: 'month' }, salaryRaw: '60000-80000 EUR /year' }, { salary: PAY }],
+    ['salary disappears', { salary: null, salaryRaw: '60000-80000 EUR /year' }, { salary: PAY }],
+  ];
+  test.each(identityCases)('%s, input_hash unchanged: the content is written and the description kept', (_name, feed, storedOverride) => {
+    // The stored row carries the feed's own input_hash (a row whose only difference is one identity column), so the hash cannot be what triggers the write.
+    const changed = norm(1, { salaryRaw: '60000-80000 EUR /year', ...feed });
+    const row = { ...stored(1, { inputHash: changed.inputHash, locationsRaw: changed.locationsRaw, requisitionId: changed.requisitionId, salary: changed.salary }), ...storedOverride };
+    expect(row.inputHash).toBe(changed.inputHash);
+    const { writes } = writesFor([row], [changed]);
+    expect(writes.updates).toHaveLength(1);
+    expect(writes.updates[0]).toMatchObject({ id: 1, content: changed, description: 'keep' });
+  });
+
+  test('identical identity columns write nothing: a salary whose keys come back in jsonb order is the same salary', () => {
+    const feed = norm(1, { salary: { min: 1, max: 2, currency: 'EUR', period: 'year' }, salaryRaw: '1-2 EUR /year', requisitionId: ' REQ-1 ', locationsRaw: ['A', 'B'] });
+    // jsonb returns the members ordered by length then bytes: max, min, period, currency.
+    const reordered = { max: 2, min: 1, period: 'year', currency: 'EUR' } as unknown as NormalizedPosting['salary'];
+    const { writes } = writesFor([stored(1, { inputHash: feed.inputHash, requisitionId: 'REQ-1', locationsRaw: ['A', 'B'], salary: reordered })], [feed]);
+    expect(writes.updates).toEqual([expect.objectContaining({ content: null, revision: null, columns: { lastSeenAt: NOW } })]);
+  });
+
+  test('a stamp-only change still writes the stamp alone, whatever the identity columns of the feed say (the unchanged entry carries no content)', () => {
+    const { writes } = writesFor([stored(1, { atsRevision: 'r1' })], [norm(1, { revision: 'r2' })]);
+    expect(writes.updates[0]).toMatchObject({ content: null, revision: { value: 'r2' } });
   });
 
   test('a reopen from missing: back to open with the same id, content only if it differs', () => {
@@ -190,6 +232,24 @@ describe('the statements are set-based and parameterised', () => {
     // The placeholders are exactly $1..$(arrays + 1).
     const placeholders = [...statement.text.matchAll(/\$(\d+)/g)].map((match) => Number(match[1]));
     expect(Math.max(...placeholders)).toBe(statement.values.length);
+  });
+
+  test('INSERT and UPDATE (D9a): the list and the pay travel as ONE JSON text per row and are rebuilt in order by the statement; null pay stays null', () => {
+    const withPay = norm(1, { locationsRaw: ['Paris', 'Berlin'], requisitionId: ' R-9 ', salary: { min: 1, max: 2, currency: 'EUR', period: 'year' }, salaryRaw: '1-2 EUR /year' });
+    const without = norm(2);
+    const insert = buildInsertStatement(1, writesFor([], [withPay, without]).writes.inserts);
+    const insertNames = [...insert.text.matchAll(/unnest\(([^)]*)\) AS v\(([^)]*)\)/g)][0][2].split(', ');
+    const inserted = (name: string) => insert.values[1 + insertNames.indexOf(name)] as unknown[];
+    expect(inserted('locations_raw')).toEqual(['["Paris","Berlin"]', '["Berlin, Germany"]']);
+    expect(inserted('requisition_id')).toEqual(['R-9', null]);
+    expect(inserted('salary')).toEqual(['{"min":1,"max":2,"currency":"EUR","period":"year"}', null]);
+    expect(insert.text).toContain('ARRAY(SELECT e.t FROM jsonb_array_elements_text(v.locations_raw::jsonb) WITH ORDINALITY AS e(t, ord) ORDER BY e.ord)');
+    expect(insert.text).toContain('v.salary::jsonb');
+
+    const update = buildUpdateStatement(1, writesFor([stored(1), stored(2)], [norm(1, { titleRaw: 'Edited' })]).writes.updates);
+    expect(update.text).toContain('locations_raw = CASE WHEN v.set_content THEN ARRAY(SELECT e.t FROM jsonb_array_elements_text(v.locations_raw::jsonb) WITH ORDINALITY AS e(t, ord) ORDER BY e.ord) ELSE p.locations_raw END');
+    expect(update.text).toContain('salary = CASE WHEN v.set_content THEN v.salary::jsonb ELSE p.salary END');
+    expect(update.text).toContain('requisition_id = CASE WHEN v.set_content THEN v.requisition_id ELSE p.requisition_id END');
   });
 
   test('INSERT: nothing from the feed is in the text (a hostile title travels as a value)', () => {

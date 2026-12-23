@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -32,6 +33,17 @@ export const ATS_REVISION_BLANK_PATTERN = '^[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u20
 /** `team_raw` is the feed's team text, at most this long (D8a, backlog 167). */
 export const TEAM_RAW_MAX = 500;
 
+/**
+ * `requisition_id` is the feed's requisition id (C4), at most this long. It is the core's own limit
+ * (`LIMITS.requisitionId`, `pipeline/core/rawPosting.ts`, proved equal in `db/migrations.db.test.ts`): the database
+ * must never be stricter than the core, because a posting the core accepts and the table refuses would roll
+ * back the whole board's commit (D9a, ambiguity 1: the brief said 200, the core says 256).
+ */
+export const REQUISITION_ID_MAX = 256;
+
+/** `locations_raw` holds at most this many entries: the core's `LIMITS.locations` (`pipeline/core/rawPosting.ts`). */
+export const LOCATIONS_RAW_MAX = 100;
+
 /** `desc_excerpt` holds the first 8,000 characters only (architecture §3). */
 export const DESC_EXCERPT_MAX = 8000;
 
@@ -59,6 +71,25 @@ export const postings = pgTable(
      * changed team must reclassify the posting.
      */
     teamRaw: text('team_raw'),
+    /**
+     * The feed's requisition id, trimmed (C4: a requisition id shown in both feeds is one way two postings may
+     * merge); null when the feed has none or it is blank. An identity hint, not a description: a feed that stops
+     * sending one writes NULL (D9a, migration 0007). NOT part of `input_hash`.
+     */
+    requisitionId: text('requisition_id'),
+    /**
+     * Every listed location, in the feed's order (the facts page lists them in this order and `/out/{id}?loc={n}`
+     * indexes into it, C1 and C4), blank entries and exact repeats removed. Empty when the feed lists none; then
+     * `location_raw` may still hold the feed's single text. `location_raw` stays the joined text, which
+     * `input_hash` covers too. Part of `input_hash` from `INPUT_HASH_VERSION` 3 (D9a-1, migration 0007).
+     */
+    locationsRaw: text('locations_raw').array().notNull().default(sql`'{}'::text[]`),
+    /**
+     * The core's structured pay as validated, `{min, max, currency, period}` (each member may be JSON null), or
+     * NULL when the feed has none. `salary_raw` stays the feed's text (or a rendering of these numbers). Part of `input_hash` from
+     * `INPUT_HASH_VERSION` 3 (D9a-1): a changed amount hides the posting until it is reclassified. Nothing here is a base range inferred from OTE or multi-tier text (backlog 214).
+     */
+    salary: jsonb('salary'),
     /** Internal only, never shown, deleted when the posting closes (§3). */
     descExcerpt: text('desc_excerpt'),
     descHash: text('desc_hash'),
@@ -97,6 +128,21 @@ export const postings = pgTable(
       sql`${t.atsRevision} IS NULL OR (char_length(${t.atsRevision}) <= ${sql.raw(String(ATS_REVISION_MAX))} AND ${t.atsRevision} !~ '${sql.raw(ATS_REVISION_BLANK_PATTERN)}')`,
     ),
     check('postings_team_raw_check', sql`${t.teamRaw} IS NULL OR char_length(${t.teamRaw}) <= ${sql.raw(String(TEAM_RAW_MAX))}`),
+    check(
+      'postings_requisition_id_check',
+      sql`${t.requisitionId} IS NULL OR (char_length(${t.requisitionId}) BETWEEN 1 AND ${sql.raw(String(REQUISITION_ID_MAX))} AND ${t.requisitionId} !~ '${sql.raw(ATS_REVISION_BLANK_PATTERN)}')`,
+    ),
+    // A CHECK cannot run a subquery, so it states what it can: at most 100 entries, no NULL entry and no empty one.
+    // An entry of only whitespace is the core's business (`nonBlank` in the validator, `trim` in `normalizePosting`).
+    check(
+      'postings_locations_raw_check',
+      sql`cardinality(${t.locationsRaw}) <= ${sql.raw(String(LOCATIONS_RAW_MAX))} AND array_position(${t.locationsRaw}, NULL) IS NULL AND array_position(${t.locationsRaw}, '') IS NULL`,
+    ),
+    // CASE, not AND, so that `salary - text[]` is never evaluated on a scalar (it raises instead of failing the check).
+    check(
+      'postings_salary_check',
+      sql`${t.salary} IS NULL OR CASE WHEN jsonb_typeof(${t.salary}) = 'object' THEN (${t.salary} ?& ARRAY['min', 'max', 'currency', 'period'] AND (${t.salary} - ARRAY['min', 'max', 'currency', 'period']) = '{}'::jsonb AND jsonb_typeof(${t.salary} -> 'min') IN ('number', 'null') AND jsonb_typeof(${t.salary} -> 'max') IN ('number', 'null') AND jsonb_typeof(${t.salary} -> 'currency') IN ('string', 'null') AND jsonb_typeof(${t.salary} -> 'period') IN ('string', 'null') AND coalesce((${t.salary} ->> 'currency') ~ '^[A-Z]{3}$', true)) ELSE false END`,
+    ),
     check('postings_input_hash_check', sql`${t.inputHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );

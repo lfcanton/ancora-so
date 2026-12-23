@@ -26,6 +26,8 @@ const postingColumns = getTableColumns(postings);
 const fetchColumns = getTableColumns(fetches);
 
 const SQL_TYPES = { text: 'text', int: 'integer', timestamptz: 'timestamp with time zone' } as const;
+/** A content column that travels as JSON text and is rebuilt by the statement has its own Postgres type (D9a). */
+const JSON_SQL_TYPES = { 'text[]': 'text[]', jsonb: 'jsonb' } as const;
 
 describe('board allow-list', () => {
   test('it is total over the tier machine\'s PATCH_COLUMN_KEYS, and nothing else', () => {
@@ -65,7 +67,7 @@ describe('posting allow-lists', () => {
     const column = postingColumns[key as keyof typeof postingColumns];
     expect(column, key).toBeDefined();
     expect(column.name).toBe(spec.column);
-    expect(column.getSQLType()).toBe(SQL_TYPES[spec.type]);
+    expect(column.getSQLType()).toBe('sql' in spec ? JSON_SQL_TYPES[spec.sql] : SQL_TYPES[spec.type]);
   });
 
   test('every content key is something a NormalizedPosting carries', () => {

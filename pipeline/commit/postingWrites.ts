@@ -7,9 +7,11 @@
  * two meta instructions) and the validated `NormalizedPosting` (content columns). Rules:
  * - A posting that is `open` AFTER the plan and is listed in this observation gets its content
  *   refreshed (a fresh insert, a refresh, a reopen from `missing` or `closed`), but only when
- *   something differs: `input_hash`, or `url`, `apply_url`, `ats_posted_at` (which the hash does
- *   not cover: a changed apply link must not stay stale), `ats_revision` (the feed's change stamp,
- *   also outside the hash), or `descriptionNeeded`.
+ *   something differs: `input_hash`, or `url`, `apply_url`, `ats_posted_at`, `requisition_id` (which the hash
+ *   does not cover: a changed apply link must not stay stale), `locations_raw` (in order) or `salary` (both are in the
+ *   hash from version 3, D9a-1, and are compared as well: a row written before a hash change must still converge, and a
+ *   reordered list must reach `/out/{id}?loc={n}`), `ats_revision` (the feed's change stamp, also outside the hash),
+ *   or `descriptionNeeded`.
  * - `descriptionNeeded` (a reopen from `closed`) refills `desc_excerpt` and `desc_hash` even when
  *   `input_hash` is unchanged: the closed row lost both (backlog 184b).
  * - `clearDescription` (the closing patch) nulls both columns in the same statement.
@@ -37,6 +39,8 @@ import {
   POSTING_PATCH_COLUMNS,
   POSTING_PATCH_KEYS,
   type PgArrayType,
+  type PgJsonColumnType,
+  type PostingContentKey,
 } from './columns.ts';
 
 /** A stored posting: the lifecycle columns plus the few the content comparison reads. */
@@ -45,6 +49,10 @@ export interface ExistingPosting extends PostingState {
   readonly url: string;
   readonly applyUrl: string | null;
   readonly atsPostedAt: Date | null;
+  /** `postings.requisition_id`, `locations_raw` and `salary` (migration 0007, D9a): compared with the feed's, outside the hash. */
+  readonly requisitionId: string | null;
+  readonly locationsRaw: readonly string[];
+  readonly salary: NormalizedPosting['salary'];
   /** `postings.ats_revision`: compared with the feed's stamp, and what an `unchanged` entry is verified against. */
   readonly atsRevision: string | null;
 }
@@ -101,13 +109,25 @@ function lifecycleColumnsOf(patch: PostingPatch): LifecycleColumns {
 
 const sameInstant = (a: Date | null, b: Date | null): boolean => (a === null || b === null ? a === b : a.getTime() === b.getTime());
 
+/** Same list, same order (the order is a contract: `/out/{id}?loc={n}` indexes into it). */
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** Same structured pay: both absent, or the four members equal (jsonb does not keep key order, so no JSON text comparison). */
+function sameSalary(a: NormalizedPosting['salary'], b: NormalizedPosting['salary']): boolean {
+  if (a === null || b === null) return a === b;
+  return a.min === b.min && a.max === b.max && a.currency === b.currency && a.period === b.period;
+}
+
 /** Does the feed say something the stored content does not? (The stamp is judged apart: `revisionDiffers`.) */
 function contentDiffers(stored: ExistingPosting, posting: NormalizedPosting): boolean {
   return (
     stored.inputHash !== posting.inputHash ||
     stored.url !== posting.url ||
     stored.applyUrl !== posting.applyUrl ||
-    !sameInstant(stored.atsPostedAt, posting.atsPostedAt)
+    !sameInstant(stored.atsPostedAt, posting.atsPostedAt) ||
+    stored.requisitionId !== posting.requisitionId ||
+    !sameList(stored.locationsRaw, posting.locationsRaw) ||
+    !sameSalary(stored.salary, posting.salary)
   );
 }
 
@@ -194,6 +214,22 @@ interface ArrayColumn {
   readonly values: readonly unknown[];
 }
 
+/**
+ * The value a content column sends: a column that is a Postgres array or jsonb travels as ONE JSON text per row
+ * (`columns.ts`), anything else as it is.
+ */
+function contentValue(key: PostingContentKey, value: unknown): unknown {
+  return 'sql' in POSTING_CONTENT_COLUMNS[key] && value !== null && value !== undefined ? JSON.stringify(value) : value;
+}
+
+/** The expression that turns what `contentValue` sent back into the column's own type, in order for a list. */
+function contentExpression(key: PostingContentKey, name: string): string {
+  const spec = POSTING_CONTENT_COLUMNS[key] as { readonly sql?: PgJsonColumnType };
+  if (spec.sql === 'text[]') return `ARRAY(SELECT e.t FROM jsonb_array_elements_text(${name}::jsonb) WITH ORDINALITY AS e(t, ord) ORDER BY e.ord)`;
+  if (spec.sql === 'jsonb') return `${name}::jsonb`;
+  return name;
+}
+
 /** `unnest($2::t[], …) AS v(name, …)` and the parameter list for the columns, starting at `$first`. */
 function unnestOf(columns: readonly ArrayColumn[], first: number): { sql: string; values: unknown[][] } {
   const arrays = columns.map((column, index) => `$${first + index}::${column.type}[]`).join(', ');
@@ -214,13 +250,17 @@ export function buildInsertStatement(boardId: number, rows: readonly PostingInse
     { name: POSTING_PATCH_COLUMNS.closedAt.column, type: 'timestamptz', values: rows.map((row) => row.insert.closedAt) },
     { name: 'first_seen_at', type: 'timestamptz', values: rows.map((row) => row.insert.firstSeenAt) },
     { name: POSTING_PATCH_COLUMNS.lastSeenAt.column, type: 'timestamptz', values: rows.map((row) => row.insert.lastSeenAt) },
-    ...POSTING_CONTENT_KEYS.map((key) => ({ name: POSTING_CONTENT_COLUMNS[key].column, type: POSTING_CONTENT_COLUMNS[key].type, values: rows.map((row) => row.posting[key]) })),
+    ...POSTING_CONTENT_KEYS.map((key) => ({ name: POSTING_CONTENT_COLUMNS[key].column, type: POSTING_CONTENT_COLUMNS[key].type, values: rows.map((row) => contentValue(key, row.posting[key])) })),
     ...POSTING_DESCRIPTION_KEYS.map((key) => ({ name: POSTING_DESCRIPTION_COLUMNS[key].column, type: POSTING_DESCRIPTION_COLUMNS[key].type, values: rows.map((row) => row.posting[key]) })),
   ];
   const names = columns.map((column) => column.name);
+  const expressions = names.map((name) => {
+    const key = POSTING_CONTENT_KEYS.find((candidate) => POSTING_CONTENT_COLUMNS[candidate].column === name);
+    return key === undefined ? `v.${name}` : contentExpression(key, `v.${name}`);
+  });
   const { sql, values } = unnestOf(columns, 2);
   return {
-    text: `INSERT INTO postings (board_id, ${names.join(', ')}) SELECT $1::bigint, ${names.map((name) => `v.${name}`).join(', ')} FROM ${sql}`,
+    text: `INSERT INTO postings (board_id, ${names.join(', ')}) SELECT $1::bigint, ${expressions.join(', ')} FROM ${sql}`,
     values: [boardId, ...values],
   };
 }
@@ -241,11 +281,16 @@ export function buildUpdateStatement(boardId: number, rows: readonly PostingRowU
     assignments.push(`${column} = CASE WHEN v.set_${column} THEN v.${column} ELSE p.${column} END`);
   }
 
-  columns.push({ name: 'set_content', type: 'bool', values: rows.map((row) => row.content !== null) });
-  for (const key of POSTING_CONTENT_UPDATE_KEYS) {
-    const { column, type } = POSTING_CONTENT_COLUMNS[key];
-    columns.push({ name: column, type, values: rows.map((row) => row.content?.[key] ?? null) });
-    assignments.push(`${column} = CASE WHEN v.set_content THEN v.${column} ELSE p.${column} END`);
+  // A statement for rows that carry no content at all (a presence-only poll, a lifecycle or stamp change) names no content
+  // column, so none of them is TARGETED by the UPDATE (D9a-2: `UPDATE OF requisition_id, locations_raw, salary` triggers,
+  // and a row that changes nothing there must not fire them). `commitObservation` sends such rows in a statement of their own.
+  if (rows.some((row) => row.content !== null)) {
+    columns.push({ name: 'set_content', type: 'bool', values: rows.map((row) => row.content !== null) });
+    for (const key of POSTING_CONTENT_UPDATE_KEYS) {
+      const { column, type } = POSTING_CONTENT_COLUMNS[key];
+      columns.push({ name: column, type, values: rows.map((row) => (row.content === null ? null : contentValue(key, row.content[key]))) });
+      assignments.push(`${column} = CASE WHEN v.set_content THEN ${contentExpression(key, `v.${column}`)} ELSE p.${column} END`);
+    }
   }
 
   // The stamp has its own flag: a stamp-only change (content null) writes it and no content column (D7a-4).

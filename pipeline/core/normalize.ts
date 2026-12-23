@@ -8,7 +8,7 @@
  * the feed's bytes, only `titleClean` and the description forms are normalised.
  */
 import { createHash } from 'node:crypto';
-import { computeInputHash } from '../../db/inputHash.ts';
+import { canonicalLocations, canonicalSalary, computeInputHash } from '../../db/inputHash.ts';
 import { LIMITS, type RawPosting, type Salary } from './rawPosting.ts';
 
 /** `postings.desc_excerpt` holds the first 8,000 characters (db/schema/postings.ts, architecture §3). */
@@ -278,12 +278,23 @@ export interface NormalizedPosting {
   readonly titleClean: string;
   /** The ONE text stored in `postings.location_raw` and hashed: the listed locations joined by " | ", else the feed's single text. */
   readonly locationRaw: string | null;
-  /** Every listed location (D9 derives one location key per entry, C4). Not a `postings` column. */
+  /**
+   * `postings.locations_raw` (migration 0007, D9a): every listed location in the feed's order, entries that are
+   * blank dropped and exact repeats removed (the first occurrence is kept), each entry exactly as the feed gave it
+   * (D9b derives one location key per entry, C4, from the normalised string; the facts page lists them in this
+   * order and `/out/{id}?loc={n}` indexes into it, C1). When the feed lists none it is `[locationRaw]` when the
+   * feed's single text is non-blank, else `[]`. Joined with " | " it equals `locationRaw` whenever the feed gave a
+   * list, except for a list that held an exact repeat (`locationRaw` keeps joining the repeat, which keeps its hash
+   * where it was). One entry whose own text contains " | " joins to itself, but it is indistinguishable from two
+   * entries in `locationRaw`, hence in the hash.
+   * Part of `inputHash` from version 3 (`locationsRaw`, D9a-1).
+   */
   readonly locationsRaw: readonly string[];
   readonly workplaceRaw: string | null;
   readonly employmentTypeRaw: string | null;
   /** The feed's text, or a canonical rendering of the structured pay when the feed has only numbers. */
   readonly salaryRaw: string | null;
+  /** `postings.salary` (migration 0007, D9a): the core's validated structured pay, null when the feed has none. Part of `inputHash` from version 3 (`salaryStruct`, D9a-1). */
   readonly salary: Salary | null;
   readonly departmentRaw: string | null;
   /** `postings.team_raw` (migration 0006, D8a) and part of `input_hash` from `INPUT_HASH_VERSION` 2. */
@@ -292,6 +303,7 @@ export interface NormalizedPosting {
   readonly descHash: string | null;
   readonly atsPostedAt: Date | null;
   readonly atsPostedPrecision: RawPosting['postedAt']['precision'];
+  /** `postings.requisition_id` (migration 0007, D9a): the feed's requisition id, trimmed; null when absent or blank. NOT part of `inputHash` (an identity hint, C4). */
   readonly requisitionId: string | null;
   readonly listed: boolean;
   /** `postings.ats_revision`: the feed's change stamp, verbatim. NOT part of `inputHash`. */
@@ -307,6 +319,9 @@ export interface NormalizedPosting {
 export function normalizePosting(raw: RawPosting): NormalizedPosting {
   const locations = raw.locationsRaw.filter((location) => location.trim() !== '');
   const locationRaw = locations.length > 0 ? locations.join(' | ') : orNull(raw.locationRaw);
+  // The stored list (D9a): the listed locations without exact repeats, else the feed's single text. `locationRaw`
+  // above keeps joining every non-blank entry, repeats included, so its hash does not move.
+  const locationsList = locations.length > 0 ? [...new Set(locations)] : locationRaw === null ? [] : [locationRaw];
   const salaryRaw = orNull(raw.salaryRaw) ?? (raw.salary === null ? null : formatSalary(raw.salary));
   const { descExcerpt, descHash } = describe(raw.descriptionText);
   const workplaceRaw = orNull(raw.workplaceRaw);
@@ -321,7 +336,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
     titleRaw: raw.titleRaw,
     titleClean: raw.titleClean,
     locationRaw,
-    locationsRaw: locations,
+    locationsRaw: locationsList,
     workplaceRaw,
     employmentTypeRaw,
     salaryRaw,
@@ -332,7 +347,7 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
     descHash,
     atsPostedAt: raw.postedAt.value,
     atsPostedPrecision: raw.postedAt.precision,
-    requisitionId: raw.requisitionId,
+    requisitionId: raw.requisitionId === null || raw.requisitionId.trim() === '' ? null : raw.requisitionId.trim(),
     listed: raw.listed,
     atsRevision: raw.revision,
     inputHash: computeInputHash({
@@ -344,6 +359,8 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
       departmentRaw,
       teamRaw,
       descHash,
+      salaryStruct: canonicalSalary(raw.salary),
+      locationsRaw: canonicalLocations(locationsList),
     }),
   };
 }

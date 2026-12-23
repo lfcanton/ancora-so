@@ -232,6 +232,8 @@ describe('normalizePosting and the input hash', () => {
         salaryRaw: '€60k',
         departmentRaw: 'Marketing',
         descHash: normalized.descHash,
+        salaryStruct: null,
+        locationsRaw: '["Berlin, Germany"]',
       }),
     );
     expect(INPUT_HASH_FIELDS).toContain('departmentRaw');
@@ -286,6 +288,121 @@ describe('normalizePosting and the input hash', () => {
     expect(day.atsPostedPrecision).toBe('day');
     const unknown = normalizePosting(makePosting(1, { postedAt: { value: null, precision: 'unknown' } }));
     expect(unknown.atsPostedAt).toBeNull();
+  });
+});
+
+// D9a (migration 0007): what `postings.locations_raw`, `requisition_id` and `salary` receive. A table of cases in data.
+describe('the identity columns: locations_raw, requisition_id, salary (D9a)', () => {
+  type LocationCase = { name: string; locationRaw: string | null; locationsRaw: string[]; list: string[]; joined: string | null };
+  const LOCATION_CASES: LocationCase[] = [
+    { name: 'a list keeps the feed order', locationRaw: null, locationsRaw: ['Paris', 'Berlin', 'Amsterdam'], list: ['Paris', 'Berlin', 'Amsterdam'], joined: 'Paris | Berlin | Amsterdam' },
+    { name: 'the same list reversed is a different list', locationRaw: null, locationsRaw: ['Amsterdam', 'Berlin', 'Paris'], list: ['Amsterdam', 'Berlin', 'Paris'], joined: 'Amsterdam | Berlin | Paris' },
+    { name: 'a single location with no list', locationRaw: 'Berlin, Germany', locationsRaw: [], list: ['Berlin, Germany'], joined: 'Berlin, Germany' },
+    { name: 'no location at all', locationRaw: null, locationsRaw: [], list: [], joined: null },
+    { name: 'a blank single location is no location', locationRaw: '   ', locationsRaw: [], list: [], joined: null },
+    // The core refuses a blank listed entry (validate), but the pure function is robust on its own.
+    { name: 'blank entries of a list are dropped, the others keep their order', locationRaw: null, locationsRaw: ['Paris', '  ', 'Berlin', ''], list: ['Paris', 'Berlin'], joined: 'Paris | Berlin' },
+    { name: 'exact repeats are removed, the first occurrence is kept (location_raw keeps joining all of them: its hash does not move)', locationRaw: null, locationsRaw: ['Berlin', 'Paris', 'Berlin'], list: ['Berlin', 'Paris'], joined: 'Berlin | Paris | Berlin' },
+    { name: 'a repeat that differs by case or padding is NOT exact: both stay as the feed gave them', locationRaw: null, locationsRaw: ['Berlin', 'berlin', ' Berlin'], list: ['Berlin', 'berlin', ' Berlin'], joined: 'Berlin | berlin |  Berlin' },
+    { name: 'the list wins over the single text when both are given', locationRaw: 'Elsewhere', locationsRaw: ['Berlin'], list: ['Berlin'], joined: 'Berlin' },
+    { name: 'one entry whose own text contains the separator stays one entry', locationRaw: null, locationsRaw: ['Berlin | Paris'], list: ['Berlin | Paris'], joined: 'Berlin | Paris' },
+  ];
+
+  test.each(LOCATION_CASES)('locations: $name', ({ locationRaw, locationsRaw, list, joined }) => {
+    const normalized = normalizePosting(makePosting(1, { locationRaw, locationsRaw }));
+    expect(normalized.locationsRaw).toEqual(list);
+    expect(normalized.locationRaw).toBe(joined);
+  });
+
+  test('the invariant: the list joined with " | " is location_raw whenever the feed gave a list, but for an exact repeat (the other exception, one entry that contains " | ", still joins to itself)', () => {
+    for (const c of LOCATION_CASES.filter((candidate) => candidate.locationsRaw.some((entry) => entry.trim() !== ''))) {
+      const normalized = normalizePosting(makePosting(1, { locationRaw: c.locationRaw, locationsRaw: c.locationsRaw }));
+      const nonBlank = c.locationsRaw.filter((entry) => entry.trim() !== '');
+      const hasRepeat = new Set(nonBlank).size !== nonBlank.length;
+      if (hasRepeat) expect(normalized.locationsRaw.join(' | '), c.name).not.toBe(normalized.locationRaw);
+      else expect(normalized.locationsRaw.join(' | '), c.name).toBe(normalized.locationRaw);
+    }
+  });
+
+  test('a repeat in the feed list changes location_raw (the joined text), so the hash moves even though the stored list is the same', () => {
+    const repeated = normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['Berlin', 'Paris', 'Berlin'] }));
+    const plain = normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['Berlin', 'Paris'] }));
+    expect(repeated.locationsRaw).toEqual(plain.locationsRaw);
+    expect(repeated.inputHash).not.toBe(plain.inputHash); // location_raw differs ("Berlin | Paris | Berlin"), as before D9a
+  });
+
+  test('100 distinct locations are stored (the core and the CHECK both allow 100); 100 entries of which some repeat are fewer', () => {
+    const hundred = Array.from({ length: 100 }, (_, index) => `City ${index}`);
+    expect(normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: hundred })).locationsRaw).toHaveLength(100);
+    expect(normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: [...hundred.slice(0, 50), ...hundred.slice(0, 50)] })).locationsRaw).toHaveLength(50);
+  });
+
+  test.each([
+    ['null stays null', null, null],
+    ['a plain id', 'REQ-1234', 'REQ-1234'],
+    ['padding is trimmed', '  REQ-1234\t', 'REQ-1234'],
+    ['a no-break space and an ideographic space are trimmed, as JS trim() does', '\u00a0R-1\u3000', 'R-1'],
+    ['blank is absent (the core refuses it first; the pure function does not guess)', '   ', null],
+    ['an inner space is kept', 'REQ 12 34', 'REQ 12 34'],
+    ['the case is kept', 'req-ab', 'req-ab'],
+    ['256 characters, the core limit, is kept', 'r'.repeat(256), 'r'.repeat(256)],
+  ])('requisition id: %s', (_name, input, expected) => {
+    expect(normalizePosting(makePosting(1, { requisitionId: input })).requisitionId).toBe(expected);
+  });
+
+  test('the requisition id never reaches the hash; the structured pay and the location list DO (D9a-1, hash version 3)', () => {
+    const base = normalizePosting(makePosting(1));
+    const withId = normalizePosting(makePosting(1, { requisitionId: 'REQ-1' }));
+    expect(withId.inputHash).toBe(base.inputHash);
+    const pay = { min: 60000, max: 80000, currency: 'EUR', period: 'year' } as const;
+    // Same feed text, structured pay added: the object is hashed, not only salaryRaw.
+    const textual = normalizePosting(makePosting(1, { salaryRaw: '€60-80k' }));
+    const textualWithPay = normalizePosting(makePosting(1, { salaryRaw: '€60-80k', salary: pay }));
+    expect(textualWithPay.inputHash).not.toBe(textual.inputHash);
+    expect(textualWithPay.salary).toEqual(pay);
+  });
+
+  test('the same feed text with a different structured pay hashes differently (D9a-1)', () => {
+    const text = '€60-80k';
+    const hash = (salary: { min: number | null; max: number | null; currency: string | null; period: 'year' | null }) =>
+      normalizePosting(makePosting(1, { salaryRaw: text, salary })).inputHash;
+    const base = hash({ min: 60000, max: 80000, currency: 'EUR', period: 'year' });
+    expect(hash({ min: 60000, max: 90000, currency: 'EUR', period: 'year' })).not.toBe(base);
+    expect(hash({ min: 50000, max: 80000, currency: 'EUR', period: 'year' })).not.toBe(base);
+    expect(hash({ min: 60000, max: 80000, currency: 'USD', period: 'year' })).not.toBe(base);
+    expect(hash({ min: 60000, max: 80000, currency: 'EUR', period: null })).not.toBe(base);
+    // Equal in everything: the same hash (1e3 and 1000 are one number).
+    expect(hash({ min: 6e4, max: 8e4, currency: 'EUR', period: 'year' })).toBe(base);
+  });
+
+  test('a Recruitee-style pay with no text: minimum-only and maximum-only render alike but hash differently (D9a-1)', () => {
+    const minOnly = normalizePosting(makePosting(1, { salaryRaw: null, salary: { min: 60000, max: null, currency: 'EUR', period: 'year' } }));
+    const maxOnly = normalizePosting(makePosting(1, { salaryRaw: null, salary: { min: null, max: 60000, currency: 'EUR', period: 'year' } }));
+    expect(maxOnly.salaryRaw).toBe(minOnly.salaryRaw);
+    expect(maxOnly.inputHash).not.toBe(minOnly.inputHash);
+    expect(normalizePosting(makePosting(1, { salaryRaw: null, salary: null })).inputHash).not.toBe(minOnly.inputHash);
+  });
+
+  test('the same location text split differently hashes differently; an equal feed hashes equal (D9a-1)', () => {
+    const joined = normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['A | B'] }));
+    const split = normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['A', 'B'] }));
+    expect(joined.locationRaw).toBe(split.locationRaw);
+    expect(joined.inputHash).not.toBe(split.inputHash);
+    expect(normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['A', 'B'] })).inputHash).toBe(split.inputHash);
+    expect(normalizePosting(makePosting(1, { locationRaw: null, locationsRaw: ['B', 'A'] })).inputHash).not.toBe(split.inputHash);
+    // Two feeds equal in everything (the requisition id aside) hash equal.
+    expect(normalizePosting(makePosting(1, { requisitionId: 'X' })).inputHash).toBe(normalizePosting(makePosting(1, { requisitionId: 'Y' })).inputHash);
+  });
+
+  test.each([
+    ['absent', null],
+    ['a range', { min: 60000, max: 80000, currency: 'EUR', period: 'year' }],
+    ['a minimum only', { min: 50000, max: null, currency: 'GBP', period: 'year' }],
+    ['no currency, no period', { min: 1, max: 2, currency: null, period: null }],
+    ['an hourly rate (period week is the core\'s, not a column rule)', { min: 30, max: 45, currency: 'USD', period: 'week' }],
+  ] as const)('salary: %s is carried as the core validated it', (_name, salary) => {
+    const normalized = normalizePosting(makePosting(1, { salary }));
+    expect(normalized.salary).toEqual(salary);
   });
 });
 

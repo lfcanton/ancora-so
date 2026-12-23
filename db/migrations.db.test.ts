@@ -13,8 +13,9 @@ import {
 } from './testing/introspect.ts';
 import { CHANGED_COLUMNS, CURRENT_CLASSIFICATIONS, populate, verify } from './testing/populated.ts';
 import { createTestDatabase, failure, type TestDatabase } from './testing/testDatabase.ts';
-import { rawPostingSchema } from '../pipeline/core/rawPosting.ts';
-import { ATS_REVISION_BLANK_PATTERN, TEAM_RAW_MAX } from './schema/postings.ts';
+import { LIMITS, rawPostingSchema, salarySchema, SALARY_PERIODS } from '../pipeline/core/rawPosting.ts';
+import { loadKnownPostings } from '../pipeline/commit/knownPostings.ts';
+import { ATS_REVISION_BLANK_PATTERN, LOCATIONS_RAW_MAX, REQUISITION_ID_MAX, TEAM_RAW_MAX } from './schema/postings.ts';
 import { readFileSync } from 'node:fs';
 
 const migrations = listMigrations();
@@ -555,5 +556,210 @@ describe('0005 ats_revision: the CHECK agrees with the core (D7a-2)', () => {
     expect(migration).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
     const snapshot = readFileSync(new URL('./migrations/meta/0005_snapshot.json', import.meta.url), 'utf8');
     expect(JSON.parse(snapshot).tables['public.postings'].checkConstraints.postings_ats_revision_check.value).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// D9a: 0007 postings.requisition_id, locations_raw, salary (backlog 166, 201, 214, 217; contracts C4 and C6)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0007 identity columns on a populated database (D9a)', () => {
+  const id7 = '0007_postings_identity_columns';
+  const previous = '0006_postings_team_raw';
+
+  test('up: the Greenhouse-style stamp is reset (backlog 201), the row without a stamp is untouched, and loadKnownPostings stops offering the row', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    await populate[previous](client);
+    // Before: the row with a stamp is in the adapter's `known` map, so it would be reported "unchanged" and never refilled.
+    expect(await loadKnownPostings(client, 1)).toEqual(new Map([['ext-1', '2026-12-20T09:00:00.000Z']]));
+    await migrateTo(client, id7);
+    expect((await client.query(`SELECT id::text, ats_revision FROM postings ORDER BY id`)).rows).toEqual([
+      { id: '1', ats_revision: null },
+      { id: '2', ats_revision: null },
+    ]);
+    expect(await loadKnownPostings(client, 1)).toEqual(new Map());
+  });
+
+  test('down: the columns and the three checks go, every other column of every row is untouched, the stamps are NOT restored, and up again reads empty', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id7);
+    await client.query(
+      `UPDATE postings SET requisition_id = 'REQ-1', locations_raw = ARRAY['Paris', 'Berlin'], salary = '{"min": 1, "max": 2, "currency": "EUR", "period": "year"}', ats_revision = 'r9' WHERE id = 1`,
+    );
+    const withValues = await tableDigests(client, { postings: ['requisition_id', 'locations_raw', 'salary'] });
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id7]);
+    const actual = await readActual(client);
+    for (const column of ['requisition_id', 'locations_raw', 'salary']) expect(actual.tables.get('postings')?.columns.has(column), column).toBe(false);
+    for (const check of ['postings_requisition_id_check', 'postings_locations_raw_check', 'postings_salary_check']) expect(actual.tables.get('postings')?.checks.has(check), check).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    // The rows survived the rollback byte for byte (the stamp 'r9' written after the up included).
+    expect(await tableDigests(client)).toEqual(withValues);
+    expect(Number((await client.query(`SELECT count(*) FROM postings`)).rows[0].count)).toBe(2);
+
+    // The values do not come back (the columns are re-added empty), and the stamp that 0007 reset is not restored: up again resets it again.
+    await migrateTo(client, id7);
+    expect((await client.query(`SELECT requisition_id, locations_raw, salary, ats_revision FROM postings ORDER BY id`)).rows).toEqual([
+      { requisition_id: null, locations_raw: [], salary: null, ats_revision: null },
+      { requisition_id: null, locations_raw: [], salary: null, ats_revision: null },
+    ]);
+  });
+
+  test('up from empty: the column types, the NOT NULL default and the three validated checks are what the schema says', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(
+      `SELECT column_name, data_type, udt_name, is_nullable, column_default FROM information_schema.columns
+        WHERE table_name = 'postings' AND column_name IN ('requisition_id', 'locations_raw', 'salary') ORDER BY column_name`,
+    );
+    expect(columns.rows).toEqual([
+      { column_name: 'locations_raw', data_type: 'ARRAY', udt_name: '_text', is_nullable: 'NO', column_default: "'{}'::text[]" },
+      { column_name: 'requisition_id', data_type: 'text', udt_name: 'text', is_nullable: 'YES', column_default: null },
+      { column_name: 'salary', data_type: 'jsonb', udt_name: 'jsonb', is_nullable: 'YES', column_default: null },
+    ]);
+    const checks = await client.query(
+      `SELECT conname, convalidated FROM pg_constraint WHERE conname IN ('postings_requisition_id_check', 'postings_locations_raw_check', 'postings_salary_check') ORDER BY conname`,
+    );
+    expect(checks.rows).toEqual([
+      { conname: 'postings_locations_raw_check', convalidated: true },
+      { conname: 'postings_requisition_id_check', convalidated: true },
+      { conname: 'postings_salary_check', convalidated: true },
+    ]);
+  });
+
+  test('the database limits are the core limits (the table is never stricter than the core), and the salary members are the core\'s four', () => {
+    expect(REQUISITION_ID_MAX).toBe(LIMITS.requisitionId);
+    expect(LOCATIONS_RAW_MAX).toBe(LIMITS.locations);
+    expect(Object.keys(salarySchema.shape)).toEqual(['min', 'max', 'currency', 'period']);
+    const migration = readFileSync(new URL('./migrations/0007_postings_identity_columns.sql', import.meta.url), 'utf8');
+    expect(migration).toContain(`BETWEEN 1 AND ${REQUISITION_ID_MAX}`);
+    expect(migration).toContain(`cardinality("postings"."locations_raw") <= ${LOCATIONS_RAW_MAX}`);
+    expect(migration).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0007_snapshot.json', import.meta.url), 'utf8'));
+    expect(snapshot.tables['public.postings'].checkConstraints.postings_requisition_id_check.value).toContain(`!~ '${ATS_REVISION_BLANK_PATTERN}'`);
+    // The allowed periods are the core's business: the migration does not list `week` (or any period).
+    expect(migration.replace(/^--.*$/gm, '')).not.toMatch(/\b(year|month|week|day|hour)\b/);
+  });
+
+  describe('the checks refuse the bad shapes and accept the good ones (a table of cases)', () => {
+    let client: pg.Client;
+    beforeAll(async () => {
+      ({ client } = await freshDatabase());
+      await migrateTo(client, 'latest');
+      await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (1, 'Acme', 'acme.example')`);
+      await client.query(`INSERT INTO boards (id, company_id, ats, slug, host) VALUES (1, 1, 'lever', 'acme', 'api.lever.co')`);
+      await client.query(`INSERT INTO postings (id, board_id, external_id, url, title_raw, input_hash) VALUES (1, 1, 'e1', 'https://jobs.lever.co/acme/1', 'T', $1)`, ['a'.repeat(64)]);
+    });
+
+    const set = (column: string, cast: string, value: unknown) => client.query(`UPDATE postings SET ${column} = $1::${cast} WHERE id = 1`, [value]);
+
+    type Case = { name: string; value: unknown; ok: boolean };
+    const requisition: Case[] = [
+      { name: 'null', value: null, ok: true },
+      { name: 'a plain id', value: 'REQ-1234', ok: true },
+      { name: 'one character', value: 'R', ok: true },
+      { name: '256 characters (the core limit)', value: 'r'.repeat(256), ok: true },
+      { name: '257 characters', value: 'r'.repeat(257), ok: false },
+      { name: '256 astral characters (characters, not bytes)', value: '\u{1d11e}'.repeat(256), ok: true },
+      { name: '257 astral characters', value: '\u{1d11e}'.repeat(257), ok: false },
+      { name: 'empty', value: '', ok: false },
+      { name: 'spaces', value: '   ', ok: false },
+      { name: 'a tab and a newline', value: '\t\n', ok: false },
+      { name: 'a no-break space', value: '\u00a0', ok: false },
+      { name: 'an ideographic space and a byte order mark', value: '\u3000\ufeff', ok: false },
+      { name: 'a zero-width space (not whitespace to JS)', value: '\u200b', ok: true },
+      { name: 'padding around a real id (trimming is the core\'s job, the table keeps what it is given)', value: ' REQ-1 ', ok: true },
+    ];
+    test.each(requisition)('requisition_id: $name', async ({ value, ok }) => {
+      if (ok) await set('requisition_id', 'text', value);
+      else await expect(set('requisition_id', 'text', value)).rejects.toMatchObject({ code: '23514', constraint: 'postings_requisition_id_check' });
+    });
+
+    test('requisition_id: the zod rule and the CHECK say the same for every case above that the core can express', async () => {
+      const rule = rawPostingSchema.shape.requisitionId;
+      for (const { name, value, ok } of requisition) {
+        // The core refuses blank and too-long; it does not trim, so a padded id is a valid id for both.
+        expect(rule.safeParse(value).success, name).toBe(ok);
+      }
+    });
+
+    const locations: { name: string; value: string[] | null; ok: boolean; code?: string; constraint?: string }[] = [
+      { name: 'empty list (the default)', value: [], ok: true },
+      { name: 'one entry', value: ['Berlin, Germany'], ok: true },
+      { name: 'two entries in the feed order', value: ['Paris', 'Berlin'], ok: true },
+      { name: '100 entries (the core limit)', value: Array.from({ length: LIMITS.locations }, (_, i) => `City ${i}`), ok: true },
+      { name: '101 entries', value: Array.from({ length: LIMITS.locations + 1 }, (_, i) => `City ${i}`), ok: false },
+      { name: 'an empty-string entry', value: ['Berlin', ''], ok: false },
+      { name: 'a NULL entry', value: ['Berlin', null as unknown as string], ok: false },
+      { name: 'a whitespace-only entry (a CHECK cannot see it without a subquery: normalizePosting and the validator refuse it, the table does not)', value: ['Berlin', '  '], ok: true },
+      { name: 'an exact repeat (also the core\'s business)', value: ['Berlin', 'Berlin'], ok: true },
+      { name: 'the whole column NULL', value: null, ok: false, code: '23502' },
+    ];
+    test.each(locations)('locations_raw: $name', async ({ value, ok, code, constraint }) => {
+      const run = () => set('locations_raw', 'text[]', value);
+      if (ok) await run();
+      else await expect(run()).rejects.toMatchObject({ code: code ?? '23514', ...(code === undefined ? { constraint: constraint ?? 'postings_locations_raw_check' } : {}) });
+    });
+
+    test('locations_raw: what is stored comes back in the order it went in', async () => {
+      await set('locations_raw', 'text[]', ['Paris', 'Berlin', 'Amsterdam']);
+      expect((await client.query(`SELECT locations_raw FROM postings WHERE id = 1`)).rows[0].locations_raw).toEqual(['Paris', 'Berlin', 'Amsterdam']);
+    });
+
+    const pay = { min: 60000, max: 80000, currency: 'EUR', period: 'year' };
+    const salaries: { name: string; value: unknown; ok: boolean }[] = [
+      { name: 'SQL NULL (no pay)', value: null, ok: true },
+      { name: 'a range', value: pay, ok: true },
+      { name: 'a decimal number', value: { ...pay, min: 12.5 }, ok: true },
+      { name: 'every member JSON null', value: { min: null, max: null, currency: null, period: null }, ok: true },
+      { name: 'a minimum only', value: { min: 50000, max: null, currency: 'GBP', period: 'year' }, ok: true },
+      { name: 'period week (the allowed periods are the core\'s, not the column\'s)', value: { ...pay, period: 'week' }, ok: true },
+      { name: 'period hour', value: { ...pay, period: 'hour' }, ok: true },
+      { name: 'an array', value: [pay], ok: false },
+      { name: 'an empty array', value: [], ok: false },
+      { name: 'a string', value: 'EUR 60000', ok: false },
+      { name: 'a number', value: 60000, ok: false },
+      { name: 'a boolean', value: true, ok: false },
+      { name: 'JSON null (not SQL NULL)', value: 'null', ok: false },
+      { name: 'an empty object (members missing)', value: {}, ok: false },
+      { name: 'a member missing', value: { min: 1, max: 2, currency: 'EUR' }, ok: false },
+      { name: 'an unknown key', value: { ...pay, bonus: 1 }, ok: false },
+      { name: 'a 2-letter currency', value: { ...pay, currency: 'EU' }, ok: false },
+      { name: 'a 4-letter currency', value: { ...pay, currency: 'EURO' }, ok: false },
+      { name: 'a lower-case currency', value: { ...pay, currency: 'eur' }, ok: false },
+      { name: 'a numeric currency', value: { ...pay, currency: 978 }, ok: false },
+      { name: 'min as a string', value: { ...pay, min: '60000' }, ok: false },
+      { name: 'max as an object', value: { ...pay, max: {} }, ok: false },
+      { name: 'period as a number', value: { ...pay, period: 1 }, ok: false },
+    ];
+    test.each(salaries)('salary: $name', async ({ value, ok }) => {
+      const json = value === null ? null : typeof value === 'string' && value === 'null' ? 'null' : JSON.stringify(value);
+      if (ok) await set('salary', 'jsonb', json);
+      else await expect(set('salary', 'jsonb', json)).rejects.toMatchObject({ code: '23514', constraint: 'postings_salary_check' });
+    });
+
+    test('salary: every value the core\'s salarySchema accepts is accepted by the CHECK (the table is never stricter than the core)', async () => {
+      const candidates = [
+        { min: 0, max: 0, currency: 'EUR', period: 'year' },
+        { min: 1e21, max: 1e21, currency: 'USD', period: 'month' },
+        { min: 0.01, max: null, currency: null, period: null },
+        ...SALARY_PERIODS.map((period) => ({ min: 10, max: 20, currency: 'GBP', period })),
+      ];
+      for (const candidate of candidates) {
+        expect(salarySchema.safeParse(candidate).success, JSON.stringify(candidate)).toBe(true);
+        await set('salary', 'jsonb', JSON.stringify(candidate));
+      }
+      // And a value the CHECK refuses is one the core refuses too (a sample of the structural cases).
+      for (const bad of [{ ...pay, currency: 'EU' }, { ...pay, extra: 1 }, { ...pay, min: '1' }]) expect(salarySchema.safeParse(bad).success).toBe(false);
+    });
+
+    test('salary: the jsonb comes back as the object that went in', async () => {
+      await set('salary', 'jsonb', JSON.stringify(pay));
+      expect((await client.query(`SELECT salary FROM postings WHERE id = 1`)).rows[0].salary).toEqual(pay);
+    });
   });
 });

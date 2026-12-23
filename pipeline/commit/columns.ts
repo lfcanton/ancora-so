@@ -47,6 +47,9 @@ export const POSTING_PATCH_COLUMNS = {
 
 export type PgArrayType = 'text' | 'int' | 'timestamptz';
 
+/** The Postgres type of a content column that travels as JSON text and is rebuilt by the statement (`postingWrites.ts`). */
+export type PgJsonColumnType = 'text[]' | 'jsonb';
+
 /**
  * The content columns a present, open posting is refreshed from (keys of `NormalizedPosting`, which
  * are also the Drizzle keys of `postings`). The two description columns are separate: they follow
@@ -64,10 +67,26 @@ export const POSTING_CONTENT_COLUMNS = {
   /** The feed's team text (migration 0006, D8a, backlog 167); part of `input_hash` from hash version 2. */
   teamRaw: { column: 'team_raw', type: 'text' },
   atsPostedAt: { column: 'ats_posted_at', type: 'timestamptz' },
+  /**
+   * The feed's requisition id, trimmed (migration 0007, D9a; C4). An identity hint outside `input_hash`: like
+   * `apply_url` and `ats_posted_at`, a change here with an unchanged hash still triggers a content write.
+   */
+  requisitionId: { column: 'requisition_id', type: 'text' },
+  /**
+   * Every listed location in feed order (migration 0007, D9a; C4). Inside `input_hash` from version 3 (`locationsRaw`, D9a-1; `location_raw`, the
+   * joined text, is inside it as well). A Postgres `text[]`, carried through the set-based statements as ONE JSON text per row
+   * (a nested array cannot travel as an element of `unnest`) and rebuilt IN ORDER by the statement.
+   */
+  locationsRaw: { column: 'locations_raw', type: 'text', sql: 'text[]' },
+  /**
+   * The core's structured pay (migration 0007, D9a). Inside `input_hash` from version 3 (`salaryStruct`, D9a-1; `salary_raw` is inside it as well). A Postgres
+   * `jsonb`, carried as one JSON text per row (null stays null) and cast by the statement.
+   */
+  salary: { column: 'salary', type: 'text', sql: 'jsonb' },
   /** The feed's change stamp (D7a, backlog 185). Written with the content, never part of `input_hash`. */
   atsRevision: { column: 'ats_revision', type: 'text' },
   inputHash: { column: 'input_hash', type: 'text' },
-} as const satisfies Record<string, { column: string; type: PgArrayType }>;
+} as const satisfies Record<string, { column: string; type: PgArrayType; sql?: PgJsonColumnType }>;
 
 export const POSTING_DESCRIPTION_COLUMNS = {
   descExcerpt: { column: 'desc_excerpt', type: 'text' },
