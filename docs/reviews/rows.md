@@ -4752,3 +4752,128 @@ Commands ran in a scratch copy without environment files, at low priority, with 
 **Docs:** C6 amendment (input hash as built, v3); backlog 166, 201 and 214 closed, new 222. Migration 0007 adds `requisition_id`, `locations_raw`, `salary` and nulls every `ats_revision`.
 
 **Unproven:** the stamp reset was exercised through the `known` map, not the real Greenhouse adapter; which real Ashby and Recruitee postings give non-null structured pay is unverified. In the real samples only Greenhouse carries a requisition id, so cross-feed merging by requisition id will be rare at first.
+
+## Row D9b (Checker, 2026-12-23)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `nice -n 10 npm run lint` | Passed, zero warnings. |
+| `nice -n 10 npm run typecheck -- --incremental false` | Passed. Incremental output disabled for the read-only review. |
+| `nice -n 10 npm test -- --maxWorkers=2 --no-cache` | 6,463 passed, 1 skipped, 178 files. |
+| `nice -n 10 npm run check:stories` | 50 of 50. |
+| `nice -n 10 npm run test:db` and focused `npm run test:db -- pipeline/clustering` | 777 passed across 20 files, then 28 of 28 passed on repeat. The full run took 158 s and ran in a background exec session. The requested T3 background wait tool was unavailable. |
+| Inline Node probes, scratch Vitest mutations and PostgreSQL via `createTestDatabase` | Exercised adversarial pairs, shuffled inputs, memory, locking, visibility and rollback. Scratch databases were dropped and review-owned servers stopped. No browser or external requests. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D9b-1 | must | [applyTarget.ts:34](../../pipeline/clustering/applyTarget.ts#L34), [cluster.ts:98](../../pipeline/clustering/cluster.ts#L98), [recompute.ts:78](../../pipeline/clustering/recompute.ts#L78) | A non-root path can be a shared landing page. Two distinct listings for Paris and Berlin, with separate detail URLs and titles that clean to “Marketing Manager,” merged through the same `/careers` Apply link. `/jobs`, `/index.html` and a generic single-segment path also merged. A shared landing page and title give no posting-specific corroboration under C4. |
+| D9b-2 | must | [applyTarget.ts:36](../../pipeline/clustering/applyTarget.ts#L36) | The query normalizer collapses different posting selectors. `?gh_jid=1&gh_jid=2` and the reversed pair normalize identically, but a first-value resolver reads different IDs. `GH_JID` is folded into `gh_jid`, and the distinct accepted encodings `job=%FF` and `job=%FE` both become the replacement character. Dropping every unrecognized key also collapses distinct `postingId` values on a shared route. |
+| D9b-3 | must | [recompute.ts:73](../../pipeline/clustering/recompute.ts#L73), [recompute.ts:103](../../pipeline/clustering/recompute.ts#L103), [recompute.ts:125](../../pipeline/clustering/recompute.ts#L125), [counts.ts:45](../../pipeline/clustering/counts.ts#L45) | PostgreSQL accepted ID 9007199254740993 in company 1. Recompute rounded it to 9007199254740992, updated the row at that ID in **company 2**, left the requested row null and reported one change. The UPDATE matches an ID without a company predicate. The company-card read also returned the rounded member ID. |
+| D9b-4 | must | [recompute.ts:132](../../pipeline/clustering/recompute.ts#L132), [commitObservation.ts:310](../../pipeline/commit/commitObservation.ts#L310) | Recompute deadlocked with a real observation commit on two PostgreSQL connections. Commit reopened closed row 2 in its content UPDATE and needed row 1 for its presence UPDATE. Recompute had written row 1 and needed the committed closed version of row 2 to clear its key. PostgreSQL aborted the commit with `40P01`. Retrying the commit and recomputing recovered both rows. |
+| D9b-5 | must | [counts.ts:21](../../pipeline/clustering/counts.ts#L21), [recompute.ts:103](../../pipeline/clustering/recompute.ts#L103) | A NULL fallback can alias a stale persisted cluster. I closed the anchor during recompute after it read the live set. The write skipped the closed anchor and left member 2 with c1. A real commit reopened posting 1 with a different requisition ID and a NULL key. With both rows visible, count was 1 and the member list was [1, 2] under c1. The next recompute restored 2 distinct cards. |
+| D9b-6 | must | [recompute.ts:93](../../pipeline/clustering/recompute.ts#L93) | The SQL description guard admits blank excerpts consisting of NBSP, em space, or vertical tab and form feed when the hash is populated. All three merged with a described member in PostgreSQL. Null hash, null excerpt and ordinary spaces correctly stayed separate. AC-R6 applies to stored rows as well as normalized inputs. |
+| D9b-7 | must | [constraints.ts:10](../../pipeline/clustering/constraints.ts#L10), [constraints.ts:16](../../pipeline/clustering/constraints.ts#L16), [constraints.ts:25](../../pipeline/clustering/constraints.ts#L25), [recompute.ts:92](../../pipeline/clustering/recompute.ts#L92) | Decision 3 requires exact structured pay equality and null work mode only equals null. PostgreSQL salaries with minima 9007199254740992 and 9007199254740993 merged after JSON parsing rounded the latter. The pure key also equates blank work mode with null, folds structured period case and falls back to text when an object has null bounds even if its currency or period differs. The schema allows these stored shapes. |
+| D9b-8 | must | [cluster.ts:122](../../pipeline/clustering/cluster.ts#L122), [recompute.ts:97](../../pipeline/clustering/recompute.ts#L97) | The graph avoids pairwise comparisons. The output comparison sort makes the core O(n log n) for shuffled IDs. I measured 54,919 comparisons for 5,000 and 714,501 for 50,000, including when every member belonged to one bucket. The tests require sorted Map iteration but callers consume the mapping by ID. The SQL load orders rows without a caller needing that order. |
+| D9b-9 | should | [applyTarget.ts:24](../../pipeline/clustering/applyTarget.ts#L24), [url.ts:25](../../pipeline/core/url.ts#L25) | Align the target parser with existing raw URL validation for legacy rows and direct calls. Ordinary invalid hosts did not throw, but shorthand HTTPS, empty userinfo and an overlength URL obtained keys despite the ingestion validator rejecting them. Non-default ports are conservatively excluded. State that choice in the contract because the brief says to omit the port. |
+| D9b-10 | should | [cluster.test.ts:118](../../pipeline/clustering/cluster.test.ts#L118), [cluster.test.ts:179](../../pipeline/clustering/cluster.test.ts#L179), [counts.db.test.ts:148](../../pipeline/clustering/counts.db.test.ts#L148) | Make fixture names match their assertions. The pure mirror tests carry only a description-presence flag. The database test exercises different excerpts. The pure two-location test supplies no locations and the pure stale test supplies no freshness. Their integration tests cover the behavior. The count test named for a closed member never seeds one. Keep the independent closed, inactive-tier, robots, blocked-company and foreign-family count cases as regression fixtures. |
+
+### Judgement of the Builder's ambiguities
+
+- Open and missing rows may contribute evidence. The view drops missing rows and the surviving member keeps the card. Closed keys clear on recompute. I found no separate lifecycle defect from the approved choice. An unassigned visible member correctly gets its own c{id} with fresh keys. D9b-5 shows the exception with a stale persisted key.
+- An ordinary read-before-commit race can persist a stale key. I changed one board's requisition from OLD to NEW between the load and write. The next recompute split the pair and neither transaction lost content. The deadlock and false count above are distinct observed failures.
+- Numeric IDs 9 and 10 chose c9. Passing strings directly is outside the pure signature and yields a lexical minimum. Equal trimmed 0 and 1 are accepted as opaque requisitions across boards. Their use as placeholders in a real feed is unverified.
+- HTTPS default port and equivalent IDN/punycode host normalized together. HTTP, explicit credentials and root-only paths were excluded. Case and percent spelling of paths, plus a DNS trailing dot, can miss a mirror. Locale-independent lowercase is the specified location normalization. It distinguishes dotted Turkish İ from plain i, ß from ss, and final sigma from ordinary sigma where Unicode lowercase distinguishes them.
+
+### Checked and fine
+
+- Company and board boundaries, whitespace and case in requisitions, cross-edge chains, three boards, shuffle and repeat determinism, duplicate-ID rejection, member addition, bridge removal, closure and reopening. Both edge types use the same company, mode and pay equality keys plus the description guard. A chain cannot bridge unequal keys as represented. The failures above are in what those keys represent.
+- Shuffled mixed, hot requisition and hot target samples took 20, 5 and 20 ms at 5,000 members, with heap deltas of 6.8, 3.7 and 6.4 MiB. At 50,000 they took 175, 56 and 136 ms, with 43.0, 33.7 and 14.1 MiB. Means of three local runs with GC before each run. Hot buckets never enumerated member pairs.
+- Two recomputes of one company serialized on real connections. Verified empty-company behavior, unchanged xmin on a clean repeat, posting and view rows identical apart from `cluster_key`, and a forced SQL error during closed-key clearing rolled back the live UPDATE and released the advisory lock. Company lock inputs are prefixed and hashed. The migration and host locks share the bigint key space. No overlap observed for tested keys. Query IDs are parameterized.
+- Counts read only `visible_postings`. Fresh, one or all stale, exactly 8 h, inactive tier, robots, blocked company, closed, missing, unclassified, zero rows, other company, conflicting role and family, and a role-shaped SQL injection string were exercised. SQL and `getResults` agree on distinct card IDs among identical passing members. D14a must supply the same IDs and membership. Web role routing and facets also apply their taxonomy and scope. [query.ts:594](../../lib/data/query.ts#L594), [query.ts:656](../../lib/data/query.ts#L656), [query.ts:760](../../lib/data/query.ts#L760)
+- Location keys matched the 12-hex format, preserved normalized first occurrence order, skipped blanks, distinguished member IDs and kept 100 entries. Neutrality's floor and presence assertions cover clustering and the core is I/O-free. In the scratch copy, each of `Date.now()`, `Math.random()`, `setTimeout`, global `fetch` and a side-effect `pg` import failed the scanner. All ten requested mutations failed existing tests.
+
+### Lead amendments and handoff
+
+- Bring architecture §3 and §4.5 in line with C4 and AC-R6. List the stored inputs from 0006 and 0007 and the exposed `cluster_key`. Replace the old description-hash formula with exact requisition evidence across boards or corroborated posting-specific HTTPS evidence and cleaned title, within one company, with equal mode/pay and nonblank descriptions. Describe connected components, c{min id}, missing and closed handling, and member-level request-time expiry. Backlog 222 already tracks minimum-ID turnover, same-board behavior, location splitting and stale docs. [architecture.md:40](../architecture.md#L40), [architecture.md:146](../architecture.md#L146), [contracts.md:103](../contracts.md#L103)
+- Align C4 click-out with C1. `loc_key` identifies a location, while numeric `loc` indexes the facts list. State the C1 behavior for invalid and expired entries. D14a must carry the corrected cluster identity as `card_id`, preserve member-specific receipts and pass parity tests against the visible-member projection. The view exposes `cluster_key` but lacks `locations_raw`. Settle how D14a projects ordered location facts through the visibility boundary. [contracts.md:19](../contracts.md#L19), [0003_visible_postings.sql:56](../../db/migrations/0003_visible_postings.sql#L56)
+- D15a calls recompute once per affected company after each posting-changing commit, on a separate transaction, with a durable retry for failed or interrupted recomputes even after the observation receipt exists. A publish cut needs repaired keys for affected companies. Confirm when classified work mode replaces the raw value at `workModeOf` for that cut. [recompute.ts:5](../../pipeline/clustering/recompute.ts#L5), [recompute.ts:65](../../pipeline/clustering/recompute.ts#L65)
+
+**Verdict — BLOCKED.** D9b-1 through D9b-8.
+
+## Row D9b re-check (Checker, Opus fallback, 2026-12-23)
+
+Codex had no quota (J116 O1): a fresh Opus replaces it for this re-check only. Read-only on code. My probes ran as temporary test files and scratch scripts, and were all removed. The clustering files are byte-identical to before the run.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Passed, zero warnings. |
+| `npm run typecheck -- --incremental false` | Passed. |
+| `npm test -- --maxWorkers=2` | 6,563 passed, 1 skipped, 178 files. |
+| `npm run check:stories` | 50 of 50. |
+| `npm run test:db` (full), then `npm run test:db -- pipeline/clustering` | 857 of 857 across 21 files (52 s), then 108 of 108 across 3 files. The run started and stopped its own Postgres. No server or scratch database is left. |
+| Own probes: Node strip-types scripts (pure), temporary `*.db.test.ts` files against real Postgres with a real `commitObservation`, 26 scratch mutations | Below. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D9b-11 | should | [recompute.ts:153](../../pipeline/clustering/recompute.ts#L153), [recompute.ts:159](../../pipeline/clustering/recompute.ts#L159) | `deferred: 0` does not always mean "settled". Probe X3 gated recompute after its load, then let a real commit reopen the closed rows 5 and 6 and commit. Recompute locked them, but `CLEAR_CLOSED_SQL` re-checked `lifecycle = 'closed'` and skipped them (correct: no overwrite). They were reported as neither changed nor deferred, and kept stale keys while visible. The same holds for a row the write re-check skips. The commit's own follow-up recompute (D15a, serialised by the advisory lock) repairs them, so this is not a must. Fix: count locked rows minus written rows as `deferred`, or say in the doc comment that D15a must also recompute after every commit. |
+| D9b-12 | should | [recompute.ts:167](../../pipeline/clustering/recompute.ts#L167), [counts.ts:44](../../pipeline/clustering/counts.ts#L44) | `companyId` is still a JS `number` in `recomputeCompanyClusters`, `cardsOfCompany` and `CardFilter`. `companies.id` is `bigint`, so this is the D9b-3 class of bug, one level up. It is harmless at today's id range. Take `string` (or `bigint`) for D15a/D14a. |
+| D9b-13 | note | [counts.ts:26](../../pipeline/clustering/counts.ts#L26) | `u{id}` versus `c{id}` cannot collide through any writer in the repo: recompute writes only `c…`. A forged persisted `u1` would merge (probe). There is no CHECK on `cluster_key`, so a `^c[0-9]+$` check could be backlogged. |
+| D9b-14 | note | [applyTarget.ts:92](../../pipeline/clustering/applyTarget.ts#L92) | The digit rule accepts a versioned landing path such as `/careers/v2`. The title-equality guard still applies, and the rule is exactly what the Lead decided. A percent-escaped digit (`/jobs/%31`) gives no target, which is conservative. |
+
+### Judgement
+
+- **`FOR NO KEY UPDATE … SKIP LOCKED` instead of literal `FOR UPDATE`: correct, and better.** It is the lock the following UPDATE takes anyway. A row held under `FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, or an uncommitted UPDATE was skipped in 2–3 ms with `deferred: 1`, and the retry fixed it. A row under `FOR KEY SHARE` (a foreign-key check, for example a classification insert) was written without waiting. Literal `FOR UPDATE` would have deferred that row for nothing. `OF p` keeps `boards` unlocked.
+- **The neutrality-scan exception for `db/schema/postings.ts`: acceptable.** The lifecycle area already has the same exception. D9b-6 requires the one exported pattern, not a copy. The file is drizzle schema definitions with no `pg`, and the scan still rejects `pg`, `vitest`, commit, claim, etiquette, `boards.ts` and the rest of `db/`.
+
+### Re-run probes (same inputs as my first review)
+
+1. **D9b-1/2/9.** These give no target: `/careers`, `/jobs`, `/index.html`, `/jobs/index.html` and `/open-positions/senior-designer`. A one-segment path with `?gh_jid=123` gives a target. These also give no target: `gh_jid=1&gh_jid=2` (both orders), `GH_JID=1&gh_jid=1`, `gh%5Fjid=1&gh_jid=2`, `job=%FF`, `%FE`, a literal U+FFFD value, `postingId=1`/`2`, `?=1&…`, and `?%FF=1`. `GH_JID=1` gives `gh_jid=1`. Tracking-only queries collapse with a discriminator (`/jobs/123?utm_source&ref` and `/careers?gh_jid=5&utm_source` in either order), and give no target without one. These give no target: `https:host`, empty userinfo, credentials, port 8443, `http`, and an overlong URL. `:443` is accepted.
+2. **D9b-3.** Company 1 holds 9007199254740993 and …995, and company 2 holds …992. Both company-1 rows got `c9007199254740993`. Company 2's row kept its sentinel key. `cardsOfCompany` returned the exact text ids, and `'9'`/`'10'` gave `c9` in both the pure core and the database. The core rejects non-canonical and over-2^63-1 ids. The grep of non-test files finds no `Number(`, `parseInt` or `parseFloat` on an id (only on the count).
+3. **D9b-4.** Both start orders ran with a real `commitObservation`, and I confirmed the blocked side really waited (`pg_stat_activity.wait_event_type = 'Lock'`) instead of trusting timing.
+   - X1: recompute held rows 1–6 at its lock statement and the commit waited on it. Both finished, with no `40P01`.
+   - X2 (the original deadlock): the commit held reopened rows 5 and 6, and recompute locked 1–4 and skipped 5 and 6. The commit then waited on recompute, recompute finished with `deferred: 2`, and the commit committed. The retry gave `deferred: 0` and every key right.
+   - Nothing was lost in any order. The advisory lock is xact-scoped. After an error thrown at the lock statement, another connection ran immediately and `pg_locks` showed 0 advisory locks. No other wait path exists: the loads are plain SELECTs, the UPDATEs touch only rows already locked, and there are no postings triggers and no unique index on `cluster_key`. The caller sees `deferred` in the result and no error (see D9b-11).
+4. **D9b-5.** The stale-key sequence (row 1 open with a NULL key, row 2 with `c1`) gives 2 cards, `u1` and `c1`. `countCards` (overall and per company) agrees with `cardsOfCompany`.
+5. **D9b-6/7.** Excerpts of NBSP, U+2003, `\v\f`, U+FEFF, or NULL merge with nobody. U+200B merges, which is consistent with `trim()` and the one blank rule. In SQL, `1000` = `1000.00` = `1e3`, and `-0` = `0`. These differ: 2^53 vs 2^53+1, null bounds with EUR vs USD, null bounds with year vs month, an all-null object vs none, structured vs text, text vs none, and min vs max swapped. Text pay is compared normalised. For work mode, null, `''` and `' '` are equal, and a stated value never equals not stated. Blank equals null is the right call: the core stores blank as null, so the data cannot tell them apart, and it is documented.
+6. **D9b-8.** The core and the load contain no sort. The only `ORDER BY` in recompute is the lock order. The remaining `pairs.sort` sorts the query pairs of one URL, not members. Comparison counts are n−1 for 5,000 and 50,000 members (hot requisition and hot target) and fewer than n for the mixed case. Times and heap:
+
+   | Case | 5,000 members | 50,000 members |
+   |---|---|---|
+   | Hot requisition | 6 ms, 4.0 MiB | 163 ms, 16.6 MiB |
+   | Hot target | 13 ms, 4.2 MiB | 109 ms, 13.0 MiB |
+   | Mixed | 19 ms, 1.0 MiB | 110 ms, 13.8 MiB |
+
+7. **Regression.** The ten mutations of my first review each fail tests: same company, different board, title equality, description, work mode, salary, `www.` strip, `gh_src` kept, max id, and `COUNT(*)`. So does one mutation per must:
+   - D9b-1: posting-specific rule removed.
+   - D9b-2: duplicate key, unknown key dropped, FFFD, and key case.
+   - D9b-3: `Number` ids, the company predicate removed from the write, and ids loaded through float.
+   - D9b-4: SKIP LOCKED removed.
+   - D9b-5: `u` changed to `c`.
+   - D9b-6: blank pattern replaced by `<> ''`.
+   - D9b-7: float salary, no `trim_scale`, and a null-bound object falling back to text.
+   - D9b-8: a sort added.
+   - D9b-9: the core URL check removed.
+
+   The neutrality scan passes and rejects the forbidden imports.
+
+**Verdict — ACCEPTED.** D9b-1 to D9b-8 are fixed and proved by my own probes. Two shoulds go to the backlog: D9b-11 (`deferred` misses rows that the re-check skipped) and D9b-12 (`companyId` is a number).
+
+## Row D9b (Lead acceptance, 2026-12-23)
+
+**Verdict: ACCEPTED** after one fix round and a short re-check by a fresh Opus 5.5 (J116 O1: Codex had no quota, Gemini is out until about 2026-12-25, Sonnet built the row). Codex full review: BLOCKED with 8 musts, all fixed: D9b-1 (an apply target needs a posting-specific discriminator: a kept id query key or a digit in the last path segment; generic `/careers` and `/jobs` links merged different listings), D9b-2 (duplicated or unknown query keys, invalid percent sequences give no target), D9b-3 (ids are bigint text end to end; the Checker's probe wrote across companies), D9b-4 (recompute no longer waits on row locks: `FOR NO KEY UPDATE ... SKIP LOCKED` plus a `deferred` count; the Checker reproduced a `40P01` deadlock with a real `commitObservation`), D9b-5 (a visible row with no key counts as `u{id}`, never aliasing a persisted `c…`), D9b-6 (one blank-description rule shared with `ATS_REVISION_BLANK_PATTERN`), D9b-7 (the salary key is built in SQL with `trim_scale` numerics so no JS number rounds it; any structured object is structured pay), D9b-8 (no sort in the core: O(n) comparisons). D9b-9 and D9b-10 (should) were also done. Re-check: ACCEPTED, 26 mutations all caught, both start orders of the deadlock scenario clean; the `FOR NO KEY UPDATE` choice judged better than `FOR UPDATE`; the neutrality exception for `db/schema/postings.ts` accepted. Shoulds to backlog 223.
+
+**Times (J88, UTC, 2026-12-23; thread createdAt to updatedAt):** Builder 01:43 to 01:55 (12 min); Codex Checker 01:55 to 02:06 (11 min); fix round 02:05 to 02:22 (17 min); Codex re-check failed at once (usage limit); founder decision J116; Opus re-check 17:01 to 17:12 (11 min). Active work about 51 min; the 14 h gap is the wait for the quota decision.
+
+**Gates:** lint 0 warnings, typecheck, `npm test` 6,563 passed (1 skipped), `check:stories` 50 of 50, `npm run test:db` 857 passed (clustering 108), the clustering suites twice.
+
+**Docs:** architecture §4.5 rewritten and §3 `postings` columns updated to C4 and the built code (backlog 222 f done); backlog 223; decisions J116.
+
+**Unproven:** real cross-board mirrors (none exist in the 25 sample postings), database timings of recompute at scale (pure core: 5,000 members under 500 ms, 50,000 in about 130 ms), `recomputeCompanyClusters` against a live commit loop (D15a), the classified work mode in place of the raw value (D10b).

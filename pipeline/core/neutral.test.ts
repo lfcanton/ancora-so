@@ -1,5 +1,5 @@
 /**
- * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling`, `pipeline/lifecycle`, `pipeline/acceptance`, `pipeline/commit` and `pipeline/claim` what the brief says they are:
+ * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling`, `pipeline/lifecycle`, `pipeline/acceptance`, `pipeline/commit`, `pipeline/claim` and `pipeline/clustering` (D9b: itself, core and `node:crypto`, no `pg`, no exception) what the brief says they are:
  *
  * 1. FAMILY-NEUTRAL (J17, J111, research-marketing §5.6): the word "design" appears nowhere in
  *    the code or fixtures, except inside comments and inside test titles. Like D1a did
@@ -44,6 +44,7 @@ const LIFECYCLE = join(CORE, '../lifecycle');
 const ACCEPTANCE = join(CORE, '../acceptance');
 const COMMIT = join(CORE, '../commit');
 const CLAIM = join(CORE, '../claim');
+const CLUSTERING = join(CORE, '../clustering');
 const ADAPTERS = join(CORE, '../adapters');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
 const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
@@ -61,11 +62,12 @@ const AREAS: Area[] = [
   { name: 'pipeline/acceptance', dir: ACCEPTANCE },
   { name: 'pipeline/commit', dir: COMMIT },
   { name: 'pipeline/claim', dir: CLAIM },
+  { name: 'pipeline/clustering', dir: CLUSTERING },
   { name: 'pipeline/adapters', dir: ADAPTERS },
 ];
 /** The only adapter file that may import the XML parser (J115 O1). */
 const SAXES_IMPORTER = 'personio/xml.ts';
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 37 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [CLUSTERING]: 10, [ADAPTERS]: 37 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -236,6 +238,15 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const inside = [CLAIM, CORE, SCHEDULING].some((dir) => !relative(dir, target).startsWith('..'));
     return inside ? null : `${name} leaves pipeline/claim and the machines it composes`;
   }
+  if (area.dir === CLUSTERING) {
+    // pipeline/clustering (D9b): itself, pipeline/core (the shared title cleaner), `node:crypto` (the location hash) and the blank-pattern constant of the postings schema (D9b-6: ONE blank rule, not copied). No `pg` (a client is a structural interface), no allow-list.
+    if (name === 'node:crypto') return null;
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/clustering`;
+    const target = join(file, '..', name);
+    if (target === DB_POSTINGS_SCHEMA) return null;
+    const inside = [CLUSTERING, CORE].some((dir) => !relative(dir, target).startsWith('..'));
+    return inside ? null : `${name} leaves pipeline/clustering and pipeline/core`;
+  }
   if (area.dir === ADAPTERS) {
     // pipeline/adapters: itself, pipeline/core and pipeline/etiquette (the guarded request, and its test doubles). No `pg`, no allow-list.
     // ONE bare module: `saxes` (J115 O1, the XML parser), from the one file that reads XML (`personio/xml.ts`) and nowhere else.
@@ -269,6 +280,8 @@ describe.each(AREAS)('$name is pure', (area) => {
               ? 'files of pipeline/commit, core, scheduling, lifecycle and acceptance (no pg)'
               : area.dir === CLAIM
                 ? 'files of pipeline/claim, core and scheduling, and db/schema/boards.ts (no pg)'
+                : area.dir === CLUSTERING
+                  ? 'node:crypto, files of pipeline/clustering and pipeline/core, and db/schema/postings.ts (no pg)'
                 : area.dir === ADAPTERS
                   ? 'files of pipeline/adapters, pipeline/core and pipeline/etiquette (no pg)'
                 : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
@@ -484,6 +497,47 @@ describe('pipeline/claim (D6) is as narrow as the brief says', () => {
       parse(file).forEachChild((node) => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
           expect(join(file, '..', node.moduleSpecifier.text).startsWith(CLAIM), `${relative(CORE, file)} imports claim`).toBe(false);
+        }
+      });
+    }
+  });
+});
+
+describe('pipeline/clustering (D9b) is as narrow as the brief says', () => {
+  const clustering = AREAS.find((candidate) => candidate.dir === CLUSTERING) as Area;
+  const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
+
+  test('the scan covers the files of the row, with no allow-list for impurities', () => {
+    for (const name of ['text.ts', 'applyTarget.ts', 'applyTargetData.ts', 'constraints.ts', 'cluster.ts', 'recompute.ts', 'counts.ts', 'types.ts', 'index.ts', 'testing/builders.ts', 'testing/support.ts']) {
+      expect(own(CLUSTERING)).toContain(name);
+    }
+    expect(sourceFilesOf(CLUSTERING).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('no file of pipeline/clustering imports pg or vitest (the client is a structural interface)', () => {
+    const importsDriver = sourceFilesOf(CLUSTERING).filter((file) => /from 'pg'|require\('pg'\)|from 'vitest'/.test(readFileSync(file, 'utf8')));
+    expect(importsDriver).toEqual([]);
+  });
+
+  test('clustering may import core, node:crypto and the postings schema (the blank pattern), never pg, commit, claim, etiquette or the rest of db/', () => {
+    const file = join(CLUSTERING, 'recompute.ts');
+    for (const ok of ['../core/normalize.ts', './cluster.ts', 'node:crypto']) expect(importProblem(clustering, file, ok), ok).toBeNull();
+    expect(importProblem(clustering, file, 'pg')).toMatch(/not allowed/);
+    expect(importProblem(clustering, file, 'vitest')).toMatch(/not allowed/);
+    expect(importProblem(clustering, file, '../commit/types.ts')).toMatch(/leaves pipeline\/clustering/);
+    expect(importProblem(clustering, file, '../claim/types.ts')).toMatch(/leaves pipeline\/clustering/);
+    expect(importProblem(clustering, file, '../etiquette/limiter.ts')).toMatch(/leaves pipeline\/clustering/);
+    expect(importProblem(clustering, file, '../../db/schema/postings.ts')).toBeNull();
+    expect(importProblem(clustering, file, '../../db/schema/boards.ts')).toMatch(/leaves pipeline\/clustering/);
+    expect(importProblem(clustering, file, '../../db/migrate.ts')).toMatch(/leaves pipeline\/clustering/);
+  });
+
+  test('the dependency points one way: nothing below imports clustering', () => {
+    const below = [...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE), ...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT), ...sourceFilesOf(CLAIM)];
+    for (const file of below) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(CLUSTERING), `${relative(CORE, file)} imports clustering`).toBe(false);
         }
       });
     }
