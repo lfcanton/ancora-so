@@ -27,6 +27,9 @@
  *    `pipeline/core`, `pipeline/scheduling` and the `POLL_REASONS` constant of `db/schema/boards.ts`.
  *    Its time is the database's `clock_timestamp()` or an injected `clock`; its ids and lease tokens
  *    come from `gen_random_uuid()` in SQL, never from a JS source of randomness.
+ *    `pipeline/classifier` (D10a) is pure the same way and imports itself and `lib/taxonomy.ts` only. It is the ONE
+ *    area exempt from scan 1: its rule tables are design vocabulary by nature (`product designer`, `diseñador`). Its
+ *    neutrality is checked in its own describe: the engine names no role or field key, the data names only keys of `ROLES`.
  *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
  *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
  *    `import()` included: backlog 164/165).
@@ -36,6 +39,7 @@ import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
+import { FIELDS, ROLES } from '../../lib/taxonomy.ts';
 
 const CORE = fileURLToPath(new URL('.', import.meta.url));
 const ETIQUETTE = join(CORE, '../etiquette');
@@ -46,6 +50,8 @@ const COMMIT = join(CORE, '../commit');
 const CLAIM = join(CORE, '../claim');
 const CLUSTERING = join(CORE, '../clustering');
 const ADAPTERS = join(CORE, '../adapters');
+const CLASSIFIER = join(CORE, '../classifier');
+const LIB_TAXONOMY = join(CORE, '../../lib/taxonomy.ts');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
 const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
 const DB_POSTINGS_SCHEMA = join(CORE, '../../db/schema/postings.ts');
@@ -64,10 +70,18 @@ const AREAS: Area[] = [
   { name: 'pipeline/claim', dir: CLAIM },
   { name: 'pipeline/clustering', dir: CLUSTERING },
   { name: 'pipeline/adapters', dir: ADAPTERS },
+  { name: 'pipeline/classifier', dir: CLASSIFIER },
 ];
+/**
+ * `pipeline/classifier` (D10a) is the one area that is NOT family-neutral: its rule tables ARE design vocabulary
+ * (`product designer`, `diseñador`, `UX`), in every language. It is scanned for purity and for its imports like
+ * the others; its neutrality is a different one (see the classifier describe below): the engine names no role or
+ * field key, and every role key in its tables must exist in `lib/taxonomy.ts`.
+ */
+const NEUTRAL_AREAS = AREAS.filter((area) => area.dir !== CLASSIFIER);
 /** The only adapter file that may import the XML parser (J115 O1). */
 const SAXES_IMPORTER = 'personio/xml.ts';
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [CLUSTERING]: 10, [ADAPTERS]: 37 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [CLUSTERING]: 10, [ADAPTERS]: 37, [CLASSIFIER]: 24 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -110,7 +124,7 @@ function jsonWithoutTitles(file: string): string[] {
   return out;
 }
 
-describe.each(AREAS)('$name is family-neutral', ({ dir }) => {
+describe.each(NEUTRAL_AREAS)('$name is family-neutral', ({ dir }) => {
   const own = sourceFilesOf(dir);
   test('it scans something', () => {
     expect(own.length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[dir]);
@@ -247,6 +261,13 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const inside = [CLUSTERING, CORE].some((dir) => !relative(dir, target).startsWith('..'));
     return inside ? null : `${name} leaves pipeline/clustering and pipeline/core`;
   }
+  if (area.dir === CLASSIFIER) {
+    // pipeline/classifier (D10a): itself and `lib/taxonomy.ts` (the only list of roles). No `pg`, no `node:*`, no model SDK, no pipeline/core, no other db/ or lib/ file.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/classifier`;
+    const target = join(file, '..', name);
+    if (target === LIB_TAXONOMY) return null;
+    return !relative(CLASSIFIER, target).startsWith('..') ? null : `${name} leaves pipeline/classifier`;
+  }
   if (area.dir === ADAPTERS) {
     // pipeline/adapters: itself, pipeline/core and pipeline/etiquette (the guarded request, and its test doubles). No `pg`, no allow-list.
     // ONE bare module: `saxes` (J115 O1, the XML parser), from the one file that reads XML (`personio/xml.ts`) and nowhere else.
@@ -282,6 +303,8 @@ describe.each(AREAS)('$name is pure', (area) => {
                 ? 'files of pipeline/claim, core and scheduling, and db/schema/boards.ts (no pg)'
                 : area.dir === CLUSTERING
                   ? 'node:crypto, files of pipeline/clustering and pipeline/core, and db/schema/postings.ts (no pg)'
+                : area.dir === CLASSIFIER
+                  ? 'files of pipeline/classifier and lib/taxonomy.ts (no pg, no node:*)'
                 : area.dir === ADAPTERS
                   ? 'files of pipeline/adapters, pipeline/core and pipeline/etiquette (no pg)'
                 : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
@@ -538,6 +561,66 @@ describe('pipeline/clustering (D9b) is as narrow as the brief says', () => {
       parse(file).forEachChild((node) => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
           expect(join(file, '..', node.moduleSpecifier.text).startsWith(CLUSTERING), `${relative(CORE, file)} imports clustering`).toBe(false);
+        }
+      });
+    }
+  });
+});
+
+describe('pipeline/classifier (D10a) is as narrow as the brief says', () => {
+  const classifier = AREAS.find((candidate) => candidate.dir === CLASSIFIER) as Area;
+  const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
+  /** Files that hold DATA (rule tables, word lists, test cases): they may name a role key, a test checks every one against `ROLES`. */
+  const DATA_FILES = new Set(['normalisationData.ts', 'precedence.ts', 'testing/cases.ts', ...own(CLASSIFIER).filter((path) => /^rules\/[a-z]{2}\.ts$/.test(path))]);
+
+  test('the scan covers the files of the row, with a floor and no allow-list for impurities', () => {
+    expect(own(CLASSIFIER).length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[CLASSIFIER]);
+    for (const name of ['classify.ts', 'normalise.ts', 'normalisationData.ts', 'precedence.ts', 'serialise.ts', 'coverage.ts', 'version.ts', 'types.ts', 'index.ts', 'rules/index.ts', 'rules/aliases.ts', 'rules/en.ts', 'rules/sv.ts', 'rules/xx.ts', 'testing/cases.ts', 'testing/invariants.ts']) {
+      expect(own(CLASSIFIER)).toContain(name);
+    }
+    expect(sourceFilesOf(CLASSIFIER).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('it may import itself and lib/taxonomy.ts and nothing else: no pg, no node module, no model SDK, no core, no other db/ or lib/ file', () => {
+    const file = join(CLASSIFIER, 'classify.ts');
+    expect(importProblem(classifier, file, '../../lib/taxonomy.ts')).toBeNull();
+    expect(importProblem(classifier, file, './rules/index.ts')).toBeNull();
+    for (const bad of ['pg', 'node:crypto', 'node:fs', '@anthropic-ai/sdk', 'zod', 'vitest']) expect(importProblem(classifier, file, bad), bad).toMatch(/not allowed/);
+    for (const bad of ['../core/normalize.ts', '../../db/schema/classifications.ts', '../../lib/data/source.ts', '../etiquette/limiter.ts']) expect(importProblem(classifier, file, bad), bad).toMatch(/leaves pipeline\/classifier/);
+  });
+
+  test('no file imports pg, a model SDK or the file system', () => {
+    const importsOutside = sourceFilesOf(CLASSIFIER).filter((file) => /from 'pg'|require\('pg'\)|from 'node:|from 'fs'|@anthropic-ai|from 'openai'/.test(readFileSync(file, 'utf8')));
+    expect(importsOutside.map((file) => relative(CLASSIFIER, file))).toEqual([]);
+  });
+
+  test('the engine names no role key and no field key (they come from lib/taxonomy.ts); only the data files may', () => {
+    const keys = new Set([...ROLES.map((role) => role.key), ...FIELDS.map((field) => field.key)]);
+    const engine = sourceFilesOf(CLASSIFIER).filter((file) => !DATA_FILES.has(relative(CLASSIFIER, file).split('\\').join('/')));
+    expect(engine.length).toBeGreaterThan(8);
+    for (const file of engine) {
+      const literals: string[] = [];
+      walkTree(parse(file), (node) => {
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) literals.push(node.text);
+      });
+      expect(literals.filter((text) => keys.has(text)), relative(CLASSIFIER, file)).toEqual([]);
+    }
+  });
+
+  test('the detector would see a role key in an engine file', () => {
+    const literals: string[] = [];
+    walkTree(ts.createSourceFile('x.ts', "const a = 'product'; const b = `design`; const c = 'Product Designer';", ts.ScriptTarget.ES2022, true), (node) => {
+      if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) literals.push(node.text);
+    });
+    expect(literals.filter((text) => ROLES.some((role) => role.key === text) || FIELDS.some((field) => field.key === text))).toEqual(['product', 'design']);
+  });
+
+  test('the dependency points one way: nothing below imports the classifier', () => {
+    const below = [...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE), ...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT), ...sourceFilesOf(CLAIM), ...sourceFilesOf(CLUSTERING), ...sourceFilesOf(ADAPTERS)];
+    for (const file of below) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(CLASSIFIER), `${relative(CORE, file)} imports the classifier`).toBe(false);
         }
       });
     }

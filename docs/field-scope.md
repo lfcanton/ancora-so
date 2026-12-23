@@ -34,7 +34,7 @@ Each live field is in one of three **derived** states (never stored):
 | All tech roles | `/` |
 | One field | `/design` |
 | Several fields | `/?fields=design,marketing` (config order, not click order) |
-| Narrowed | `?roles=ux-research,service-design` added to either form (config order) |
+| Narrowed | `?roles=research,service` added to either form (config order) |
 
 - Every other filter keeps its R1 parameter, unchanged.
 - A single-field path is the canonical page (its own title: "Design roles · Job Board"). Several fields stay on `/` with a query.
