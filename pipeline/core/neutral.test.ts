@@ -9,7 +9,7 @@
  *    fixtures in the `fixtures` folder of each adapter are third-party data (a real company's own job
  *    titles and department names) and are exempt: the scan reads `.ts` files only, on purpose. The
  *    exemption is enforced (D7b-6): a `.json` file anywhere under `pipeline/adapters` must sit under a
- *    `fixtures` directory, or the scan fails (`jsonOutsideFixtures`).
+ *    `fixtures` directory, or the scan fails (`dataOutsideFixtures`, which also covers XML and HTML since D8d).
  * 2. PURE (D2, D3a): no network, database, clock, randomness, timer or `next/*`; every one of
  *    them arrives through injected values. `pipeline/etiquette` has two explicit exceptions:
  *    `realTimers.ts` (timers and randomness, the production side of the injection) and the two
@@ -63,7 +63,9 @@ const AREAS: Area[] = [
   { name: 'pipeline/claim', dir: CLAIM },
   { name: 'pipeline/adapters', dir: ADAPTERS },
 ];
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 27 };
+/** The only adapter file that may import the XML parser (J115 O1). */
+const SAXES_IMPORTER = 'personio/xml.ts';
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 37 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -236,6 +238,8 @@ function importProblem(area: Area, file: string, name: string): string | null {
   }
   if (area.dir === ADAPTERS) {
     // pipeline/adapters: itself, pipeline/core and pipeline/etiquette (the guarded request, and its test doubles). No `pg`, no allow-list.
+    // ONE bare module: `saxes` (J115 O1, the XML parser), from the one file that reads XML (`personio/xml.ts`) and nowhere else.
+    if (name === 'saxes') return relative(ADAPTERS, file).split('\\').join('/') === SAXES_IMPORTER ? null : `saxes is for ${SAXES_IMPORTER} only`;
     if (!name.startsWith('.')) return `${name} is not allowed in pipeline/adapters`;
     const target = join(file, '..', name);
     const inside = [ADAPTERS, CORE, ETIQUETTE].some((dir) => !relative(dir, target).startsWith('..'));
@@ -486,10 +490,13 @@ describe('pipeline/claim (D6) is as narrow as the brief says', () => {
   });
 });
 
-/** The JSON files of `files` (paths relative to `root`) that are NOT under a `fixtures` directory: the exemption covers recorded data only. */
-export function jsonOutsideFixtures(root: string, files: readonly string[]): string[] {
+/** The recorded-data extensions the neutrality exemption knows: JSON, and (D8d, Personio) XML and HTML. They may sit under a `fixtures` directory and nowhere else. */
+const DATA_EXTENSION = /\.(json|xml|html?)$/i;
+
+/** The data files (JSON, XML, HTML) of `files` (paths relative to `root`) that are NOT under a `fixtures` directory: the exemption covers recorded data only. */
+export function dataOutsideFixtures(root: string, files: readonly string[]): string[] {
   return files
-    .filter((file) => file.toLowerCase().endsWith('.json'))
+    .filter((file) => DATA_EXTENSION.test(file))
     .map((file) => relative(root, file).split('\\').join('/'))
     .filter((path) => !path.split('/').slice(0, -1).includes('fixtures'));
 }
@@ -499,16 +506,18 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
   const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
 
   test('the scan covers the files of the row, with no allow-list for impurities', () => {
-    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'recruitee/adapter.ts', 'recruitee/index.ts', 'recruitee/notFound.ts', 'recruitee/parse.ts', 'recruitee/posting.ts', 'recruitee/testing/support.ts', 'index.ts']) {
+    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'recruitee/adapter.ts', 'recruitee/index.ts', 'recruitee/notFound.ts', 'recruitee/parse.ts', 'recruitee/posting.ts', 'recruitee/testing/support.ts', 'personio/adapter.ts', 'personio/contentType.ts', 'personio/index.ts', 'personio/notFound.ts', 'personio/parse.ts', 'personio/posting.ts', 'personio/text.ts', 'personio/xml.ts', 'personio/testing/support.ts', 'index.ts']) {
       expect(own(ADAPTERS)).toContain(name);
     }
     expect(sourceFilesOf(ADAPTERS).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
   });
 
-  test('JSON is allowed only under a fixtures directory (D7b-6): the neutrality exemption covers recorded data and nothing else', () => {
+  test('JSON, XML and HTML are allowed only under a fixtures directory (D7b-6, D8d): the neutrality exemption covers recorded data and nothing else', () => {
     const all = walk(ADAPTERS);
     expect(all.filter((file) => file.endsWith('.json')).length).toBeGreaterThan(0);
-    expect(jsonOutsideFixtures(ADAPTERS, all)).toEqual([]);
+    expect(all.filter((file) => file.endsWith('.xml')).length).toBeGreaterThan(0);
+    expect(all.filter((file) => file.endsWith('.html')).length).toBeGreaterThan(0);
+    expect(dataOutsideFixtures(ADAPTERS, all)).toEqual([]);
   });
 
   test('the detector sees a scratch JSON beside an adapter, and in a folder that only looks like fixtures', () => {
@@ -522,8 +531,13 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
       join(root, 'greenhouse/testing/cases.json'), // a testing folder is not fixtures: refused
       join(root, 'greenhouse/my-fixtures/case.json'), // a name that merely contains the word: refused
       join(root, 'fixtures.json'), // a file named fixtures is not a directory: refused
+      join(root, 'personio/fixtures/real-feed.xml'), // recorded XML under fixtures: fine
+      join(root, 'personio/fixtures/real-board-404.html'), // recorded HTML under fixtures: fine
+      join(root, 'personio/offices.xml'), // XML beside the adapter: refused
+      join(root, 'personio/testing/page.HTML'), // HTML in a testing folder, any case: refused
+      join(root, 'personio/my-fixtures/feed.xml'), // a name that merely contains the word: refused
     ];
-    expect(jsonOutsideFixtures(root, files)).toEqual(['greenhouse/department-map.json', 'common/data.JSON', 'greenhouse/testing/cases.json', 'greenhouse/my-fixtures/case.json', 'fixtures.json']);
+    expect(dataOutsideFixtures(root, files)).toEqual(['greenhouse/department-map.json', 'common/data.JSON', 'greenhouse/testing/cases.json', 'greenhouse/my-fixtures/case.json', 'fixtures.json', 'personio/offices.xml', 'personio/testing/page.HTML', 'personio/my-fixtures/feed.xml']);
   });
 
   test('no file of pipeline/adapters imports pg, vitest, the file system or a network module (the fixtures are read by the tests)', () => {
@@ -542,6 +556,16 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
     expect(importProblem(adapters, file, '../../scheduling/tier.ts')).toMatch(/leaves pipeline\/adapters/);
     expect(importProblem(adapters, file, '../../claim/types.ts')).toMatch(/leaves pipeline\/adapters/);
     expect(importProblem(adapters, file, '../../../db/migrate.ts')).toMatch(/leaves pipeline\/adapters/);
+  });
+
+  test('saxes (J115 O1) is imported by personio/xml.ts and by no other file of pipeline/adapters; the parser never leaves that file', () => {
+    expect(importProblem(adapters, join(ADAPTERS, 'personio/xml.ts'), 'saxes')).toBeNull();
+    for (const other of ['personio/parse.ts', 'personio/adapter.ts', 'lever/parse.ts', 'common/htmlText.ts']) {
+      expect(importProblem(adapters, join(ADAPTERS, other), 'saxes'), other).toMatch(/saxes is for personio\/xml.ts only/);
+    }
+    expect(importProblem(adapters, join(ADAPTERS, 'personio/xml.ts'), 'fast-xml-parser')).toMatch(/not allowed/);
+    const importers = sourceFilesOf(ADAPTERS).filter((file) => /from 'saxes'/.test(readFileSync(file, 'utf8')));
+    expect(importers.map((file) => relative(ADAPTERS, file))).toEqual([SAXES_IMPORTER]);
   });
 
   test('the dependency points one way: nothing below imports adapters', () => {

@@ -59,7 +59,7 @@ Notes:
 - Nothing addresses AI processing of postings (relevant to J39). The only AI-related text is Lever's content signal on its jobs site. We use the API, not those pages, and we do not train models. Whether a summary counts is **unclear**.
 - No feed endpoint is disallowed by robots.txt. Lever's `Crawl-delay: 1` sets the floor: at least 1 s between requests per host (D3).
 - No `Retry-After` or `X-RateLimit` header appeared on the 200 responses. Treat 429 and 5xx as the signal (D3).
-- Rules for adapters: skip Ashby `isListed: false`; Recruitee `close_at` and Greenhouse `data_compliance` need a freshness rule. Employers can switch off Recruitee API access and Personio's XML, so 403 or 404 means "board gone", not an error.
+- Rules for adapters: skip Ashby `isListed: false`; Recruitee `close_at` and Greenhouse `data_compliance` need a freshness rule. Employers can switch off Recruitee API access and Personio's XML, so 403 or 404 means "board gone", not an error. **Correction (D8c/D8d, 2026-12-23):** a switched-off feed has never been observed (**unverified**); the adapters treat only a 404 with source-specific evidence as "not found" (and after two polls 24 h apart as `gone`), and a 403 or 410 is an ordinary failure (C2 amendments bc and bf, backlog 213, 216, 219).
 - Corrections to the table above: Lever does return `createdAt` (the README lists no dates). Greenhouse docs moved to `docs.greenhouse.io`. Ashby's compensation field includes `scrapeableCompensationSalarySummary`.
 - Personio's main site answered one request with 429 (Vercel check). I did not retry, so its website terms and robots.txt are unread.
 

@@ -10,3 +10,6 @@ export * as ashby from './ashby/index.ts';
 // Recruitee (D8c): the names that are its own, plus the whole module as a namespace (its `parseBoard`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { createRecruiteeAdapter, RECRUITEE_DOMAIN, RECRUITEE_MAX_RESPONSE_BYTES, RECRUITEE_SOURCE, recruiteeHost } from './recruitee/index.ts';
 export * as recruitee from './recruitee/index.ts';
+// Personio (D8d): the names that are its own, plus the whole module as a namespace (its `parseFeed`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { createPersonioAdapter, PERSONIO_DOMAINS, PERSONIO_MAX_RESPONSE_BYTES, PERSONIO_SOURCE, personioHost } from './personio/index.ts';
+export * as personio from './personio/index.ts';
