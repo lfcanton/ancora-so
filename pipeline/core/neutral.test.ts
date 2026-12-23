@@ -63,7 +63,7 @@ const AREAS: Area[] = [
   { name: 'pipeline/claim', dir: CLAIM },
   { name: 'pipeline/adapters', dir: ADAPTERS },
 ];
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 21 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [ADAPTERS]: 27 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -499,7 +499,7 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
   const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
 
   test('the scan covers the files of the row, with no allow-list for impurities', () => {
-    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'index.ts']) {
+    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'recruitee/adapter.ts', 'recruitee/index.ts', 'recruitee/notFound.ts', 'recruitee/parse.ts', 'recruitee/posting.ts', 'recruitee/testing/support.ts', 'index.ts']) {
       expect(own(ADAPTERS)).toContain(name);
     }
     expect(sourceFilesOf(ADAPTERS).flatMap((file) => findImpurities(parse(file)))).toEqual([]);

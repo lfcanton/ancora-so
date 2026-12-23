@@ -19,6 +19,7 @@ const BODY_CASES: ReadonlyArray<readonly [string, NotFoundProbe, boolean]> = [
   ['the same without a charset', { status: 404, contentType: TEXT, bodyText: real }, true],
   ['the content type in capitals', { status: 404, contentType: 'Text/Plain', bodyText: real }, true],
   ['a content type with extra parameters and spaces', { status: 404, contentType: 'text/plain ; charset=UTF-8; x=y', bodyText: real }, true],
+  ['a comma-separated list of media types is not text/plain (D8c-2)', { status: 404, contentType: 'text/plain; charset=utf-8, text/html', bodyText: real }, false],
   ['a trailing newline is trimmed', { status: 404, contentType: TEXT, bodyText: 'Not Found\n' }, true],
   ['ASCII white space around the body is trimmed (CRLF, tab, vertical tab, form feed, space)', { status: 404, contentType: TEXT, bodyText: '\u000b \f\tNot Found\r\n ' }, true],
   ['a body of exactly the probe cap (padded with white space) is still read whole', { status: 404, contentType: TEXT, bodyText: `Not Found${' '.repeat(PROBE_BODY_LIMIT - 9)}` }, true],

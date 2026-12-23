@@ -7,3 +7,6 @@ export * as lever from './lever/index.ts';
 // Ashby (D8b): the names that are its own, plus the whole module as a namespace (its `parseBoard`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { ASHBY_HOST, ASHBY_MAX_RESPONSE_BYTES, ASHBY_SOURCE, createAshbyAdapter } from './ashby/index.ts';
 export * as ashby from './ashby/index.ts';
+// Recruitee (D8c): the names that are its own, plus the whole module as a namespace (its `parseBoard`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { createRecruiteeAdapter, RECRUITEE_DOMAIN, RECRUITEE_MAX_RESPONSE_BYTES, RECRUITEE_SOURCE, recruiteeHost } from './recruitee/index.ts';
+export * as recruitee from './recruitee/index.ts';

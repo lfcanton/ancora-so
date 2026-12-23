@@ -228,6 +228,13 @@ describe('the index 404 is definitive only for the board URL and a complete body
     expect(result).toMatchObject({ kind: 'http_error', status: 404, definitiveNotFound: true });
     expect(classification).toMatchObject({ outcome: 'not_found', reason: 'not_found_definitive', notFoundCountsTowardGone: true });
   });
+
+  test('a comma-separated list of media types is not application/json, so the 404 is not definitive (D8c-2)', async () => {
+    const r = rig({ routes: { [INDEX_URL]: status(404, { 'content-type': 'application/json; charset=utf-8, text/html' }, realBody) } });
+    const { result, classification } = await r.poll();
+    expect(result).toMatchObject({ kind: 'http_error', status: 404, definitiveNotFound: false });
+    expect(classification).toMatchObject({ outcome: 'not_found', reason: 'not_found_unconfirmed', notFoundCountsTowardGone: false });
+  });
 });
 
 describe('429 and 503 with Retry-After: the host is parked and the board honours the header', () => {

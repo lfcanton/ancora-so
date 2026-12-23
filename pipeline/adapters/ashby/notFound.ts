@@ -25,8 +25,13 @@ export const NOT_FOUND_RULE = { status: 404, mediaType: 'text/plain', body: 'Not
 /** A body of at most this many characters is probed; a longer one is NOT definitive: the probe never judges half a body. */
 export const PROBE_BODY_LIMIT = 200;
 
-/** The media type of a `Content-Type` header: the type token only, lower-case, parameters (`; charset=utf-8`) dropped. */
+/**
+ * The media type of a `Content-Type` header: the type token only, lower-case, parameters (`; charset=utf-8`) dropped.
+ * A value containing a comma is a LIST of types (`application/json; charset=utf-8, text/html`), not one: it has no
+ * media type here (D8c-2), so it never equals the one the rule asks for.
+ */
 function mediaType(contentType: string): string {
+  if (contentType.includes(',')) return '';
   return (contentType.split(';', 1)[0] ?? '').trim().toLowerCase();
 }
 

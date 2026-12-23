@@ -37,6 +37,7 @@ const CASES: ReadonlyArray<readonly [string, NotFoundProbe, boolean]> = [
   ['a body cut in the middle', { status: 404, contentType: JSON_TYPE, bodyText: '{"ok":false,"error":"Document no' }, false],
   // D8a-1: the media type is exactly application/json (parameters allowed), the type token only.
   ['a JSON media type with a charset and extra parameters', { status: 404, contentType: 'application/json ; charset=UTF-8; x=y', bodyText: real }, true],
+  ['a comma-separated list of media types is not application/json (D8c-2)', { status: 404, contentType: 'application/json; charset=utf-8, text/html', bodyText: real }, false],
   ['text/html whose profile parameter mentions application/json', { status: 404, contentType: 'text/html; profile=application/json', bodyText: real }, false],
   ['application/jsonp', { status: 404, contentType: 'application/jsonp', bodyText: real }, false],
   ['application/json-seq', { status: 404, contentType: 'application/json-seq', bodyText: real }, false],

@@ -14,9 +14,19 @@ import type { NotFoundProbe } from '../../core/adapter.ts';
  */
 export const PROBE_BODY_LIMIT = 2_000;
 
+/**
+ * The media type of a `Content-Type` header: the type token only, lower-case, parameters (`; charset=utf-8`) dropped.
+ * A value containing a comma is a LIST of types (`application/json; charset=utf-8, text/html`), not one: it has no
+ * media type here (D8c-2), so it never equals the one the rule asks for.
+ */
+function mediaType(contentType: string): string {
+  if (contentType.includes(',')) return '';
+  return (contentType.split(';', 1)[0] ?? '').trim().toLowerCase();
+}
+
 export function isDefinitiveNotFound(probe: NotFoundProbe): boolean {
   if (probe.status !== 404) return false;
-  if (probe.contentType === null || !probe.contentType.toLowerCase().includes('application/json')) return false;
+  if (probe.contentType === null || mediaType(probe.contentType) !== 'application/json') return false;
   if (probe.bodyText === null) return false;
   let body: unknown;
   try {

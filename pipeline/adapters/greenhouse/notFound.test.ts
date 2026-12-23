@@ -21,6 +21,7 @@ const CASES: ReadonlyArray<readonly [string, NotFoundProbe, boolean]> = [
   ['a 404 whose body could not be read', { status: 404, contentType: JSON_TYPE, bodyText: null }, false],
   ['a 404 with no content type', { status: 404, contentType: null, bodyText: real }, false],
   ['a 404 with a text content type and the right body', { status: 404, contentType: 'text/plain', bodyText: real }, false],
+  ['a comma-separated list of media types is not application/json (D8c-2)', { status: 404, contentType: 'application/json; charset=utf-8, text/html', bodyText: real }, false],
   ['other JSON', { status: 404, contentType: JSON_TYPE, bodyText: '{"message":"Not Found"}' }, false],
   ['the right error with the wrong status field', { status: 404, contentType: JSON_TYPE, bodyText: '{"status":410,"error":"Job not found"}' }, false],
   ['the right status with another error', { status: 404, contentType: JSON_TYPE, bodyText: '{"status":404,"error":"Not found"}' }, false],
