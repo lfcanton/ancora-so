@@ -828,3 +828,87 @@ describe('0008 salary period week on a populated database (D10b)', () => {
     expect(snapshot.tables['public.classifications'].checkConstraints.classifications_salary_period_check.value).toContain("'year', 'month', 'week', 'day', 'hour'");
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// D10c: 0009 classification_negatives and policy_activations (contract C6: the marker of an out_of_scope answer, the audit trail of the pointer)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0009 classification_negatives and policy_activations on a populated database (D10c)', () => {
+  const id9 = '0009_classification_negatives';
+  const previous = '0008_classifications_salary_period_week';
+
+  test('down: both tables, the trigger and its function go and every other table is byte for byte what it was; up again creates them empty', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id9);
+    await client.query(`INSERT INTO classification_negatives (posting_id, version, input_hash) VALUES (1, 'rules-role-1+fields-1', $1)`, ['a'.repeat(64)]);
+    await client.query(`INSERT INTO policy_activations (version, previous_version, kind) VALUES ('rules-1', '0', 'bootstrap')`);
+    const withMarker = await tableDigests(client);
+    const withoutNewTables = new Map(withMarker);
+    withoutNewTables.delete('classification_negatives');
+    withoutNewTables.delete('policy_activations');
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id9]);
+    const actual = await readActual(client);
+    expect(actual.tables.has('classification_negatives')).toBe(false);
+    expect(actual.tables.has('policy_activations')).toBe(false);
+    expect((await client.query(`SELECT 1 FROM pg_proc WHERE proname = 'policy_activations_guard'`)).rows).toEqual([]);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect(await tableDigests(client)).toEqual(withoutNewTables);
+
+    await migrateTo(client, id9);
+    expect((await client.query(`SELECT count(*)::int AS n FROM classification_negatives`)).rows).toEqual([{ n: 0 }]);
+    expect((await client.query(`SELECT count(*)::int AS n FROM policy_activations`)).rows).toEqual([{ n: 0 }]);
+  });
+
+  test('up from empty: the tables are exactly the schema (columns, keys, checks, cascade, trigger) and nothing reads the marker table in the view', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(`SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'classification_negatives' ORDER BY ordinal_position`);
+    expect(columns.rows).toEqual([
+      { column_name: 'posting_id', data_type: 'bigint', is_nullable: 'NO' },
+      { column_name: 'version', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'input_hash', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'created_at', data_type: 'timestamp with time zone', is_nullable: 'NO' },
+    ]);
+    const audit = await client.query(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'policy_activations' ORDER BY ordinal_position`);
+    expect(audit.rows.map((row) => [row.column_name, row.data_type, row.is_nullable])).toEqual([
+      ['id', 'bigint', 'NO'],
+      ['version', 'text', 'NO'],
+      ['previous_version', 'text', 'NO'],
+      ['kind', 'text', 'NO'],
+      ['evidence', 'jsonb', 'YES'],
+      ['report', 'jsonb', 'YES'],
+      ['activated_at', 'timestamp with time zone', 'NO'],
+    ]);
+    expect(audit.rows[6]?.column_default).toBe('clock_timestamp()');
+    const trigger = await client.query(`SELECT tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'policy_activations'::regclass AND NOT tgisinternal`);
+    expect(trigger.rows).toHaveLength(1);
+    expect(trigger.rows[0]?.def).toContain('BEFORE DELETE OR UPDATE ON public.policy_activations FOR EACH ROW');
+    const pk = await client.query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'classification_negatives_pk'`);
+    expect(pk.rows[0].def).toBe('PRIMARY KEY (posting_id, version)');
+    const fk = await client.query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'classification_negatives_posting_id_postings_id_fk'`);
+    expect(fk.rows[0].def).toContain('ON DELETE CASCADE');
+    // principle 6: the view's definition never names either table.
+    const view = await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`);
+    expect(view.rows[0].def).not.toContain('classification_negatives');
+    expect(view.rows[0].def).not.toContain('policy_activations');
+  });
+
+  test('the migration file and the snapshot carry the tables the schema declares', () => {
+    const up = readFileSync(new URL('./migrations/0009_classification_negatives.sql', import.meta.url), 'utf8');
+    expect(up).toContain('CREATE TABLE "classification_negatives"');
+    expect(up).toContain('CREATE TABLE "policy_activations"');
+    expect(up).toContain('PRIMARY KEY("posting_id","version")');
+    expect(up).toContain('CREATE TRIGGER policy_activations_append_only BEFORE UPDATE OR DELETE');
+    const down = readFileSync(new URL('./migrations/0009_classification_negatives.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP TABLE "classification_negatives"');
+    expect(down).toContain('DROP TABLE "policy_activations"');
+    expect(down).toContain('DROP FUNCTION policy_activations_guard()');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0009_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.classification_negatives'].columns)).toEqual(['posting_id', 'version', 'input_hash', 'created_at']);
+    expect(Object.keys(snapshot.tables['public.policy_activations'].columns)).toEqual(['id', 'version', 'previous_version', 'kind', 'evidence', 'report', 'activated_at']);
+  });
+});

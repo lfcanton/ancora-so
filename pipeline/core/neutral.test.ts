@@ -30,6 +30,8 @@
  *    `pipeline/classifier` (D10a) is pure the same way and imports itself and `lib/taxonomy.ts` only. It is the ONE
  *    area exempt from scan 1: its rule tables are design vocabulary by nature (`product designer`, `diseñador`). Its
  *    neutrality is checked in its own describe: the engine names no role or field key, the data names only keys of `ROLES`.
+ *    `pipeline/rollout` (D10c) is scanned by its own describe at the end of this file: its seven pure files and its four orchestration files import only
+ *    themselves and the two rule packages (no `pg`, no `node:*`, no `db/`), read no clock or randomness and name no family in code (`testing/` is exempt from the family scan only).
  *    The detector is `findImpurities`, and the last test of the file runs it on a sample that
  *    contains every pattern it must catch (`globalThis.fetch`, `Date()` without `new`, dynamic
  *    `import()` included: backlog 164/165).
@@ -901,5 +903,82 @@ describe('the detector sees what it is looking for (backlog 164/165)', () => {
 
   test('what is injected is fine: ctx.fetch, deps.now(), new Date(value), AbortSignal.any, clearTimeout', () => {
     expect(sample('ctx.fetch(url); deps.now(); new Date(5); AbortSignal.any([a, b]); clearTimeout(t); const x = Date.UTC(2020, 0);')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/rollout (D10c): the version rollout. The PURE files (the mapper, the label, the field list, the SQL text, the errors) import the two rule
+// packages and nothing else; the files that orchestrate a database (sweep, validate, activate) take a structural client, so they import no `pg` either,
+// read no clock or randomness (time is the database's `clock_timestamp()`), and name no job family in code (the role keys come from the rules at run time).
+// `testing/` holds the real samples (design titles are its data): exempt from the family scan only, like `pipeline/fields/testing`.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/rollout (D10c) is pure where it says so and pg-free everywhere', () => {
+  const ROLLOUT = join(CORE, '../rollout');
+  const CLASSIFIER_DIR = CLASSIFIER;
+  const PURE_FILES = ['candidateSql.ts', 'errors.ts', 'fieldPolicy.ts', 'mapper.ts', 'toClassification.ts', 'types.ts', 'version.ts'];
+  const ORCHESTRATION_FILES = ['activate.ts', 'index.ts', 'sweep.ts', 'validate.ts'];
+  const own = sourceFilesOf(ROLLOUT).filter((file) => !relative(ROLLOUT, file).split('\\').join('/').startsWith('testing/'));
+  const names = own.map((file) => relative(ROLLOUT, file).split('\\').join('/'));
+
+  /** An import is fine inside the folder, or in the two rule packages (their classify, version and type files). Never `pg`, `node:*`, `db/`, `lib/`, `vitest` or another pipeline directory. */
+  const rolloutProblem = (file: string, name: string): string | null => {
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/rollout`;
+    const target = join(file, '..', name);
+    const inside = [ROLLOUT, CLASSIFIER_DIR, FIELDS].some((dir) => !relative(dir, target).startsWith('..'));
+    return inside ? null : `${name} leaves pipeline/rollout and the two rule packages`;
+  };
+
+  test('the scan covers the files of the row, the pure ones and the orchestration ones', () => {
+    for (const name of [...PURE_FILES, ...ORCHESTRATION_FILES]) expect(names, name).toContain(name);
+    expect(names.length).toBe(PURE_FILES.length + ORCHESTRATION_FILES.length);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself and the two rule packages (no pg, no node:*, no db/, no lib/)', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(rolloutProblem(file, specifier.text), `${relative(ROLLOUT, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network', (_name, file) => {
+    expect(findImpurities(parse(file))).toEqual([]);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('no "design" in the code of %s', (_name, file) => {
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('the pure files import no orchestration file (the mapper never reaches the database layer)', () => {
+    for (const name of PURE_FILES) {
+      const file = join(ROLLOUT, name);
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          const target = join(file, '..', node.moduleSpecifier.text);
+          for (const orchestration of ORCHESTRATION_FILES) expect(target, `${name} imports ${orchestration}`).not.toBe(join(ROLLOUT, orchestration));
+        }
+      });
+    }
+  });
+
+  test('the dependency points one way: the two rule packages never import the rollout', () => {
+    for (const file of [...sourceFilesOf(CLASSIFIER_DIR), ...sourceFilesOf(FIELDS)]) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(ROLLOUT), relative(CORE, file)).toBe(false);
+        }
+      });
+    }
+  });
+
+  test('the detector would refuse a pg import and a clock in this folder', () => {
+    expect(rolloutProblem(join(ROLLOUT, 'sweep.ts'), 'pg')).toMatch(/not allowed/);
+    expect(rolloutProblem(join(ROLLOUT, 'sweep.ts'), 'node:crypto')).toMatch(/not allowed/);
+    expect(rolloutProblem(join(ROLLOUT, 'sweep.ts'), '../../db/schema/classifications.ts')).toMatch(/leaves pipeline\/rollout/);
+    expect(rolloutProblem(join(ROLLOUT, 'sweep.ts'), '../clustering/recompute.ts')).toMatch(/leaves pipeline\/rollout/);
+    expect(rolloutProblem(join(ROLLOUT, 'toClassification.ts'), '../classifier/classify.ts')).toBeNull();
+    expect(rolloutProblem(join(ROLLOUT, 'toClassification.ts'), '../fields/places/index.ts')).toBeNull();
+    expect(findImpurities(ts.createSourceFile('x.ts', 'const a = new Date(); Date.now();', ts.ScriptTarget.ES2022, true))).toEqual(['new Date()', 'Date.now']);
   });
 });

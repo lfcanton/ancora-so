@@ -5305,3 +5305,108 @@ Sample numbers are one-based positions in each ATS’s `titles.sample.json`. The
 - **Residuals accepted by J117 (backlog 233).** The re-check's constructed false positives of the closed rules: a `manager` head inside `Assistant to the Design Manager`; `head` in `Executive Assistant (Head of Design)` and `Head and Neck ...`; `Chief of Staff — CTO`; a course name carrying a numeral; English theatre `Stage - Lighting Technician`; `Traineeship Coördinator`/`Begeleider Meewerkstage` read as internships; `Remote (Texas, USA)` and `Remote (Bavaria, Germany)` claiming countrywide eligibility; compound `Remote / Office` and `(Thuiswerk / op kantoor)` read as remote; `CA, United States` city slot; `Worldwide in Europe` alone. Fix design if wanted: positive-evidence checks on the head of a role segment, a closed list of leading assistant/supervisor words, `Remote (<state>, <country>)` gives the state only.
 - **Doc changes by the Lead.** C6 amendment bh (fields package and the composed label), backlog 231 to 233, J118, `docs/briefs/` (row-d10g, row-d10b, check, fix, recheck).
 - **Commands.** `npm run lint` 0 warnings, `npm run typecheck`, `npm test -- --maxWorkers=2` 211 files, 10,827 passed, 1 skipped, `npm run check:stories` 50 of 50, `npm run test:db` 22 files, 874 passed (Builder and Codex, Lead re-ran lint, typecheck, stories).
+
+## Row D10c (Checker, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | Passed, zero warnings. |
+| `npm run typecheck -- --incremental false` | Passed. |
+| `npm test -- --maxWorkers=2` | 213 files, 10,880 passed, 1 skipped. |
+| `npm run check:stories` | 50 of 50. |
+| `npm run test:db` | Full suite on local PostgreSQL 17, 26 files, 941 passed. The wrapper stopped its own server. |
+| `npm run db:generate` | No schema changes against snapshot 0009. |
+| Scratch checks | Independent real-data replay, two-connection interleavings, salary and lifecycle probes, 20,000-posting benchmark and separate mutations of the role and field version labels. No environment files were loaded. |
+
+### Real-data results
+
+| ATS | Classified | Pending | Negative | Visible after activation |
+|---|---:|---:|---:|---:|
+| Ashby | 3 | 6 | 171 | 3 |
+| Greenhouse | 9 | 6 | 137 | 9 |
+| Lever | 13 | 0 | 302 | 13 |
+| Personio | 0 | 0 | 2 | 0 |
+| Recruitee | 0 | 0 | 290 | 0 |
+| **Total** | **25** | **12** | **902** | **25** |
+
+Replayed all 939 recorded postings through the Builder's adapter-backed fixture, swept, validated and activated with synthetic held-out evidence. Coverage was 939/939, the pending share was 1.28%, all eight design roles were enabled and the 25 IDs matched both the Builder's totals and the parameterized query at the active version. Read all 25 classified rows against their stored inputs. There were 24 product and one systems role. Seniority was junior for nine internships or new-grad postings, director-plus for three, principal for one and NULL for 12. Countries were US for 21, GB for three and IL for one. Work mode and salary were NULL on all 25. The systems role listed US offices and a US remote option, so a single mode was left unset. The Greenhouse systems-and-infrastructure director is in scope and could reasonably be tagged either product or systems.
+
+- **Greenhouse pending:** Manager, Software Engineering - AI Design Systems · Content Strategist · Manager, Creative Operations · Researcher, AI Evaluations · Researcher, Figma Design · Researcher - Rapid Research.
+- **Ashby pending:** Senior Web Designer, Growth · Web Design Manager · Senior Design Systems Engineer · Creative Director - Campaigns · Creative Lead, Product Launches · Staff Web Designer.
+- **Negatives:** No clear product design or UX job among 100 titles selected by `md5('codex-d10c-2026-12-24-v1:' || posting_id)`. The Builder reported no sampling seed. A separate title scan flagged Lever's `Web Design Engineer` for context in the gold set. The title alone leaves the scope uncertain.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D10c-1 | must | `pipeline/rollout/activate.ts:96`, `pipeline/rollout/activate.ts:112`, `pipeline/rollout/activate.ts:126` | **The gate can go stale before the pointer write.** The pointer lock leaves posting and classification writers free. After activation read 2/2 coverage and a 2 → 2 count, a second connection committed a title/hash edit and refreshed the incumbent via its normal sweep. The view still showed two immediately before the switch. Activation then succeeded with one missing candidate and dropped the count to one (−50%). Fence the validation data through the commit. Rollback uses the same coverage pattern. |
+| D10c-2 | must | `pipeline/rollout/activate.ts:91`, `pipeline/rollout/activate.db.test.ts:361` | **Two competing activations can both succeed.** From v1, two clients requested fully covered v2 and v3 with equal counts. Both returned success (v1 → v2 → v3). The existing test forces the second to fail on a large delta. Require the caller's expected active version or equivalent revision under the lock so both requests cannot consume the same baseline. |
+| D10c-3 | must | `pipeline/rollout/activate.ts:117`, `docs/briefs/row-d10c.md:21` | **Rollback can activate a staged label that has never been live.** Activation correctly refused the all-negative candidate for a 2 → 0 drop. Rollback accepted the same candidate without eval or delta checks because it found marker rows. Verify prior activation before granting the rollback exemption. |
+| D10c-4 | must | `pipeline/rollout/validate.ts:68`, `pipeline/rollout/activate.ts:100` | **An empty comparison set passes the delta gate.** With all boards exactly 8 h old, a fully covered all-negative candidate activated on 0 → 0. Refreshing the board exposed a 2 → 0 regression. Refuse non-bootstrap activation when the eligible set is empty. On an empty database an arbitrary unswept label also passes coverage and the delta gate. Keep 0 → 0 on a populated eligible set distinct from this case. |
+| D10c-5 | must | `pipeline/rollout/sweep.ts:22`, `pipeline/rollout/sweep.ts:241`, `pipeline/rollout/version.ts:15` | **Sweep labels can bypass staging.** `sweepVersion('0')` immediately made two postings visible with the bootstrap pointer and no activation. The default mapper also writes today's rules under any earlier active label. With a prior rules bundle active, the documented default sweep made a changed job visible under that old label with the current mapper's result. Reject the reserved label on the write path and bind each mapper to its actual version. |
+| D10c-6 | must | `pipeline/rollout/sweep.ts:99`, `pipeline/rollout/sweep.ts:116`, `pipeline/rollout/sweep.ts:185` | **Sweep uses a stale hash after a concurrent edit.** Both upserts test lifecycle and conflict hash difference, with no check that the posting still has the hash read by the mapper. A normal edit between batch read and write led to a stale insert counted as written. A simulated inline writer's newer classification was also overwritten. A posting already covered at the read was counted unchanged after an intervening edit, and the sweep returned completed with one current answer missing. Protect the current hash through the write and retry or report edits that the keyset would otherwise leave behind. |
+| D10c-7 | must | `pipeline/rollout/sweep.ts:121`, `pipeline/rollout/sweep.ts:218` | **A closure between delete and upsert loses history.** A classified posting changed to an account executive. The sweep deleted its classification, then a second connection closed the posting before the negative insert. The insert skipped it, the sweep committed and the closed posting retained neither row. Apply both parts of the class change against the same locked posting state. |
+| D10c-8 | should | `pipeline/rollout/toClassification.ts:128`, `pipeline/rollout/validate.ts:58`, `db/README.md:32` | **Grouped follow-ups.** Title-only remote eligibility such as `Product Designer (Remote - EMEA)` stores `via: location` even though only the title rule fired. Two manually injected current rows across both tables count as one covered posting and two outcomes. The current sweep repairs this state on replay and I found no normal D10c writer that creates it. Correct the README path from `candidate.ts` to `candidateSql.ts`. |
+
+### Checked and fine
+
+- Normal activation locks the pointer, re-reads coverage after acquiring the lock, changes only that row once, returns the previous label and rejects no-op or malformed, absent, failed and wrong-split evidence. An edit committed before the coverage query is detected. A partially covered rollback and an activation during a partial sweep refuse. Field policy rejects unknown keys and bumps `activated_at` in the same flag update. The report covers open postings as briefed, while the sweep covers non-closed postings.
+- Exactly 5% is allowed and a larger drop refuses with the pointer intact. A non-bootstrap zero baseline allows 0 → 0 on an eligible set and refuses 0 → positive. Keep the symmetric cap for now. It is the real-data circuit breaker explicitly specified in decision 6 and also catches a sudden expansion that could be a precision regression. It will block a genuine recall improvement above 5%, including the first positive result after a non-bootstrap zero. AC-Q1 alone permits that improvement. If the Lead wants the one-sided rule, amend C6 and decision 6 explicitly and keep the held-out precision gate.
+- C6 requires passing held-out evidence and specifies a one-row switch. Retaining the version-bound D11b artifact is an optional audit step under decision 6. The sweep needs a dedicated direct or session-pinned connection for its advisory lock. A transaction-mode pooler cannot preserve that lock across batch transactions. Pooler behavior was outside this local check.
+- The candidate IDs match the view across lifecycle, current hash, status, enabled taxonomy, threshold, freshness, tier, robots and company flags. The populated fixture and real replay both passed. A 0.85 role disappears at 0.9. Pending and negative outcomes remain hidden.
+- Checked keyset order, class moves in both directions, pending → classified, an ordinary closed row, crash/resume, busy response and lock release. Steady-state replay preserved `xmin`. The real row inserts passed the schema CHECKs and role FK. Pending keeps field values with NULL role and confidence. NULL is appropriate for absent arrays in the nullable DB/view columns. D14a still has to build the snapshot's location entries. With empty `locations_raw`, the mapper used `location_raw`. Max-only pay survived, while malformed amounts and null currency/period became unknown without a batch error. PostgreSQL rejects a wrong JSON shape and the pure salary mapper treats it as unknown defensively.
+- Migration 0009 passed empty, populated and down/up tests, including keys, cascade and documented marker loss on down. The mapper and rollout neutrality checks passed. Both package guards and the composition test refused scratch label edits. `rules-role-1+fields-1` round-tripped through the database.
+- A local mixed fixture with 20,000 postings (25% classified, 25% pending, 50% negative) took 2.44 s to sweep, 0.13 s to validate and 0.11 s to replay. It read up to 500 records per batch and used seven queries per full mixed batch, 285 total including lock/unlock and the final empty scan. A linear 100,000 estimate is about 12.2 s, 0.65 s and 0.53 s respectively before network latency. This is a repeated synthetic mix on a single local database. No per-posting queries or impractical scan showed up.
+
+**Verdict BLOCKED.** D10c-1 through D10c-7 require fixes. D10c-8 is one grouped backlog item.
+
+## Row D10c (Re-check, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Passed, zero lint warnings. |
+| `npm test -- --maxWorkers=2` | 213 files, 10,888 passed, 1 skipped. Includes role and field version guards and the composed label. |
+| `npm run check:stories` | 50 of 50. |
+| `npm run test:db` | Full local PostgreSQL 17 suite, 26 files, 970 passed. Migration 0009 passed empty, populated and down/up. The wrapper stopped its server. |
+| Independent Node probes through the local PostgreSQL launcher | Two-session interleavings, five rounds with sweep and activation workers plus the D5b writer, an adapter-backed replay, and a 20,000-posting cost run. Probe databases and servers were cleaned up. |
+
+### Seven musts
+
+| ID | Result | Evidence |
+|---|---|---|
+| D10c-1 | **Not fixed in full** | A real posting edit waited from the gate read through the switch. The following gate refused the now-uncovered candidate. A board-only robots block still committed during the gate and changed the delta before the switch. See findings. |
+| D10c-2 | Fixed | Two equal-count candidates from v1 competed. v2 committed and v3 waited, then returned `stale_baseline`. Missing `expectedActive` and foreign eval evidence were refused. |
+| D10c-3 | Fixed | A staged 2 → 0 target got `not_live` on rollback. Bootstrap, activation, rollback and re-rollback each had one audit row. The switch and audit are atomic. The evidence and gate counts matched, and PostgreSQL rejected audit UPDATE and DELETE. |
+| D10c-4 | Fixed | The empty database and a fully covered board exactly 8 h stale both got `empty_comparison_set`. The DB suite also passed a populated 0 → 0 gate. |
+| D10c-5 | Fixed | Reserved `'0'`, a foreign label with the default mapper, and the empty label were refused before writes. |
+| D10c-6 | Fixed for the original cases | Edit after the batch read waited. The completion pass covered the posting already covered at the initial read, and a newer inline row survived. With a normal edit after each committed pass, the loop stopped at three, reported `uncoveredAfter: 1` and returned `completed: false`. Replay repaired it. The row locks introduce the separate deadlock below. |
+| D10c-7 | Fixed | A close issued between the class-change delete and insert waited. The closed posting retained the negative marker and hash from the batch that committed before it. |
+
+### New risks and fixture results
+
+- Five rounds ran sweep and activation alongside the actual D5b commit path. Ingest updated the higher ID in its content chunk and then the lower ID in its presence chunk. The sweep locked the lower ID first and waited for the higher one. In four rounds PostgreSQL aborted the sweep batch and its retry succeeded. In the fifth, PostgreSQL aborted ingest with `40P01`. A shorter activation timeout returned `busy` in one round. The probes varied deadlock detection time to observe both victims. Explicit replay recovered the failed ingest and any incomplete activation, with zero uncovered and two visible. Sweep retries are bounded at three, as the full suite's exhaustion test confirms.
+- `SET LOCAL lock_timeout` ran inside the transaction. A session set to 1,731 ms kept that setting after commit, a gate refusal, a lock timeout and a field change. The field change bumped the pointer timestamp. An audit row is required for a version switch, so zero rows for `setFieldPolicy` is correct. The audit guard covers row UPDATE and DELETE. The fixture reset uses TRUNCATE.
+- The 939 real postings yielded 25 classified, 12 pending, 902 negative and 25 visible. Replay left all 939 unchanged and wrote zero outcomes. Both keysets compare and order the underlying bigint. The main scan visited every ID in the 20,000-row run, and the completion scan returned 9, 10, 99, 100 in numeric order. A posting made uncovered behind the cursor is picked up by a completion pass or reported in the final count.
+- On the same 20,000-row outcome mix, sweep took 2.36–2.74 s versus 2.44 s in the first review, with at most 500 rows returned per batch and 405 queries. Replay took 0.27–0.29 s versus 0.11 s. Validation took 4.1–5.7 s versus 0.13 s. The Builder reported 12.0 s sweep, 1.2 s replay, 0.49 s validation and 0.50 s activation for the separate 99,534-posting sample mix.
+- Node sweep memory is bounded by the configured batch and the role counters, plus the loaded place index. In the 20,000-row run, live heap was 49 MiB before the sweep and 53 MiB after a forced collection, with a sampled peak of 95 MiB. RSS went from 238 MiB to 255 MiB at peak and 248 MiB after collection. The Builder's reported 22 → 85 MB growth is a process measurement. Its cause is unverified.
+
+### Findings
+
+| ID | Severity | Finding |
+|---|---|---|
+| D10c-1 | must | **A normal D5b board-only commit can invalidate the gate.** On the 939 real postings, a candidate excluding the one systems outcome passed at 25 → 24 (−4%). After the report and before the switch, a second connection committed `robots_blocked` for Lever through `commitObservation`. The eligible comparison then gave 12 → 11 (−8.33%). Activation succeeded and audited the old numbers. The gate fence must cover eligibility changes through the switch. [activate.ts](./pipeline/rollout/activate.ts:85) · [commitObservation.ts](./pipeline/commit/commitObservation.ts:328) |
+| D10c-9 | must | **The new sweep row locks can deadlock the normal ingest path.** D5b's content-before-presence updates locked IDs 2 then 1 while the sweep locked 1 then 2. The real writer propagated `40P01` when PostgreSQL selected it as the victim. Eliminate the lock-order cycle or recover at both transaction entry points. [sweep.ts](./pipeline/rollout/sweep.ts:141) · [commitObservation.ts](./pipeline/commit/commitObservation.ts:312) |
+| D10c-10 | should | **Grouped follow-up.** Scale the duplicate-count query on mixed outcome sets. On the repeated 20,000-row mix, PostgreSQL used a nested-loop semi join for duplicates and rejected 100 million pairs. This lengthens validation under the activation fence. D10c-8's attribution, coverage and README fixes passed. [validate.ts](./pipeline/rollout/validate.ts:68) |
+
+**Verdict BLOCKED.** The live gate can use stale eligibility, and the new sweep locks can abort a normal D5b commit.
+
+## Row D10c (Lead acceptance, 2026-12-24)
+
+**Verdict: ACCEPTED** by the Lead under founder decision J117. One full Codex review (BLOCKED, 7 musts, all real concurrency or gate errors), one fix round, one Codex re-check (BLOCKED on two REAL races: the gate fence missed `boards` and the sweep row locks deadlocked the D5b commit path), then ONE small targeted fix decided by the Lead (not a third full round: the two musts are production races, not synthetic inputs) and verified by the Lead's own full runs. J88 times (UTC): build and fixes in the Sonnet thread 00:07 to 01:39 (three runs), Codex full check 00:33 to 00:42, Codex re-check 01:12 to 01:22; about 3.3 h, 4 threads. Built: `pipeline/rollout/` (composed label `rules-role-1+fields-1`, pure mapper `toClassification`, `sweepVersion` with `FOR SHARE SKIP LOCKED`, hash fence and completion loop, `validateVersion`, `activateVersion` with `expectedActive`, SHARE-mode fence over every table the view reads, `rollbackVersion` to a label that was live, `setFieldPolicy`), migration 0009 (`classification_negatives`, append-only `policy_activations`). Contract amendment bi, architecture §3 table row, backlog 234.
+- **Real data.** 939 real postings of the five ATS: 25 classified (24 `product`, 1 `systems`), 12 pending, 902 negative, 25 visible, replay writes nothing; counts on a non-gold sample, NOT precision or recall (backlog 229). Cost on a 99,534-posting fixture: sweep 12.5 s, replay 1.0 s, validate 0.27 s, activate 0.27 s (local Postgres, no network latency).
+- **Open by design.** Evidence stays synthetic until D11b (no real activation in production before the eval harness: AC-Q3); symmetric 5 % delta; direct connection needed for the sweep lock (Neon pooler unverified); the Lead did not re-run Codex after the last small fix (the fix has its own two-connection tests and mutation checks, and the Lead re-ran lint, typecheck, unit and full DB suites).
+- **Commands (Lead, final tree).** See the commit message; Builder: lint 0 warnings, typecheck, 213 files / 10,888 passed, stories 50 of 50, DB 26 files / 975 passed.

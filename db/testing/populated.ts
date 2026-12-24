@@ -36,6 +36,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0007_postings_identity_columns': { postings: ['requisition_id', 'locations_raw', 'salary', 'ats_revision'] },
   // 0008 only widens a check constraint (`week`): no column and no row changes, so nothing is excluded.
   '0008_classifications_salary_period_week': {},
+  // 0009 only adds two tables (`classification_negatives`, `policy_activations`): no column of an existing table and no existing row changes.
+  '0009_classification_negatives': {},
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -169,6 +171,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
     );
     await client.query(`UPDATE classifications SET salary_min = 20, salary_max = 30, salary_currency = 'GBP', salary_period = 'hour' WHERE id = 3`);
   },
+  // 0008 widened one check: the same rows (the 0007 data, week included nowhere), so the next migration is shown to keep every row.
+  '0008_classifications_salary_period_week': (client) => populate['0007_postings_identity_columns'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -403,5 +407,39 @@ export const verify: Record<string, Verify> = {
     for (const refused of ['fortnight', 'Week', 'weeks', '']) {
       await expect(period(refused), refused).rejects.toMatchObject({ code: '23514', constraint: 'classifications_salary_period_check' });
     }
+  },
+
+  '0009_classification_negatives': async ({ client, before, after }) => {
+    // 0009 only adds two tables: every table that existed is byte-for-byte what it was, and the new ones start empty (a sweep and an activation fill them).
+    expect([...after.keys()].sort()).toEqual([...before.keys(), 'classification_negatives', 'policy_activations'].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    expect((await client.query(`SELECT count(*)::int AS n FROM classification_negatives`)).rows).toEqual([{ n: 0 }]);
+    expect((await client.query(`SELECT count(*)::int AS n FROM policy_activations`)).rows).toEqual([{ n: 0 }]);
+    // The rows of the populated schema are really there (the digests above would also match two empty tables).
+    const counts = await client.query<{ postings: string; classifications: string }>(`SELECT (SELECT count(*) FROM postings) AS postings, (SELECT count(*) FROM classifications) AS classifications`);
+    expect(counts.rows[0]).toEqual({ postings: '2', classifications: '3' });
+    // The rules of the new table are enforced from now on.
+    const insert = (postingId: number, version: string, hash: string) =>
+      client.query(`INSERT INTO classification_negatives (posting_id, version, input_hash) VALUES ($1, $2, $3)`, [postingId, version, hash]);
+    await insert(1, 'rules-role-1+fields-1', 'a'.repeat(64));
+    await insert(1, 'rules-role-2+fields-1', 'b'.repeat(64));
+    await expect(insert(1, 'rules-role-1+fields-1', 'c'.repeat(64))).rejects.toMatchObject({ code: '23505', constraint: 'classification_negatives_pk' });
+    await expect(insert(2, 'x', 'A'.repeat(64))).rejects.toMatchObject({ code: '23514', constraint: 'classification_negatives_input_hash_check' });
+    await expect(insert(2, 'x', 'a'.repeat(63))).rejects.toMatchObject({ code: '23514', constraint: 'classification_negatives_input_hash_check' });
+    await expect(insert(999, 'x', 'a'.repeat(64))).rejects.toMatchObject({ code: '23503', constraint: 'classification_negatives_posting_id_postings_id_fk' });
+    // A posting that is deleted takes its markers with it.
+    await client.query(`DELETE FROM postings WHERE id = 1`);
+    expect((await client.query(`SELECT count(*)::int AS n FROM classification_negatives`)).rows).toEqual([{ n: 0 }]);
+    // The audit trail: its checks hold, and its rows can be neither updated nor deleted (the pointer of the populated schema is at 'rules-1').
+    const audit = (version: string, previous: string, kind: string) => client.query(`INSERT INTO policy_activations (version, previous_version, kind) VALUES ($1, $2, $3)`, [version, previous, kind]);
+    await audit('rules-1', '0', 'bootstrap');
+    await audit('rules-2', 'rules-1', 'activate');
+    await expect(audit('0', 'rules-1', 'rollback')).rejects.toMatchObject({ code: '23514', constraint: 'policy_activations_version_check' });
+    await expect(audit('rules-3', '0', 'activate')).rejects.toMatchObject({ code: '23514', constraint: 'policy_activations_bootstrap_check' });
+    await expect(client.query(`UPDATE policy_activations SET kind = 'rollback'`)).rejects.toMatchObject({ code: '23001' });
+    await expect(client.query(`DELETE FROM policy_activations`)).rejects.toMatchObject({ code: '23001' });
+    expect((await client.query(`SELECT count(*)::int AS n FROM policy_activations`)).rows).toEqual([{ n: 2 }]);
   },
 };

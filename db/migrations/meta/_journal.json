@@ -64,6 +64,13 @@
       "when": 1798067086008,
       "tag": "0008_classifications_salary_period_week",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798073038592,
+      "tag": "0009_classification_negatives",
+      "breakpoints": true
     }
   ]
 }
