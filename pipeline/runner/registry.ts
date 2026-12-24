@@ -4,12 +4,12 @@
  */
 import type { Adapter } from '../core/adapter.ts';
 import type { GuardDeps } from '../etiquette/guardedFetch.ts';
-import { createAshbyAdapter, ASHBY_SOURCE } from '../adapters/ashby/index.ts';
-import { createGreenhouseAdapter, GREENHOUSE_SOURCE } from '../adapters/greenhouse/index.ts';
-import { createLeverAdapter, LEVER_SOURCE } from '../adapters/lever/index.ts';
-import { createPersonioAdapter, PERSONIO_SOURCE } from '../adapters/personio/index.ts';
-import { createRecruiteeAdapter, RECRUITEE_SOURCE } from '../adapters/recruitee/index.ts';
-import { createWorkdayAdapter, WORKDAY_SOURCE } from '../adapters/workday/index.ts';
+import { createAshbyAdapter, ASHBY_HOST, ASHBY_SOURCE, SLUG_PATTERN as ASHBY_SLUG_PATTERN } from '../adapters/ashby/index.ts';
+import { createGreenhouseAdapter, GREENHOUSE_HOST, GREENHOUSE_SOURCE, SLUG_PATTERN as GREENHOUSE_SLUG_PATTERN } from '../adapters/greenhouse/index.ts';
+import { createLeverAdapter, LEVER_HOSTS, LEVER_SOURCE, SLUG_PATTERN as LEVER_SLUG_PATTERN } from '../adapters/lever/index.ts';
+import { createPersonioAdapter, PERSONIO_DOMAINS, PERSONIO_SOURCE, personioHost, SLUG_PATTERN as PERSONIO_SLUG_PATTERN } from '../adapters/personio/index.ts';
+import { createRecruiteeAdapter, RECRUITEE_SOURCE, recruiteeHost, SLUG_PATTERN as RECRUITEE_SLUG_PATTERN } from '../adapters/recruitee/index.ts';
+import { createWorkdayAdapter, SITE_PATTERN as WORKDAY_SITE_PATTERN, TENANTS as WORKDAY_TENANT_LIST, WORKDAY_SOURCE } from '../adapters/workday/index.ts';
 import type { AdapterEntry } from './types.ts';
 
 interface AdapterRow {
@@ -20,15 +20,25 @@ interface AdapterRow {
    * Workday MUST be `true` (D26d-8): without `known` every run would fetch the same first slice of details for ever and a big tenant would never converge (D26d-3).
    */
   readonly indexThenDetail: boolean;
+  /** The slug shape the adapter itself accepts (D18: the seed import validates a slug against it, never against a copy). Workday's slug is the career SITE name. */
+  readonly slugPattern: RegExp;
+  /** The hosts the adapter accepts for a slug, the first one the default (D18: the seed import derives and checks a board's host from this). Workday: the hosts of the curated tenants that list the site (the adapter refuses any other). */
+  readonly hostsFor: (slug: string) => readonly string[];
 }
 
 export const ADAPTER_ROWS: readonly AdapterRow[] = Object.freeze([
-  { ats: GREENHOUSE_SOURCE, create: createGreenhouseAdapter, indexThenDetail: true },
-  { ats: LEVER_SOURCE, create: createLeverAdapter, indexThenDetail: false },
-  { ats: ASHBY_SOURCE, create: createAshbyAdapter, indexThenDetail: false },
-  { ats: RECRUITEE_SOURCE, create: createRecruiteeAdapter, indexThenDetail: false },
-  { ats: PERSONIO_SOURCE, create: createPersonioAdapter, indexThenDetail: false },
-  { ats: WORKDAY_SOURCE, create: (deps) => createWorkdayAdapter(deps), indexThenDetail: true },
+  { ats: GREENHOUSE_SOURCE, create: createGreenhouseAdapter, indexThenDetail: true, slugPattern: GREENHOUSE_SLUG_PATTERN, hostsFor: () => [GREENHOUSE_HOST] },
+  { ats: LEVER_SOURCE, create: createLeverAdapter, indexThenDetail: false, slugPattern: LEVER_SLUG_PATTERN, hostsFor: () => LEVER_HOSTS },
+  { ats: ASHBY_SOURCE, create: createAshbyAdapter, indexThenDetail: false, slugPattern: ASHBY_SLUG_PATTERN, hostsFor: () => [ASHBY_HOST] },
+  { ats: RECRUITEE_SOURCE, create: createRecruiteeAdapter, indexThenDetail: false, slugPattern: RECRUITEE_SLUG_PATTERN, hostsFor: (slug: string) => [recruiteeHost(slug)] },
+  { ats: PERSONIO_SOURCE, create: createPersonioAdapter, indexThenDetail: false, slugPattern: PERSONIO_SLUG_PATTERN, hostsFor: (slug: string) => PERSONIO_DOMAINS.map((domain) => personioHost(slug, domain)) },
+  {
+    ats: WORKDAY_SOURCE,
+    create: (deps) => createWorkdayAdapter(deps),
+    indexThenDetail: true,
+    slugPattern: WORKDAY_SITE_PATTERN,
+    hostsFor: (slug: string) => WORKDAY_TENANT_LIST.filter((tenant) => tenant.site === slug).map((tenant) => tenant.host),
+  },
 ]);
 
 /** The six adapters on one `GuardDeps` (one breaker, one policy, one sleep). */

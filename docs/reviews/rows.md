@@ -6861,3 +6861,108 @@ Short re-check after the one fix round, by **Opus 5.5**, the same Checker. Read-
 **Built:** admission of never-fetched index-then-detail boards with the time left (3-minute minimum slice), bounded skip-ahead, 4-shard floor under overflow, the extended simulation, and the CLI-load fix (item 6: `PlanTooLargeError` and `Tally` parameter properties, `erasableSyntaxOnly`, `tests/scripts-load.test.ts`). Simulation (assumed costs): candidates completed in 10 days 1,820 in the pessimistic world (D15b rules 17), 5,000 to 7,935 typical; active lateness 4.0 h everywhere. **Open:** backlog 248 (D15c-R1 a to d and D15c-3). All costs are assumptions until the first real run. Times: builder about 17:50 to 18:40 UTC, check and re-check about 18:45 to 20:10 UTC (approximate).
 
 **Amendments by the Lead:** C3 amendment br in `docs/contracts.md`; J131; backlog 245 closed except the unmeasured costs, 247 closed.
+
+## Row D18 (Checker, 2026-12-24)
+
+A full, fresh check by **Opus 5.5**, standing in for Codex, which has no quota. The Builder was Sonnet 5.5, which is the same family, so I reproduced every probe myself. All work ran on my own scratch PostgreSQL 17 (PID 16407, started with `JB_PGDATA` in a temp folder, stopped and deleted at the end). No network request was made, `.env.local` and Neon were never touched, and code was read only. The CLI ran under plain `node`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | 50 of 50 have a story |
+| `npm test -- --maxWorkers=2` | 255 files, 12,542 passed, 1 skipped |
+| full db suite (`vitest --config vitest.db.config.mts --maxWorkers=2`, nice 10, on my own cluster; the child command of `test:db`) | **64 of 64 files, 1,535 tests passed**. No flake this run, not even 238 `scale.db.test.ts`. |
+| `npm run seed:boards -- --dry-run`, then `--max-new 1`, then two plain runs, against `d18` (migrated plus `db:seed`) | see below |
+| 42 bad seed files I built myself (`--file`, `--dry-run`) | each refused, exit 1, the right code (see below) |
+| 14 `DATABASE_URL` guard cases through the CLI | see below |
+| `runShard` and `claimBoards` probe (scratch script over `pipeline/runner/testing/rig.ts`, recorded feeds through the fake fetch) | see below |
+
+### Real-data results
+
+- **Dry run.** The fingerprint of the three tables (count plus md5 of `xmin:row`) was the same before and after. The plan said 2 companies and 2 boards to create. Terms were listed per ATS (`allow_summary false`, `terms_checked_at null`, notes "Seeded off (J102). Terms verdict: docs/research.md §2.1a…").
+- **Cap of 1.** Ramp and its board were created. aaff was counted `deferredByCap 1` and `notCreated 1`, with no empty company. The next run without a cap created aaff, and Ramp read as existing. Both boards are `candidate`, `next_due_at NULL`, `discovered_via 'seed'`, `blocked_by_robots false`, and the hosts are `api.ashbyhq.com` and `aaff.recruitee.com`.
+- **Run 1 against run 2.** The fingerprints were identical (companies 2, boards 2, ats_terms 5, the same md5 values). The summary showed 0 created and 2 existing.
+- **Edits by SQL, then a re-import.** I set Ramp to `blocked`, `logo_blocked`, name "Ramp Inc (later source)" and country US, and its board to `active`, `next_due_at +1 h`, a live lease, and `discovered_via NULL`. I also set aaff's country to NULL and its slug to `AAFF`. After the re-import every one of these was kept. The only changes were Ramp's `discovered_via` going back to `seed` and aaff's NULL country being filled to NL (`filled 1`). The `AAFF` board was recognised as the same board, so no second row appeared. A third and fourth run were identical.
+- **Fault in the second company.** A NOT VALID check `ats <> 'recruitee'` on `boards` gave: Ramp committed; aaff absent from both tables; failure `23514 probe_fault`; exit 1 with the summary on stdout and one line on stderr. After I dropped the check, the next run imported aaff. A duplicate domain in the file is refused by the validator before any connection (`duplicate_domain`).
+- **No terms row.** With recruitee's `ats_terms` row deleted, the CLI printed "no ats_terms row for recruitee … nothing was imported", exited 1, and the fingerprint was unchanged. Ramp was not written either.
+- **Claim order.** I imported the real `seed/boards.json` first, so the seeded rows got the lowest ids (1 and 2). Then I added three active boards (greenhouse, lever, personio; ids 10 to 12; due 2 h ago).
+  - My own due SQL, ordered by class then id, gave 10, 11, 12, then 1, 2.
+  - `claimBoards` with `maxBoards 3` took exactly 10, 11 and 12.
+  - `runShard` with `maxBoards 3` ran wave 1 with the 3 active boards and wave 2 with the 2 candidates.
+  - Both seeded boards fetched healthy over the recorded Ashby (6) and Recruitee (6) feeds and moved to `watching`, keeping `discovered_via 'seed'`.
+- **Validator, one file per rule.** Each of these was refused with the code shown:
+  - Canonical domain (`bad_domain`): upper case, leading space, scheme, `www.`, trailing dot, path, port, IP address.
+  - Duplicates: `duplicate_domain`; `duplicate_board` (case differs: `ramp` against `RAMP`).
+  - Source and board: `unknown_ats` (smartrecruiters); `bad_slug` (Recruitee upper case, a space); `bad_host` (Ashby `evil.com`, a Recruitee host that belongs to another slug); `host_required` (Lever, Personio).
+  - Workday: `workday_tenant_not_listed` (with a host and without one). A listed Philips board with weak evidence gets `workday_evidence`. With good evidence it passes the validator and is then refused whole, because Workday has no terms row.
+  - LinkedIn (`linkedin`): evidence on `linkedin.com`, on `lnkd.in`, and in upper case; a LinkedIn website.
+  - Approval: missing or empty evidence; missing or unknown `approvedBy`; a future day; 2026-02-30.
+  - Shape: country `nl` and `NLD`; a missing country; an unknown `tier` or `nextDueAt` member at company or board level; version 2; no boards; a `javascript:` website; a file that is not JSON.
+- **Guard cases, through the CLI.**
+  - Refused: Neon; `localhost.evil.com`; `127.0.0.1.nip.io`; empty; malformed; every `?host=` form (including a socket form); `?hostaddr=`; `ALLOW_REMOTE_DB=yes`.
+  - Accepted and dialled locally: `localhost`, `[::1]`, `127.0.0.1`.
+  - The guard is `checkHost` from `scripts/ingest.ts` over `assertLocalDatabaseUrl`, the same one `purge` uses.
+  - The `ALLOW_REMOTE_DB=1` test stubs `pg.Client.connect`, so nothing is dialled.
+- **Sources of slugs and hosts.** `grep` finds no ATS host or slug regex in `importSeed.ts`, `schema.ts` or the CLI.
+  - The registry reads `SLUG_PATTERN`, `SITE_PATTERN`, `GREENHOUSE_HOST`, `ASHBY_HOST`, `LEVER_HOSTS`, `recruiteeHost`, `PERSONIO_DOMAINS`, `personioHost` and `TENANTS` from the adapters, and `schema.test.ts:188-196` pins them by identity.
+  - The one copy is `tenantLabel` (D18-4 a).
+- **Starter seed, entry by entry.**
+  - **Ramp.** The Ashby sample (`row-d8b-samples/list.sample.json`, date header 22 Dec 2026) links `jobs.ashbyhq.com/ramp`. It says "At Ramp" 12 times. It links `https://ramp.com/legal/applicant-privacy-notice` with the text "Ramp Applicant Privacy Notice" 12 times, and the blog link is "our" `engineering.ramp.com`. I accept that as the domain being stated. The country is null, which is correct: the sample does not state it.
+  - **aaff B.V.** In the Recruitee sample (`row-d8c-samples`, 22 Dec 2026), `company_name` is "aaff B.V." in all 6 offers, the careers URLs are `aaff.recruitee.com`, and there are 10 links to `https://www.aaff.nl/werken-bij-aaff/…`. Domain and name are stated. The country, see D18-1.
+  - **Left out.** Leaving figma, palantir and socialhub out is right: their samples carry no company-domain link (socialhub's only link is its Personio host).
+- **Recheck finding.** The Builder is right that nothing is needed for the seed.
+  - `recheck_requests` is keyed on `posting_id`. A seeded board has no postings yet, and no production code writes the table; only retention reads it.
+  - C3 GB-27 (drain before select, expedited slot) is not built anywhere today, and building it here would mean inventing D16's request path.
+  - The seam the Builder named (an EXISTS over pending requests in `DUE_WHERE_SQL`, a `DUE_ORDER` key, a `recheck` poll reason, conclusion in `commitObservation`) is the right shape. Two details are missing; see D18-3.
+- **Seed-tier finding.** "Candidates only" is right for D18: 2 boards, a cap of 50, and backlog 248 a only bites on hundreds of never-started boards. Giving a started candidate precedence is a scheduler change, not seed tooling, and it stays with 248 a.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D18-1 | should | `seed/boards.json` (aaff `country: "NL"`), `pipeline/seed/seedFile.test.ts:47-48` | The sample states the **offers'** `country_code` NL (16 times), not the company's country. NL is inferred from those, from "B.V." and from `.nl`. It is very likely true, but the test comment ("a country is written only where the sample states it") and its `"NL"` assertion prove the posting country, not the company's. It shows in the `/companies` country column (spec §4.3). Accept the inference explicitly (founder or Lead), or set null. |
+| D18-2 | should | `pipeline/seed/importSeed.ts:186-199` | The import **fills a NULL `country` and `website`** of an existing company, which goes beyond the brief. Filling the country is harmless: nothing set is overwritten. But architecture §3 gives `website` one source: Wikidata, matched against `canonical_domain`, J41. A seed-filled website is a second source of that field. The starter seed sets no website, so there is no effect today. Drop the website fill, or record an amendment. |
+| D18-3 | should | `pipeline/claim/claimBoards.ts:33,37`, `pipeline/claim/types.ts:34`, `pipeline/scheduling/selectDue.ts:8`, `pipeline/scheduling/applyObservation.ts:10` | (a) These comments still say recheck prioritisation is "D18's". Move them to D16. (b) The seam must also carry C3's **once per hour per board** limit for an expedited fetch of a daily or weekly board, and must say whether a recheck on a watching board may beat the active class. C3 says "expedited slot", while the Builder put the key *after* `class_rank`. Decide it in D16's spec. |
+| D18-4 | should (grouped) | see the list | Minor or synthetic. None breaks a guarantee. |
+
+**D18-4:**
+- a. `pipeline/seed/schema.ts:145` `tenantLabel` copies `tenantOf`, which `pipeline/adapters/workday/tenants.ts:73` already exports. It only gates the evidence wording: the host itself comes from `TENANTS` through `hostsFor`. Import `tenantOf` instead.
+- b. A dry-run summary says `companies.created: 2` and `boards.created: 2` when nothing was created. `dryRun: true` and `plan` sit beside them, but `wouldCreate` (or nesting under `plan`) would read truer for an operator.
+- c. There is no `lock_timeout`. The `discovered_via` fill (`importSeed.ts:225`) on a board that a commit holds `FOR UPDATE` waits for as long as the commit takes. That is harmless locally; keep it in mind for L1.
+- d. A database fault after a company's insert leaves a gap in the identity sequence (seen: aaff got id 3). That is cosmetic and expected.
+
+### Checked and fine
+
+- Idempotent: two runs give identical `xmin` and rows, with no write on unchanged data.
+- `blocked`, `logo_blocked`, name, a set country, tier, `next_due_at` and the lease are never touched.
+- A new board is always `candidate`, `NULL` due, `seed`, and not blocked by robots.
+- Merge by domain: the validator refuses every non-canonical form (case, space, scheme, `www.`, trailing dot, path, port), and the DB check enforces lower case and trimming.
+- A board under another company is reported as a conflict, not moved.
+- The import only adds.
+- The cap and the deferred count are exact, including a company that is not created and a failed company that frees its slots.
+- One transaction per company.
+- A missing terms row refuses the whole run before any write.
+- The dry run runs under `BEGIN READ ONLY` plus `ROLLBACK`, and the fingerprint does not change.
+- The local guard is shared with `purge` and `ingest`. No network, no `.env` read.
+- The terms output prints the notes as the brief allows.
+- Workday is limited to the curated tenants and is refused for lack of a terms row.
+- No LinkedIn anywhere.
+- The registry gained only `slugPattern` and `hostsFor`, both taken from the adapters.
+- The edits stay inside the brief's allowed paths (I did not judge `docs/playbook.md`, which is not this row's).
+- The plain-`node` load test covers `import-seed.ts`.
+- The claim takes the seeded candidates after the active boards.
+
+### Verdict
+
+**ACCEPTED** under J117, with no must. Four shoulds: D18-1 (aaff's country is inferred), D18-2 (website fill), D18-3 (recheck seam and stale comments), D18-4 (grouped). Every gate is green, the full db suite included (64 of 64). My own Postgres is stopped, and no process or scratch file was left in the repo.
+
+## Row D18 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J132** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 about 21:00 to 21:40 UTC, check about 21:45 to 22:30 UTC (approximate).
+
+**Built:** `seed/boards.json` (schema v1) and a strict pure validator `pipeline/seed/schema.ts`, the importer `pipeline/seed/importSeed.ts` and `npm run seed:boards` (plain `node`, local-only guard, `--dry-run`, `--max-new` default 50, one transaction per company, add-only, candidates with `next_due_at` NULL and `discovered_via = 'seed'`, merge by `canonical_domain`), registry `slugPattern` and `hostsFor` taken from the adapters (identity-tested). Starter seed: two companies from recorded samples (Ramp on Ashby, aaff on Recruitee); four recorded boards left out because no sample states a domain. Full `test:db` 1,535 tests green. **Not built:** the curated production board list (a research row after the founder's go), recheck priority (scheduler has none: D16's seam is written in the Checker's section), a started candidate's precedence (backlog 248 a), the Workday `ats_terms` row. No contract amendment.
+
+**Open:** backlog 249 (D18-1 to 4 and Builder items).
