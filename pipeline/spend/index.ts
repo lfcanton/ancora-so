@@ -8,7 +8,7 @@ export { reserve, type GuardOptions } from './reserve.ts';
 export { markUncertain, settle, type SettleOptions } from './settle.ts';
 export { reconcile, STALE_SENT_MS, type ReconcileOptions } from './reconcile.ts';
 export { releaseHold, type ReleaseHoldOptions } from './releaseHold.ts';
-export { status, type StatusOptions } from './status.ts';
+export { status, STATUS_SQL, statusFromRows, type StatusOptions } from './status.ts';
 export { withGuard, type GuardDeps, type GuardedAttempt, type GuardedRequest, type GuardedResult, type ProviderOutcome } from './withGuard.ts';
 export { LOCK_TIMEOUT_MS, STATEMENT_TIMEOUT_MS, type SpendClient, type SpendPool, type SpendSession } from './session.ts';
 export { SPEND_COUNTER_KIND } from './counters.ts';

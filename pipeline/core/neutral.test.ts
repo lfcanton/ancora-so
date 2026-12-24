@@ -1198,3 +1198,83 @@ describe('pipeline/spend (D12) is pure where it says so and pg-free everywhere',
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/report (D20): the weekly report. Its PURE files (the types, the constants, the window arithmetic, the builder, the renderer, the environment parser) import themselves and
+// nothing else: no `pg`, no `node:*`, no `db/`, no `lib/`, no other package; they read no clock, randomness, environment, timer or network (the instant of the report is an input). The
+// query layer (`load.ts`) and the barrel (`index.ts`) take a structural client, so they import no `pg` either, read no clock (`now` is injected) and may import exactly the catalog
+// statements of the purge's growth report, the spend guard's status statement and period, and the cluster key prefix. No job family is named in code anywhere in the folder
+// (`testing/` is exempt from that scan only, like the other test rigs).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/report (D20) is pure where it says so and pg-free everywhere', () => {
+  const REPORT = join(CORE, '../report');
+  const PURE_FILES = ['build.ts', 'constants.ts', 'env.ts', 'render.ts', 'types.ts', 'window.ts'];
+  const QUERY_FILES = ['index.ts', 'load.ts'];
+  const own = sourceFilesOf(REPORT).filter((file) => !relative(REPORT, file).split('\\').join('/').startsWith('testing/'));
+  const names = own.map((file) => relative(REPORT, file).split('\\').join('/'));
+  /** What the query layer may import beyond its own folder: the four files that hold the statements and constants it reuses. */
+  const QUERY_IMPORTS = [join(CORE, '../clustering/types.ts'), join(CORE, '../retention/growth.ts'), join(CORE, '../spend/period.ts'), join(CORE, '../spend/status.ts')];
+  const reportProblem = (file: string, name: string): string | null => {
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/report`;
+    const target = join(file, '..', name);
+    if (!relative(REPORT, target).startsWith('..')) return null;
+    if (QUERY_FILES.includes(basename(file)) && QUERY_IMPORTS.includes(target)) return null;
+    return `${name} leaves pipeline/report`;
+  };
+
+  test('the scan covers the files of the row', () => {
+    for (const name of [...PURE_FILES, ...QUERY_FILES]) expect(names, name).toContain(name);
+    expect(names.length).toBe(PURE_FILES.length + QUERY_FILES.length);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only what the row allows (no pg, no node:*, no db/, no lib/)', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(reportProblem(file, specifier.text), `${relative(REPORT, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network', (_name, file) => {
+    expect(findImpurities(parse(file))).toEqual([]);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('no "design" in the code of %s', (_name, file) => {
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('the pure files import no query file and nothing of another package', () => {
+    for (const name of PURE_FILES) {
+      parse(join(REPORT, name)).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          const target = join(REPORT, name, '..', node.moduleSpecifier.text);
+          expect(relative(REPORT, target).startsWith('..'), `${name} imports ${node.moduleSpecifier.text}`).toBe(false);
+          for (const query of QUERY_FILES) expect(target, `${name} imports ${query}`).not.toBe(join(REPORT, query));
+        }
+      });
+    }
+  });
+
+  test('the report writes nothing: no INSERT, UPDATE, DELETE, TRUNCATE, ALTER, DROP or CREATE in a statement of the query layer', () => {
+    const sourceText = readFileSync(join(REPORT, 'load.ts'), 'utf8');
+    const strings: string[] = [];
+    walkTree(parse(join(REPORT, 'load.ts')), (node) => {
+      if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) || ts.isStringLiteral(node)) strings.push(node.text);
+    });
+    expect(sourceText.length).toBeGreaterThan(0);
+    expect(strings.filter((value) => /\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP|CREATE|GRANT|REVOKE|COPY|VACUUM|ANALYZE)\b/.test(value))).toEqual([]);
+  });
+
+  test('the detector would refuse pg, a node module, a db file, an unlisted pipeline file, a clock and the environment', () => {
+    expect(reportProblem(join(REPORT, 'load.ts'), 'pg')).toMatch(/not allowed/);
+    expect(reportProblem(join(REPORT, 'build.ts'), 'node:crypto')).toMatch(/not allowed/);
+    expect(reportProblem(join(REPORT, 'load.ts'), '../../db/schema/boards.ts')).toMatch(/leaves pipeline\/report/);
+    expect(reportProblem(join(REPORT, 'load.ts'), '../spend/reserve.ts')).toMatch(/leaves pipeline\/report/);
+    expect(reportProblem(join(REPORT, 'build.ts'), '../spend/period.ts')).toMatch(/leaves pipeline\/report/);
+    expect(reportProblem(join(REPORT, 'load.ts'), '../spend/period.ts')).toBeNull();
+    expect(reportProblem(join(REPORT, 'load.ts'), '../retention/growth.ts')).toBeNull();
+    expect(reportProblem(join(REPORT, 'render.ts'), './types.ts')).toBeNull();
+    expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); Date.now(); process.env.A;', ts.ScriptTarget.ES2022, true))).toEqual(expect.arrayContaining(['new Date()', 'Date.now', 'process.env']));
+  });
+});

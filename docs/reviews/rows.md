@@ -5803,3 +5803,115 @@ Checker: a fresh Opus 5.5 under J125 (Codex out of quota; same family as the Son
 **Evidence:** 100 parallel mixed calls on two pools for five rounds, deadlock counter 0; a seeded 1,000-operation invariant run (`reserved = sum(open reservations)`, `billed = sum(settled)`, never negative) with releases and reconciles; month rollover cases; real PostgreSQL only, a fake provider, no network, no key. Prices, the console lag and the stale-`sent` window remain unverified (backlog 240).
 
 **Amendments by the Lead:** C5 "Spend guard as built" (amendment bm) in `docs/contracts.md`; J121, J122, J125 in `docs/decisions.md`; backlog 240. Not done and not claimed: any provider client, real prices, the EUR budget (S2), a run on Neon.
+
+## Row D20 (Checker, 2026-12-24)
+
+Fresh full check of the weekly report core by a Claude Opus 5.5 Checker, replacing Codex, which had no quota. I am from the same family as the Sonnet Builder, so I did not trust the Builder's report. I reproduced every probe with my own scripts, which live outside the repo, on a local PostgreSQL 17 that I started (PID 35326) and stopped. I read `pipeline/report/`, `scripts/report.ts`, the D12 diff, `neutral.test.ts`, migration 0003, `db/schema/{requests,boards,spend}.ts` and the posting lifecycle code. No network request, no `.env*` file, no Neon.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | exit 0: 226 files, 11,367 passed, 1 skipped |
+| `npm run check:stories` | exit 0: all 50 component files have a story |
+| `npm run test:db` (full) | exit 0: 48 files, 1,386 of 1,386 passed on the first run, with no flake (the known flakes did not show, so I needed no rerun) |
+| Probe 1: the real runner with the five recorded feeds, then my own data, against my own SQL oracles | 26 of 26 oracle checks equal |
+| Probe 2: empty database, views without clicks, views 0, DST differential, locked table, pool hygiene, CLI guard | all as expected (below) |
+
+### Real-data results
+
+**Probe 1.** The five recorded feeds went through `rig.shard`, which claimed and committed 5, and then `sweepVersion`. On top of that I added my own fixtures:
+- Boards placed exactly 1 s either side of the 24 h and 7 d edges.
+- A board whose only fetch is `not_found`.
+- A `gone` board.
+- An active board stuck on `suspect` for 10 days.
+- Boards 1 s either side of the 8 h overdue edge.
+- Fetches at `start − 1 s`, `start`, `start + 1 s`, `now − 1 s`, `now` and `now + 1 s`, at both edges of the previous week, and at `now − 24 h` and `now − 24 h − 1 s`.
+- Counters on the first and last complete UTC day, the day before, the day in progress and the previous week, including two alert hashes over several days.
+- Two `model_spend` periods, one of them with unattributed spend.
+- Four holds: one 1 h + 1 s old, one 1 h − 1 s old, one 30 days old from the previous period, and one released.
+- Two activations, at `start − 1 s` and at `start`.
+
+The report ran on a fresh connection with session time zone `Europe/Madrid` and no `jb.as_of`. Every figure equalled my own SQL:
+- views 36 / 1,040, clicks 9, clicks per view 0.25;
+- alert interest 8, with 2 distinct filters (not 3 rows);
+- 11,075 views over 30 days;
+- boards by tier;
+- unreachable over 24 h: 4, over 7 d: 2 (the 1 s edges fall on the right side);
+- overdue 1, where only the board 8 h + 1 s late counts;
+- fetches this week 10 and previous week 3 (start inclusive, end exclusive), 429 count, healthy in 24 h per source, the per-day sum;
+- visible 4, the same as `visible_postings` at the same clock;
+- first seen 25 / 0;
+- holds: 2, totalling $0.034 (the 1 h − 1 s hold and the released one are out);
+- activations: 1 this week, 1 the week before.
+
+Housekeeping after the run:
+- `digestEverything` (the `xmin` and `ctid` of every row, plus every sequence) was equal before and after.
+- 37 statements, the same number on an empty database.
+- Only `AccessShareLock` was held inside the transaction, and none after it.
+- The session time zone was untouched. `jb.as_of` was back to `''`, and `jb_as_of() = now()`.
+- No title, URL, `apply_url`, board host, click key, alert hash or database URL appears in the JSON or the Markdown.
+
+**Probe 2.**
+- **Empty database:** 7 ok sections, "Nothing needs a human this week.", no NaN or Infinity.
+- **Views 12 with no click rows:** clicks and clicks per view read `unavailable` (departure 8).
+- **Views 0 with clicks 3:** clicks per view reads `unavailable (no views in the week…)`, never a division.
+- **DST differential:** six clocks around the 2026 Madrid changes: 29 Mar 12:00, 5 Apr 01:00 and 00:59:59 (the week starts on the change), 25 Oct 12:00, 1 Nov 01:00 and 00:30. For each, the loader input was byte-identical under the session time zones UTC, Europe/Madrid, America/Santiago and Pacific/Kiritimati. Fetch windows matched a JavaScript oracle on the instants, and the counter window was always the 7 complete UTC days.
+- **Locked table:** another session held `ACCESS EXCLUSIVE` on `reservations`. Money and retention came back `error 55P03` after 2 s each. The other five sections rendered. The two money items in "needs a human" read "Could not check", never "fine", and the session ended clean.
+- **Pool hygiene:** with `pg.Pool` `max: 1`, the next checkout of the same backend has `jb.as_of = ''`, `statement_timeout 0`, `lock_timeout 0`, read-write and `read committed`.
+- **CLI guard:**
+  - `localhost`, `127.0.0.1` and the `.pgdata/sock` socket each print a report.
+  - `::1` passes the guard; the server does not listen on IPv6, so the CLI exits 1 with `ECONNREFUSED`.
+  - Everything else is refused with exit 1 and one stderr line naming at most the host, never the password: `?host=` (both the socket form and a remote form), `*.neon.tech`, `localhost.evil.com`, `127.0.0.1.nip.io`, a userinfo trick, a non-URL, empty, unset, malformed.
+  - A bad argument also gets exit 1.
+  - The remote cases went through `checkHost` alone, so no lookup could leave the machine.
+
+### Departures judged
+
+1. **"Visible 7 days ago" `unavailable`: right.** Migration 0003 makes only the board receipt depend on `jb_as_of()`. `lifecycle = 'open'`, the current classification and the company and board flags are present state, so an older clock would show today's postings.
+2. **Cost per view: right.** It is exactly architecture §6 ("monthly cost ÷ monthly results views"), the label is honest, and the cost is a parameter, `unavailable` without it.
+3. **Mixed windows are labelled.** The week is "168 elapsed hours" with UTC stamps. The counters read "the 7 complete UTC days X to Y (the day in progress is not counted)". Money is "Period (UTC month)", and the other windows are "last 24 h" and "older than 1 h".
+4. **Clicks by region `unavailable`: right.** The §6 click key is the posting.
+5. **Opened and reopened: fine. Closed: not, see D20-1.**
+6. **`jb.as_of` is transaction-local: verified.** `SET LOCAL` plus `ROLLBACK` resets it. The placeholder that stays is `''`, which `jb_as_of()` handles through `nullif` (0003:24). The pool probe is above.
+7. **No migration: a should** (D20-5). Statement count is constant; one scan of `postings` is acceptable.
+8. **Views with no click rows read `unavailable`: honest today.** The reason text goes stale once D16 drains (D20-4).
+9. **Needs-a-human triggers: each one verified** against the data, both firing and quiet. A quiet system prints the sentence, not an empty list. There is one gap (D20-3).
+10. **Docs:** C5, C7, architecture §3 and §6 and backlog 240e are untouched (the Lead does them).
+
+**`runShard.db.test.ts:424` flake: an unordered assertion in a finished test, not a fault.** `summary.dropped` is pushed in completion order of the worker pool: 4 workers on 2 boards (`runShard.ts:176`, `summary.ts:97`). No contract orders it.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D20-1 | must | `pipeline/report/load.ts:223` (`POSTING_COUNTS_SQL`, closed branch), `render.ts:154` | "Postings closed" this week and previous week counts `lifecycle = 'closed' AND closed_at` in the window. A reopen clears `closed_at` (`postings_closed_at_check`, 0000_init.sql:237; the commit reopens from `closed`). So a posting that closed and reopened inside the week is missing. One that closed in the previous week, reopened and closed again this week moves to this week and is lost from the previous one. The table shows the figure as the week's closures, with a change column: a false number on a real run, as with reopened, which the Builder already marked `unavailable` for this very reason. Fix: label it "closed in the week and still closed" (JSON and Markdown), or make it `unavailable` until the run summary is stored (D17). |
+| D20-2 | should | `load.ts:148` (`UNREACHABLE_LIST_SQL`), `render.ts:122` | The "Unreachable boards (AC-P5)" table lists every board with a reason, including one with a single failure minutes after a healthy fetch (probe board 204: 24 h − 1 s, listed beside the counted ones). The counts above it are right. List only boards over 24 h, or title the table "boards with a reason, any age". |
+| D20-3 | should | `build.ts:300` (`needsHuman`), `load.ts:135` (`REASON_BOARDS`) | An active board stuck on `suspect` (no failure count, no not-found, last healthy 10 days ago, probe board 207) is in no unreachable count and no needs-a-human item. Its postings are off the site. It shows only as the source's oldest healthy fetch (10.0 days). Suggest a trigger "active board without a healthy fetch for more than 24 h, any reason", built from data the receipts query already reads. |
+| D20-4 | should | `build.ts:70` (`NO_COUNTERS`) | "No drained counters yet (D16)" is the right reason today. Once D16 drains, a week with views and no click row will still say "not drained". D16 should give a per-kind drain watermark (`drained_batches` exists) so a real zero can be told apart. Put it in the D16 brief. |
+| D20-5 | should | `load.ts:244` (holds), `volume.db.test.ts:101` (`SMALL`) | `attempts` and `reservations` are never purged (they are growth tables) and are read whole by the hold queries and by `STATUS_SQL`. The volume test treats them as small. Under the €10 cap that holds for years, but add a partial index `reservations WHERE released_at IS NULL` when D13 wires the classifier, or once the tables pass about 100k rows. The `postings` first-seen scan is acceptable as built. |
+| D20-6 | should | `pipeline/runner/runShard.db.test.ts:424` | Flake: `dropped` is in completion order. Sort it, or use `arrayContaining`, in the test. Not a D20 defect. |
+| D20-7 | should (grouped: synthetic inputs and wording) | various | (a) `loadReportInput` on a client already inside a transaction: `BEGIN` is a warning no-op, `READ ONLY` is not applied, and the final `ROLLBACK` discards the caller's work. The CLI never does this; document it or refuse a session already in a transaction. (b) "1 board is more than 8 h past their due time" (`build.ts:341`). (c) The previous week's ratio reason says "no views in the week". (d) `nonOk` counts 3xx as non-2xx; the label is right, but a 304 would read like a fault. (e) "1.00 GiB" vs "1 GB" in architecture §1; which unit Neon means is unverified. (f) The unattributed trigger reads only this and the previous period. (g) A source whose active boards are silent while a candidate board of the same ATS was healthy reads "fine" (`load.ts:195` counts every tier). (h) The visible count uses the process clock as `jb.as_of`; the skew against the database's `now()` is negligible. |
+
+### Checked and fine
+
+- **D12 is unchanged in behaviour.** The diff only moves the row-to-result code into `statusFromRows` (same rows, period and policy) and exports `STATUS_SQL`. The report's money figures equal `status()` (the Builder's test, and my periods and holds). The spend tests pass in the full run.
+- **Truth rules.** No NaN, no division by zero, `unavailable` always with its reason, a failed section reads `error <SQLSTATE>` and never a message, and a failed question reads "Could not check".
+- **Bounded statements.** 37 on both the empty and the populated database, every list capped at 25 with exact totals beside it.
+- **The neutrality scan** covers all eight files of the row.
+
+### Verdict
+
+**BLOCKED** on one must, D20-1: the "Postings closed" figure undercounts when a posting reopens in the window. The fix is a label or an `unavailable` slot. Everything else is sound: I reproduced it on real Postgres against my own SQL. D20-2 to D20-7 are shoulds and open no new round. I left no live process of my own, and no scratch file in the repo.
+
+## Row D20 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J126** after one full check by a fresh **Opus 5.5** (Codex had no quota; BLOCKED on ONE must), one fix round to the same Sonnet builder, and the Lead's own verification of the fix (diff read of `load.ts`, `build.ts`, `render.ts`, `types.ts`; `npm run lint` and `npm run typecheck` exit 0; the Builder's full `npm run test:db` after the fix: 48 of 48 files, 1388 of 1388 tests; `npm test` 11,367 passed). Times (thread list): builder 09:43 to 10:21 UTC, Opus check 10:21 to 10:40 UTC.
+
+**Must:** D20-1 "Postings closed" counted postings closed now whose `closed_at` is in the window; a reopen clears `closed_at`, so a close and reopen vanished and a close-reopen-close could land in the wrong week. Now "Closed in the week and still closed", with a sentence in the report and two DB tests (closed then reopened is not counted; closed twice is counted once, in the week of the last close).
+
+**Evidence (Checker, own SQL):** 26 report numbers equal to hand-written SQL on the five recorded feeds plus fixtures, with rows 1 s either side of each window edge; read-only (no row or sequence change, no lock left, pooled connections clean); input byte-identical under four session time zones across six clocks around the 2026 Madrid changes; a locked table fails only its own sections; the CLI guard refused every non-local case without echoing a password; no URL, title or hash in the output; `status()` of D12 behaves as before. Not measured and not claimed: any run against a real database, real counters (D16), Actions minutes, the freshness sample.
+
+**Amendments by the Lead:** C7 "Weekly report as built" (amendment bn) in `docs/contracts.md`; J126; backlog 242. Docs not yet amended: architecture §3, §4.6 and §6 (backlog 242 f).

@@ -1,0 +1,85 @@
+// Row D20, part A: the Markdown renderer. Goldens (plain English, short tables), every `unavailable` reason on the page, every failed section says its code.
+import { describe, expect, test } from 'vitest';
+import { buildReport } from './build.ts';
+import { fmtAge, fmtBytes, fmtInt, fmtUsd, renderMarkdown } from './render.ts';
+import { emptyInput, failedInput, input, quietInput } from './testing/inputs.ts';
+
+function reasons(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(reasons);
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (record.state === 'unavailable' && typeof record.reason === 'string') return [record.reason];
+    return Object.values(record).flatMap(reasons);
+  }
+  return [];
+}
+
+describe('renderMarkdown', () => {
+  test('golden: a busy week', async () => {
+    await expect(renderMarkdown(buildReport(input()))).toMatchFileSnapshot('./testing/busy.golden.md');
+  });
+
+  test('golden: a quiet week', async () => {
+    await expect(renderMarkdown(buildReport(quietInput()))).toMatchFileSnapshot('./testing/quiet.golden.md');
+  });
+
+  test('golden: an empty database (nothing drained, no model call, no boards)', async () => {
+    await expect(renderMarkdown(buildReport(emptyInput()))).toMatchFileSnapshot('./testing/empty.golden.md');
+  });
+
+  test('golden: sections that failed', async () => {
+    await expect(renderMarkdown(buildReport(failedInput()))).toMatchFileSnapshot('./testing/failed.golden.md');
+  });
+
+  test('every `unavailable` slot says why on the page (the full and the empty report), and so does the static list', () => {
+    for (const source of [input(), emptyInput(), quietInput()]) {
+      const report = buildReport(source);
+      const markdown = renderMarkdown(report);
+      const all = [...reasons(report), ...report.unavailable.map((item) => item.reason)];
+      expect(all.length).toBeGreaterThan(5);
+      for (const reason of all) expect(markdown, reason).toContain(reason);
+    }
+  });
+
+  test('a failed section says `error <code>` and the other sections still render', () => {
+    const markdown = renderMarkdown(buildReport(failedInput()));
+    expect(markdown).toContain('error 42703');
+    expect(markdown).toContain('error 57014');
+    expect(markdown).toContain('error connection_lost');
+    expect(markdown).toContain('## Ingest health');
+    expect(markdown).toContain('| active | 65 |');
+    expect(markdown).toContain('Could not check: uncertain model-call holds');
+  });
+
+  test('"Needs a human" comes first, with attention before the checks that are fine', () => {
+    const markdown = renderMarkdown(buildReport(input()));
+    expect(markdown.indexOf('## Needs a human')).toBeLessThan(markdown.indexOf('## Views, clicks'));
+    expect(markdown).toMatch(/- \*\*2 uncertain model-call holds older than 1 h keep \$0\.031 reserved/);
+    expect(renderMarkdown(buildReport(quietInput()))).toContain('Nothing needs a human this week.');
+  });
+
+  test('no URL, no hash, no title; no raw JSON; pipes in values cannot break a table', () => {
+    const markdown = renderMarkdown(buildReport(input()));
+    expect(markdown).not.toMatch(/https?:\/\//);
+    expect(markdown).not.toContain('{');
+    for (const line of markdown.split('\n').filter((row) => row.startsWith('|'))) expect(line.endsWith('|')).toBe(true);
+  });
+
+  test('a deterministic function of the report', () => {
+    const report = buildReport(input());
+    expect(renderMarkdown(report)).toBe(renderMarkdown(report));
+    expect(renderMarkdown(report).endsWith('\n')).toBe(true);
+  });
+
+  test('formats', () => {
+    expect(fmtInt(1234567)).toBe('1,234,567');
+    expect(fmtInt(-12000)).toBe('-12,000');
+    expect(fmtUsd(500_000)).toBe('$0.5');
+    expect(fmtUsd(1_234_567)).toBe('$1.234567');
+    expect(fmtUsd(0)).toBe('$0');
+    expect(fmtBytes(1536)).toBe('1.5 KiB');
+    expect(fmtBytes(214_958_080)).toBe('205.0 MiB');
+    expect(fmtAge(30)).toBe('30 h');
+    expect(fmtAge(216)).toBe('9.0 days');
+  });
+});
