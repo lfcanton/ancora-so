@@ -71,7 +71,7 @@ Local Postgres and recorded fixtures until L1. Fault-injection and a controlled 
 | 42 | D23 | Discovery: slug lists, Common Crawl match, approved suggestions, `canonical_domain` merge | P1 | §4.8 | D18 |
 | 43 | D24 | Company enrichment: logo fetch (SSRF hardening, re-encode), Wikidata exact match | P1 | §4.7b | D23, legal |
 | 44 | D25 | Optional extraction call (facts, summary, focus tags, industry) with `allow_summary` gate and $2 stop; runs in production only after L4 passes for it | P1 | J37, J39, J49, AC-Q3b | D13, D11b, legal, L4 |
-| 45 | D26a–d | Adapters 2, one row each, **in this order (J110): Workday (D26d, paginated total check, tenant discovery, relative dates), then Workable, Teamtailor, SmartRecruiters** | P2 | AC-P1 | D8d, S3i first, then S3f–h |
+| 45 | D26a–d | Adapters 2, one row each: Workday (D26d, DONE), then **Workable (D26a) and Teamtailor (D26b)** (S3f, S3g passed, J134); **SmartRecruiters (D26c) dropped** (S3h: robots Disallow, J134) | P2 | AC-P1 | D8d, S3f–h done |
 
 ## Track W: web (Builder; keyless on fixtures; may run before the signature, it touches no pipeline code)
 
