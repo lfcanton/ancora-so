@@ -15,7 +15,7 @@ import { CHANGED_COLUMNS, CURRENT_CLASSIFICATIONS, populate, verify } from './te
 import { createTestDatabase, failure, type TestDatabase } from './testing/testDatabase.ts';
 import { LIMITS, rawPostingSchema, salarySchema, SALARY_PERIODS } from '../pipeline/core/rawPosting.ts';
 import { loadKnownPostings } from '../pipeline/commit/knownPostings.ts';
-import { ATS_REVISION_BLANK_PATTERN, LOCATIONS_RAW_MAX, REQUISITION_ID_MAX, TEAM_RAW_MAX } from './schema/postings.ts';
+import { ATS_POSTED_RAW_MAX, ATS_REVISION_BLANK_PATTERN, LOCATIONS_RAW_MAX, REQUISITION_ID_MAX, TEAM_RAW_MAX } from './schema/postings.ts';
 import { SALARY_PERIODS as SCHEMA_SALARY_PERIODS } from './schema/classifications.ts';
 import { readFileSync } from 'node:fs';
 
@@ -1120,6 +1120,53 @@ describe('0013 gold_excerpts on an empty and a populated database (D11a)', () =>
     expect(down).toContain('DROP TABLE "gold_excerpts"');
     const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0013_snapshot.json', import.meta.url), 'utf8'));
     expect(Object.keys(snapshot.tables['public.gold_excerpts'].columns)).toEqual(['id', 'excerpt', 'created_at']);
+    await client.end();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// D26d: 0014 workday_posted_raw (two nullable columns and one check on postings; no row changes)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0014 workday_posted_raw on an empty and a populated database (D26d, W-AC4)', () => {
+  const id14 = '0014_workday_posted_raw';
+  const previous = '0013_gold_excerpts';
+
+  test('down: both columns and the check go and every table is byte for byte what it was; up again leaves them NULL', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id14);
+    await client.query(`UPDATE postings SET ats_posted_raw = 'Posted Today', ats_posted_raw_at = '2026-12-24T10:00:00Z' WHERE id = 1`);
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id14]);
+    const columns = await client.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'postings' AND column_name LIKE 'ats_posted_raw%'`);
+    expect(columns.rows).toEqual([]);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    await migrateTo(client, id14);
+    expect((await client.query(`SELECT count(*)::int AS n FROM postings WHERE ats_posted_raw IS NOT NULL OR ats_posted_raw_at IS NOT NULL`)).rows).toEqual([{ n: 0 }]);
+    await client.end();
+  });
+
+  test('up from empty: the two columns are nullable text and timestamptz, the check is the schema\'s, and the limit is the core\'s', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'postings' AND column_name LIKE 'ats_posted_raw%' ORDER BY column_name`);
+    expect(columns.rows).toEqual([
+      { column_name: 'ats_posted_raw', data_type: 'text', is_nullable: 'YES', column_default: null },
+      { column_name: 'ats_posted_raw_at', data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null },
+    ]);
+    const constraint = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_ats_posted_raw_check'`);
+    expect(constraint.rows).toEqual([{ convalidated: true }]);
+    expect(ATS_POSTED_RAW_MAX).toBe(LIMITS.postedRaw); // the table is never stricter than the core
+    const view = await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`);
+    expect(view.rows[0].def).not.toContain('ats_posted_raw');
+    const up = readFileSync(new URL('./migrations/0014_workday_posted_raw.sql', import.meta.url), 'utf8');
+    expect(up).toContain('ADD COLUMN "ats_posted_raw"');
+    const down = readFileSync(new URL('./migrations/0014_workday_posted_raw.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP COLUMN "ats_posted_raw_at"');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0014_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.postings'].columns)).toEqual(expect.arrayContaining(['ats_posted_raw', 'ats_posted_raw_at']));
     await client.end();
   });
 });

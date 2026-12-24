@@ -48,6 +48,13 @@ export interface FetchPolicy {
   readonly notFoundGoneSpacingMs: number;
   /** A board suppressed by robots is rechecked daily (C2). */
   readonly robotsRecheckMs: number;
+  /**
+   * How long a host that answered with a bot challenge is held (row D26d, W-AC3, J123): at least 24 h. The adapter parks the
+   * host for this long the moment it sees the challenge, and the classifier asks the runner to park it again (`parkHost`).
+   */
+  readonly challengeHoldMs: number;
+  /** D26d-3: after a run that deferred some details to stay within the shard budget (`details_deferred`) the board is looked at again after this long: the next slice, not a failure. */
+  readonly deferredDetailsRetryMs: number;
 }
 
 export const DEFAULT_POLICY: FetchPolicy = Object.freeze({
@@ -66,6 +73,8 @@ export const DEFAULT_POLICY: FetchPolicy = Object.freeze({
   notFoundGoneObservations: 2,
   notFoundGoneSpacingMs: 24 * HOUR,
   robotsRecheckMs: 24 * HOUR,
+  challengeHoldMs: 24 * HOUR,
+  deferredDetailsRetryMs: 15 * 60_000,
 });
 
 function assertNumber(name: string, value: number, min: number, max = Number.POSITIVE_INFINITY): void {
@@ -95,6 +104,8 @@ export function makePolicy(overrides: Partial<FetchPolicy> = {}): FetchPolicy {
   assertNumber('notFoundGoneObservations', policy.notFoundGoneObservations, 1);
   assertNumber('notFoundGoneSpacingMs', policy.notFoundGoneSpacingMs, 1);
   assertNumber('robotsRecheckMs', policy.robotsRecheckMs, 1);
+  assertNumber('challengeHoldMs', policy.challengeHoldMs, 1);
+  assertNumber('deferredDetailsRetryMs', policy.deferredDetailsRetryMs, 1);
   policy.backoffMs.forEach((delay, step) => assertNumber(`backoffMs[${step}]`, delay, 1));
   if (!(policy.backoffMs[0] <= policy.backoffMs[1] && policy.backoffMs[1] <= policy.backoffMs[2])) {
     throw new RangeError('policy.backoffMs must not decrease');

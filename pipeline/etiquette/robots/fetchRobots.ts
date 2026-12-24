@@ -9,6 +9,7 @@
  * (anything that is not an HTTP answer), or an abort. The gate decides what each status means.
  */
 import type { BoardRef, FetchContext, FetchLike, HostPermits, RobotsGate } from '../../core/adapter.ts';
+import { DEFAULT_POLICY } from '../../core/policy.ts';
 import { guardedFetch, type GuardDeps } from '../guardedFetch.ts';
 
 export type RobotsFetchResult =
@@ -61,6 +62,15 @@ export function createRobotsFetcher(deps: RobotsFetcherDeps): RobotsFetcher {
     );
     switch (result.kind) {
       case 'response':
+        // D26d-1: a robots.txt answer carrying `cf-mitigated` (any value, any status) is a bot challenge, the exact thing seen on a tenant (research §2.1c).
+        // The host is held for `challengeHoldMs` (24 h) through the same permit store every adapter parks with, and the answer is "not checked": a failure,
+        // never an allow-all and never cached, so the gate's refresh fails and the board defers, with NO request to the host until the hold ends.
+        // (Before this, the guard's 60 s park floor was the only brake and the file was asked again every 15 minutes.)
+        if (result.response.headers.has('cf-mitigated')) {
+          const holdMs = (deps.guard.fetchPolicy ?? DEFAULT_POLICY).challengeHoldMs;
+          await deps.permits.park(host, new Date(deps.now().getTime() + holdMs)).catch(() => undefined);
+          return { kind: 'failed', reason: `challenged (cf-mitigated, HTTP ${result.response.status}): the host is held ${holdMs} ms` };
+        }
         return {
           kind: 'response',
           status: result.response.status,

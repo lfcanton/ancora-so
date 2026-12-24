@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://philips.wd3.myworkdayjobs.com/jobs-and-careers/siteMap.xml

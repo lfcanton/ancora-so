@@ -6143,3 +6143,270 @@ D11a-9 to D11a-11 are shoulds and open no new round. D11a-9 deserves the Lead's 
 **What exists:** `eval/` (schema, pinned 2/3 : 1/3 split by hash, sampler, merge, `gold:check` with `--freeze`, contamination list, `LABELING.md`), migration 0013 `gold_excerpts` (private table, 2,000 characters), CLIs `gold:candidates`, `gold:merge`, `gold:check`, `gold:contaminated`. **What does not:** no record, no label, no excerpt, no metric; `dev.jsonl` and `test.jsonl` are empty and the lock is unfrozen. On the recorded corpus the sampler can offer 200 dev candidates, all synthetic refs; the held-out 100 need fresh postings; languages with no rows (ES, IT, PL, SV, PT) need fresh ones too. Unverified: precision and recall of anything (D11b).
 
 **Amendments by the Lead:** C6 "Gold set tooling as built" (amendment bo); J127; backlog 243. Times (thread list): builder 11:05 to 11:35 UTC, Opus check and re-check about 11:35 to 12:30 UTC (approximate).
+
+## Row D26d (Checker, 2026-12-24)
+
+Fresh FULL check of the Workday adapter by **Opus 5.5**, because Codex has no quota. The Builder was Sonnet 5.5, the same family, so I reproduced every probe myself and trusted nothing in the Builder's report.
+
+- **No network request.**
+- **Probes ran from scratch files outside the repo.** They are tsx and Node scripts on the production wiring: the real `guardedFetch`, the real limiter on a memory permit store, the real breaker, and the real robots gate with the REAL robots fetcher. All of it ran over one fake fetch with a fake clock, so the robots.txt request is counted and spaced like every other request. Each fake request takes 300 ms.
+- **The Postgres end to end** ran on a scratch database. The server was one I started (`pg-local`, PID 71070); I stopped it by that PID, and the database was dropped.
+- I wrote only this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm test -- --maxWorkers=2` | 243 files: 12,165 passed, 1 skipped; exit 0 |
+| `npm run test:db` (full) | 51 files, 1,427 passed, 1 failed. The failure is `pipeline/snapshot/scale.db.test.ts` "100,000 postings…": heap delta 849 against a limit of 601, the known flake of backlog 238. |
+| `npm run test:db -- pipeline/snapshot/scale.db.test.ts` (alone) | 2 passed, exit 0 |
+| `npm run db:generate` | "No schema changes, nothing to migrate"; no file written |
+| probes p1 to p5 (scratchpad) | quoted below |
+| own end to end `e2e.mts` (scratch DB) | quoted below |
+
+### Real-data results
+
+**Fixtures against §2.1c.** The fixtures match §2.1c field for field:
+- list, top level: `total`, `jobPostings`, `facets`, `userAuthenticated`;
+- list items: `title`, `externalPath`, `locationsText`, `postedOn`, `bulletFields`;
+- detail: the 17 `jobPostingInfo` fields, plus `hiringOrganization`, `similarJobs` and `userAuthenticated`.
+
+Every file is marked synthetic. Shapes the adapter relies on that §2.1c does not verify:
+- the `N Days Ago` and `30+` phrases, and the 404 and 422 bodies (both marked UNVERIFIED);
+- the detail URL `{cxs base}{externalPath}`: §2.1c records "one detail GET" but not its path;
+- `bulletFields[0] == jobReqId` on every tenant: one tenant seen;
+- `jobReqId` unique per posting within a site: not stated anywhere. The last two are not flagged in the code (D26d-6).
+
+**Happy path, through the real stack.**
+- The run is robots.txt, 2 list POSTs and 3 detail GETs. Outcome `healthy`; every request after the first POST starts 2,000 ms after the one before.
+- A second poll with `known` sends 2 list POSTs only and reports 3 `unchanged`.
+
+**Paging.**
+- Persistent drift inside the allowance (total 41, 40 found): offsets 0, 20, 40, then `failed` / `pagination_incomplete` with no detail fetched. On a short page the walk stops at once, so the second walk never runs.
+- Drift outside the allowance, and an empty page before `total`: one walk, then `pagination_incomplete`.
+- Drift that clears on the re-run: offsets 0, 20, 0, 20, then `healthy`.
+
+**Challenges.**
+- A 429 with `cf-mitigated` on page 1, on page 2 or on a detail: the run stops at that request (2, 3 and 5 requests in all). The host is parked for 24.0 h and the result is `failed` / `host_challenged`, retried after 24 h.
+- A poll 1 h later sends 0 requests (`defer` / `host_parked`). A poll at 24 h sends again.
+- The same HTML body under 200 with `text/html`, `TEXT/HTML`, `application/json` or `application/json; charset=utf-8` is `host_challenged`, parked 24 h, on page 1 and on a detail.
+- The same body with no content type, `text/plain` or `application/octet-stream` is `body_malformed` with no hold (D26d-10b).
+- A 403 on a detail is challenged; a 502 with `cf-mitigated` is challenged and not retried.
+
+**Statuses.**
+- 401, 400 and a page-2 422: `unexpected_status`.
+- An HTML 404 and a page-2 404: `not_found_unconfirmed`.
+- A 429 without `Retry-After`, a 429 with one, and a 503 with one: rate limited, host parked.
+- A plain 503: retried twice (3 POSTs), then `server_error`.
+- A 404, 410 or 500 on a detail: `details_failed`; nothing is committed.
+- A cross-host 301: `unexpected_status`.
+- A same-host 302: followed (D26d-2).
+
+**Robots (real gate, real fetcher).** For the site `jobs-and-careers`:
+
+| Rules | Result |
+|---|---|
+| `Disallow: /jobs-and-careers` | blocked |
+| `Disallow: /jobs-and-careers/` | blocked |
+| `Disallow: /jobs-and-careers/$` | blocked |
+| `Disallow: /jobs-and-careersResearch/` | allowed |
+| `Disallow: /jobs-and-careers$` | allowed |
+| `Disallow: /wday` | blocked |
+| `Disallow: /wday/` + `Allow: …/jobs-and-careers/jobs` | list sent, then blocked at the first detail (correct: details are under `/wday/`) |
+| `Disallow: /wday/` + `Allow: /wday/cxs/philips/jobs-and-careers/` | allowed |
+| `Disallow: /*careers` | blocked |
+| `Disallow: /wday/*/job/` | blocked at the details |
+| empty `Disallow:` | allowed |
+| `DISALLOW` (key in upper case) | blocked |
+| `/Jobs-And-Careers/` (path in another case) | allowed (paths are case-sensitive) |
+| a BOM, CRLF, or CR only | blocked |
+| an `ancora` group that allows, under `*: Disallow: /` | allowed |
+| an `ancora` group that disallows the site | blocked |
+| `Disallow: / Allow: /jobs-and-careers/` | blocked (the cxs path falls under `/`) |
+| `%2D` in the rule | blocked |
+| `/en-US/jobs-and-careers/` | allowed (D26d-10d) |
+
+robots.txt is fetched once in 23 h and again after 25 h.
+
+**Throughput (question 9).** Philips size, 727 postings in pages of 20:
+- a full first run is 765 requests and takes 25.4 minutes;
+- with the 15-minute shard abort, the run sent 37 list pages and 413 details, then returned `aborted` (`keep_due`). Nothing is committed (D26d-3).
+
+**Own Postgres end to end** (adapter on the real stack, then `classifyFetch`, `validatePostings`, `normalizePosting`, `loadKnownPostings`, `commitObservation`, and `visible_postings` at `jb.as_of`).
+
+Migration 0014 on a populated 0013 database:
+- 2 rows; every old column byte-identical; `input_hash` unchanged;
+- the new columns are NULL;
+- down to 0013 restores the exact rows; up again leaves NULL.
+
+Polls:
+- **P1 healthy.** 4 postings `open`, `ats_posted_at` NULL. The phrases are stored raw (`Posted Today`, `Posted Yesterday`, `Posted 3 Days Ago`, `Posted 30+ Days Ago`) with their page's read time. `describeListedAs` reads `Listed as "Posted 30+ days ago" when checked 1 h ago`; 19 days later it reads `… when checked 19 days ago`. No date anywhere.
+- **P2 challenged at +2 h.** `host_challenged` committed: the receipt stays at 0 h and `next_due` moves to +26 h. All 4 are visible at 7.9 h and none at 9 h, all still `open`.
+- **P3 healthy at +27 h.** All 4 visible again.
+- **P4 partial at +28 h.** `pagination_incomplete`; the receipt is unchanged and the postings are byte-identical.
+- **P5 and P6: a JSON 422 with a generic validation body at +30 h and +55 h.** `not_found_definitive` both times; then `tier = 'gone'` with `next_due_at` NULL and the postings `open` but suppressed.
+- **P7 healthy at +60 h.** The board stays `gone` (D26d-4).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D26d-1 | **must** | `pipeline/etiquette/robots/fetchRobots.ts:63`, `pipeline/etiquette/robots/gate.ts:8`, `pipeline/adapters/workday/robots.ts` | **A challenge on robots.txt is not held 24 h, and the request goes out again every 15 minutes.** This is the exact NVIDIA observation of §2.1c: robots.txt answered 429 with `cf-mitigated: challenge`.<br><br>**What happens now:** `guardedFetch` parks the host for the 60 s floor (`minRateLimitWaitMs`). The gate reads the answer as a failed refresh, so the board gets `defer` / `robots_refresh_failed`, retried after `deferRetryMs` (15 min). `parkHost` is null, and nothing reads "challenged".<br><br>**Probe:** polls at +15, +30 and +45 min, +1 h 45 and +3 h 45 each sent one more robots.txt GET into the challenge. That is about 96 requests a day, which J117 forbids ("retried… or not held for at least 24 h").<br><br>**Smallest fix:** the robots fetcher parks the host for `challengeHoldMs` when the response carries `cf-mitigated`. It is shared code, and right for every adapter. Then the board defers with no request until the park ends. |
+| D26d-2 | **must** | `pipeline/etiquette/guardedFetch.ts:367-378`, `pipeline/adapters/workday/adapter.ts:106` | **A same-host redirect sends a request to a path that is not in the curated file.**<br><br>**Probe:** the list POST answered 302 with `Location: /wday/cxs/philips/new-site/jobs`. `guardedFetch` followed it and sent a GET to the uncurated site `new-site`; the browser rule turns the POST into a GET. The site-path robots check (W-AC2 b) was never asked for that site. The final 404 was correctly not definitive, because `finalUrl !== url`.<br><br>A detail can be redirected the same way. Real triggers are a renamed site, or a Workday maintenance or login redirect (both unverified).<br><br>**Smallest fix:** a `guardedFetch` option to follow no redirect (`maxRedirects: 0`), passed by the Workday adapter. Any 3xx then ends as `http_error` (`unexpected_status`). |
+| D26d-3 | **must** (design; outside J117's literal list, so the Lead may reclassify) | `pipeline/runner/constants.ts:12`, `adapter.ts:180-198`, `pipeline/core/classifyFetch.ts:235`, `pipeline/lifecycle/mode.ts:25` | **The one seeded tenant can never be ingested, and every attempt sends about 450 requests for nothing.**<br><br>**The arithmetic:** at 2 s per request, the first Philips run is 765 requests in 25.4 min, against a 15-minute shard budget. At the budget the runner aborts the fetch: probe result `aborted` after 37 pages and 413 details. `aborted` commits nothing, the board keeps its due time, and `known` stays empty, so every run repeats the same 450 requests and never converges.<br><br>**Answers to the brief's questions:**<br>• The details already fetched do not persist.<br>• There is no per-run detail budget.<br>• A posting whose detail failed is not committed: `details_failed` is `failed`, so the lifecycle mode is `none` and nothing is written.<br><br>**The Lead's candidate does not work.** A detail cap with `details_failed` for the rest also commits nothing, so it does not converge either.<br><br>**Smallest fix:** a per-run detail cap, for example 300 details (about 10 min). A capped run reports a new reason, for example `details_deferred`. It stays `failed` for the board (not healthy, no receipt, never counted toward suspect acceptance) but commits its fetched postings in the existing `seen_only` mode: insert new ids, refresh open ones, never miss, close or reopen.<br><br>Philips then converges in 3 runs. After that a normal run is the 37 list pages plus the changed details. This needs one shared change, in the classifier and the lifecycle mode. |
+| D26d-4 | should | `pipeline/adapters/workday/notFound.ts:18`, `pipeline/scheduling/applyObservation.ts:136` | **(Question 4) The weak not-found rule can make a live tenant permanently `gone`.**<br><br>**What counts as definitive:** any parseable JSON body of 4,000 characters or less on a 404 or 422 to the first list page. Every sibling adapter instead needs an exact captured body (D8b-3).<br><br>**Probe:** the generic validation error `{"errorCode":"HTTP_422","message":"Invalid request"}`, answered twice 25 h apart, made the board `gone`. `next_due_at` is then NULL, a later healthy answer never revives it, and every posting is suppressed until a human acts.<br><br>**Triggers.** HTTP 422 is first of all "your request is invalid", so a Workday change to the body it accepts would do this to every tenant at once. A renamed site (a 404) ending in `gone` is defensible. A datacenter move shows as a redirect or a 404 from the old host.<br><br>**Why the existing rule is not enough:** the 24 h spacing only delays the result.<br><br>**Proposed:** drop 422 from the rule until a real body is captured. With curated tenants, "wrong tenant" can only come from a typo, which the human check catches. Require a Workday-specific marker on a 404. |
+| D26d-5 | should | `parse.ts:242` (`listStamp`), `pipeline/commit/knownPostings.ts:26` | **(Question 6) An edited description is never picked up.** The stamp covers title, `locationsText` and path only, and `known` has no age limit. A posting whose text changes (pay added, remote policy changed) keeps its first description until the title, place or path changes, so facts that the text rules derive from it go stale (principle 1).<br><br>A FNV-1a 64-bit collision is no practical risk here: the stamp is only compared with the same posting's stored stamp. Greenhouse avoids the staleness through `updated_at`.<br><br>**Fix:** a coarse age bucket in the stamp (for example the ISO week, spread by the requisition hash), or a maximum age in `known` for feeds without a change stamp. |
+| D26d-6 | should | `posting.ts:30`, `adapter.ts:192` | **(Question 8) Requisition id as the identity.** Workday has both `jobReqId` and `jobPostingId`.<br>• Two postings of one requisition inside one site would share an external id. The board then fails `validation_failed` (duplicate id) on every run.<br>• A tenant whose `bulletFields[0]` is not the requisition fails `schema_changed` on every run. Either way all its postings are hidden after 8 h.<br>Both are unverified beyond Philips. The first live run of a second tenant must check them. |
+| D26d-7 | should | `posting.ts:34` (`locationsOf`) | **(Question 5) The country descriptor becomes a second place.** For the normal detail the descriptors are distinct: "Eindhoven, Netherlands" and its `country.descriptor` "Netherlands". So `locations_raw` gets two entries, and `location_raw` becomes "Eindhoven, Netherlands \| Netherlands" in place of the detail's `location`, which also feeds the hash.<br><br>The brief's literal wording gives the same result, so the problem is in the spec. `country` is the country of the one place, not a second location. **Proposed:** `[]` unless the feed lists several requisition locations (that field is unverified). |
+| D26d-8 | should | `pipeline/runner/registry.ts:21-27` | **Workday is not in the adapter registry.** A `workday` board is a typed skip in `npm run ingest`, so nothing runs in production yet, and the Postgres end to end could not go through the runner. When it is added it must be `indexThenDetail: true`. Otherwise `known` is never loaded and every run fetches every detail, which turns D26d-3 into a permanent state. |
+| D26d-9 | should | `relativeDate.ts:93`, `pipeline/commit/columns.ts:69` | **"when checked N ago" names the first read of the phrase, not the last check.** An unchanged posting is not rewritten, so `ats_posted_raw_at` stays at its first read. 19 days later the sentence reads `Listed as "Posted today" when checked 19 days ago`, while the board was checked 1 h ago.<br><br>It is literally true, but principle 1 reserves "checked X ago" for the time since the last healthy fetch. **Proposed:** "when first seen N ago", or refresh the phrase and its time on each healthy listing without a content write. |
+| D26d-10 | should (grouped: synthetic or edge inputs) | various | (a) robots.txt and the first list POST start 300 ms apart. The robots request ignores and sets no gap, by the D7c-2 design. That is once per 24 h.<br>(b) An HTML body with no content type, `text/plain` or `octet-stream` is `body_malformed`, with no 24 h hold (`challenge.ts:36` decides by type only).<br>(c) robots.txt 403 means allow all for 24 h (RFC rule), so one list POST goes out before the 403 challenge is seen. A robots.txt 200 HTML page carrying `cf-mitigated` is parsed as allow all.<br>(d) The site check asks `/{site}/` only, not the locale path `/en-US/{site}/` that `externalUrl` uses (`robots.ts:17`).<br>(e) A NUL or lone surrogate in `postedOn` is kept by `postedRawOf` (`posting.ts:42`) and fails `validatePostings` for the WHOLE board. That contradicts its own rule ("not stated, never a failure").<br>(f) With `bulletFields` absent and `jobReqId` different from the path number, the `known` key never matches, so that posting is refetched on every run.<br>(g) One detail that 404s for good fails the board on every run (`details_failed`, C2 ae), so every posting is hidden after 8 h.<br>(h) A list `locationsText` of "2 Locations" becomes `location_raw` when the detail has no `location`. |
+
+### Checked and fine
+
+- **W-AC1.** An unlisted `(host, site)`, a wrong ats, a bad host or a bad slug throws before any request. `tenants.json` holds Philips only, and `tenants.ts` validates it with the same rules as the zod test (members, host pattern, site pattern, real day, no blank evidence, no repeats). I found no divergence from the file's shape (question 10). Detail paths are restricted (`isSafeExternalPath`: no dot segment, no encoded separator, no query).
+- **W-AC2.** Both conditions hold under RFC 9309 prefix and longest-match rules, at every boundary I listed above. A block is `blocked` / `robots_disallowed`, never zero jobs. The file is re-read on the gate's 24 h schedule.
+- **W-AC3 for the list and the details.** One request into the challenge and none after it. The host is parked 24 h by the adapter, and again by the classifier's `parkHost`; parks only ever extend. The outcome is `failed`, never healthy, empty or not-found. My end to end hid the postings after 8 h without closing them and showed them again after a healthy poll.
+- **Departure 1** (the `challenged` kind). It is handled in `classifyFetch`, and typecheck proves every switch exhaustive. Only the Workday adapter emits it. For the other five adapters the only change is that a 502, 503 or 504 carrying `cf-mitigated` is no longer retried. Their 429 path is unchanged. I judge that right, not a regression.
+- **Departure 2.** A partial run as `failed` / `pagination_incomplete` is the right C2 class. Architecture §4.3 says pagination that is not complete is failed. `suspect` would be accepted into `full` mode after 3 comparable observations and could then close postings. The receipt does not move (Postgres, P4).
+- **Departure 3.** `minGapMs`: 2,000 ms between all adapter requests; the larger of it and `Crawl-delay` applies, within the cap. Tests cover retries, redirect hops and the robots exemption.
+- **W-AC4 and departure 11.** `ats_posted_at` is always NULL, and `startDate` is not read. The phrase and its read time are set together: the CHECK, the strict core schema and `normalizePosting` all enforce it. `relativeDate` returns no timestamp:
+  - "30+" is `over` 30 and reads "30+ days ago";
+  - "Posted 0 Days Ago", leading zeros, negative numbers, a date, other languages, blank and empty are all `unknown`;
+  - a read time more than 5 min in the future gives null.
+  A changing phrase is outside `input_hash` and outside the content comparison, so it never forces a rewrite.
+- **Departure 7.** Invalid UTF-8 is `body_malformed`; a BOM is consumed.
+- **Descriptions.** A missing or null `jobDescription` and a missing `jobPostingInfo` are `schema_changed`; a description is never erased. `jobPostings` null or missing is `schema_changed`; `total` 0 with `[]` is a real empty board (`suspect_drop_to_zero` against a stored count).
+- **Migration 0014.** Correct on empty, populated, down and up. The drizzle journal and snapshot are consistent, and `db:generate` shows no change. `input_hash` of existing rows is unchanged.
+- **Leaks.** No leak in messages: challenge and schema messages name the sign or the path and never a value. Workday URLs carry no query string.
+- **Gates.** All green apart from the known flake, which passes alone.
+
+### Verdict
+
+**BLOCKED** on three musts:
+- **D26d-1:** a robots.txt challenge is retried every 15 min instead of held 24 h.
+- **D26d-2:** a same-host redirect sends a request to a site path outside the curated file.
+- **D26d-3:** the design question. The first Philips run never finishes inside the 15-minute shard budget and never converges, and the Lead's candidate fix does not converge either. The smallest working fix is a per-run detail cap whose capped run commits its fetched postings in `seen_only` mode.
+
+D26d-4 to D26d-10 are shoulds. D26d-4 (a 422 turns a live tenant into a terminal `gone`) and D26d-8 (no registry row, and it must be `indexThenDetail: true`) deserve the Lead's attention before Workday is registered. I left no live process of my own and no scratch file in the repo.
+
+## Row D26d (Re-check, 2026-12-24)
+
+Short re-check by the same **Opus 5.5** Checker, after one fix round (`docs/briefs/fix-row-d26d.md`). My baseline is the section above.
+
+- **How I probed:** I reproduced everything myself, on the same production wiring as before. That is the real `guardedFetch`, limiter, breaker, robots gate and robots fetcher, over one fake fetch with a fake clock and 300 ms per request. The scripts sat outside the repo.
+- **Postgres:** the server my own `test:db` had started (PID 97781), a scratch database dropped at the end, and the real Postgres permit store.
+- **Scale flake control:** two fresh clusters in my own temp folders, removed after use.
+- **Scope:** no network request, no code change, no commit. I wrote only this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm test -- --maxWorkers=2` | 244 files: 12,207 passed, 1 skipped; exit 0. This covers every adapter, `classifyFetch`, `applyObservation`, `lifecycle` and `guardedFetch`. |
+| `npm run test:db` (full) | 52 files, 1,433 passed, 1 failed: `pipeline/snapshot/scale.db.test.ts` heap ratio (561 against a limit of 429). `retention/volume.db.test.ts` passed. |
+| the scale test alone, on the shared repo cluster (`.pgdata`) | failed twice (561 vs 503) at load 16 to 17 |
+| the scale test alone, on a fresh cluster (`JB_PGDATA` in a temp folder) | **HEAD (a `git archive` copy): 2 passed**. **Working tree: 2 passed**, at load 27. |
+| `git diff` of the five sibling adapters, and removed lines in the tests of `guardedFetch`, `classifyFetch`, `applyObservation`, `lifecycle/mode` and `fetchRobots` | empty; 0 removed lines (tests only added) |
+
+**About the scale test.** It passes on a fresh cluster both at HEAD and on the working tree, so the diff does not cause it. The failures depend on the state of the shared cluster and the load: this is the flake of backlog 238, and I did not count it. Worth noting for the Lead: on the shared cluster it now fails even when run alone.
+
+### Results by finding
+
+**D26d-1: closed.**
+- **The probe.** A robots.txt answer carrying `cf-mitigated` with status 429, 200, 403 or 503:
+  - parks the host for 24.0 h and returns `defer` / `robots_refresh_failed`;
+  - sends **no list POST**;
+  - sends 0 requests on the polls at +15 min, +30 min, +1 h, +2 h, +4 h, +14 h and +23 h, and one robots request at 24 h.
+- **On the Postgres permit store** (`createPgPermitStore`): parked 24.0 h, 0 requests up to +23.1 h.
+- **Without `cf-mitigated` nothing changed.**
+  - A robots 429 keeps its old behaviour: a 60 s park and one request per 15-minute poll.
+  - A robots 503 is still retried twice inside the request.
+- **The behaviour this changes for every host:** a challenged robots.txt now holds the WHOLE host 24 h. On a shared ATS host (Greenhouse's `boards-api`) that hides every board of that ATS after 8 h. That is right by our etiquette, and the Lead should know it.
+
+**D26d-2: closed.**
+- On the list and on a detail, each of 301, 302, 303, 307 and 308 gives `http_error` with that status, then `failed` / `unexpected_status`. There is no second request, nothing to `new-site`, and the board is never healthy and never `not_found`.
+- The default is still `follow` (`guardedFetch.ts:384`). The five sibling adapters' code and their redirect tests are unchanged and green.
+- A 304 in my probe was an artefact of my fake (`new Response('', {status: 304})` throws), not of the adapter.
+
+**D26d-3: closed for Philips.**
+
+*Pure probe, 727 postings, with `known` carried between runs and the 15-minute abort armed:*
+
+| Run | Requests | Details saved | Already stored (`unchanged`) | Deferred | Duration | Outcome |
+|---|---|---|---|---|---|---|
+| 1 | 1 robots + 37 list + 300 details | 300 | 0 | 427 | 11.21 min | `details_deferred`, retry after 15 min, no receipt, no misses |
+| 2 | 1 + 37 + 300 | 300 | 300 | 127 | 11.21 min | `details_deferred` |
+| 3 | 1 + 37 + 127 | 127 | 600 | 0 | 5.44 min | `healthy`, count 727 |
+| 4 | 1 + 37 + 0 | 0 | 727 | 0 | 1.21 min | `healthy` |
+
+*Own Postgres end to end through `commitObservation`:*
+- **Runs 1 and 2.** 300 and then 299 postings are inserted, plus 1 refreshed: R-300001's list title changed after run 1, and run 2 fetched it again with a new `ats_revision`.
+  - `last_seen_at` is set on insert and refreshed for the presence-only postings.
+  - Nothing is closed, missed or reopened.
+  - `last_healthy_fetch_at` and `last_job_count` stay NULL, `consecutive_failures` stays 0, and `next_due_at` is +15 min.
+  - **0 postings visible.**
+- **Run 3** is `healthy`: 128 inserted, receipt set, `last_job_count` 727, **727 visible**.
+- **Run 4** (+5 new postings): 5 details, 732 visible.
+- **An established board** (receipt at +3 h) hit by a capped run (+400 new): 300 inserted, no miss, and the 732 already shown stay visible.
+  - The 300 new ones are visible at once under the receipt that is still fresh. Suspect `seen_only` already does this for every adapter: they were listed by a complete, validated list, so nothing false is shown.
+- **A capped run followed by a challenge:** everything is hidden 8 h after the last receipt, still `open`.
+- **A `candidate` board:**
+  - its tier and `consecutive_failures` (0) are untouched by the capped runs;
+  - it is promoted to `active` by the healthy run 3;
+  - capped runs never touch the suspect streak, the not-found count or `gone`.
+- **Starvation:** `selectDue` ranks by overdue ratio, and a +15 min `next_due` neither starves this board nor the others.
+
+*Code reading:*
+- `lifecycleMode` has one caller, `commitObservation:293`. It passes the full classification, reason included.
+- `details_deferred` is checked after validation, the pagination and total checks and `details_failed`, and before the suspect check (`classifyFetch.ts:266`).
+- `comparable` is null, and `readPrevious` skips `failed` rows, so a capped run never feeds suspect acceptance.
+- Policy activations and sweeps cannot reveal capped postings on a new board: the view needs `b.last_healthy_fetch_at > jb_as_of() - board_max_age` AND `tier = 'active'`.
+
+**D26d-4: closed. A repeated 404 cannot reach `gone`.**
+- `isDefinitiveNotFound` always returns false (`notFound.ts:20`). A 404 or 410 is then `not_found` / `not_found_unconfirmed` with `notFoundCountsTowardGone = false`. A 422 is `failed` / `unexpected_status`.
+- **What stops it:** `applyObservation` `notFound()` sends an unconfirmed answer to `failure()` before `decideNotFound`. That function is the only place that sets `tier = 'gone'` (`applyObservation.ts:145`).
+- **Six 404s 25 h apart:**
+  - on an active board: `not_found_count` stays 0 and the ladder goes 2 h, 6 h, 24 h, 24 h…; the tier stays `active` and the postings are hidden by the 8 h rule;
+  - on a candidate board: 24 h waits, then parked after the retry limit (`next_due` NULL; not `gone`).
+- The same holds for 422 and 410.
+
+**D26d-8: closed.** The registry row is `indexThenDetail: true` (`registry.ts:31`). The runner test shows a shard with no Workday board makes no Workday request and no skip.
+
+**D26d-9: closed.** `Listed as "Posted today" when read 2 h ago`. The word "checked" is gone from the output.
+
+**(7) `retention/volume.db.test.ts` on `scheduled_polls`.** Migration 0014 adds two nullable columns and one CHECK on `postings` only. There is no index and nothing on `scheduled_polls`, and the Workday code never touches that table. The plan on `scheduled_polls` depends on `ANALYZE` statistics and on autovacuum timing under load. It passed in my full run, so I read it as the D19 load and statistics flakiness, not as this row.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D26d-11 | should (grouped; not on real data today) | `pipeline/adapters/workday/adapter.ts:187` (fixed `MAX_DETAILS_PER_RUN`), `pipeline/runner/constants.ts:12` | **The cap does not adapt to the time a run really has.**<br><br>(a) **A tenant with a `Crawl-delay` never converges.** The larger of the two gaps applies, so with `Crawl-delay: 3` a run of 338 requests needs 16.9 min. Probe: every run aborts after 263 details (143 details with `Crawl-delay: 5`), saves nothing, and repeats for ever. Philips states no `Crawl-delay` (§2.1c), so this is not real data today.<br><br>(b) **A capped run (11.3 min) only fits a shard if it starts within the first ~3.7 min.** A board started later, after the debt drains or behind many boards in 4 workers, is aborted and saves nothing. It then keeps its due time and is claimed earlier the next time, so it should eventually run first.<br><br>**Smallest fix:** derive the slice from the time left before the shard budget and lease deadline, divided by the host's real gap, and return `deferred` for the rest. Do not wait to be aborted. |
+| D26d-12 | should (note) | `pipeline/etiquette/robots/fetchRobots.ts:70` | A `cf-mitigated` robots.txt now parks any host for 24 h, including a shared ATS host (see D26d-1 above). Intended, and stated for the Lead. |
+
+D26d-5, 6, 7 and 10 stay with the Lead's backlog, as decided.
+
+### Verdict
+
+**ACCEPTED.** All three musts are closed on reproduced probes and on Postgres:
+- **D26d-1:** a robots.txt challenge holds the host 24 h, on the memory store and on the Postgres store.
+- **D26d-2:** no redirect is followed.
+- **D26d-3:** Philips converges in 3 runs of 338, 338 and 166 requests (11.2, 11.2 and 5.4 min), nothing is visible before the healthy receipt, and nothing is closed.
+
+The taken shoulds D26d-4, 8 and 9 hold. D26d-11 and 12 are shoulds and open no new round. I left no live process of my own and no scratch file in the repo.
+
+## Row D26d (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J128** after one full check by a fresh **Opus 5.5** (Codex had no quota; BLOCKED on three musts), one fix round to the same Sonnet builder, and a short re-check by the same Opus thread (ACCEPTED; all three musts reproduced closed on its own PostgreSQL). Founder conditions J124 (W-AC1 curated opt-in tenants, W-AC2 own robots check per tenant, W-AC3 a challenged host reads "not checked", W-AC4 relative dates only relative to the check) each have tests; see the Builder's mapping in the fix thread and the Checker sections.
+
+**Musts fixed:** D26d-1 a robots.txt challenge (the real NVIDIA case) was held 60 s and re-asked every 15 minutes (about 96 requests a day), now 24 h for any host; D26d-2 a same-host redirect reached a site not in the curated file (Workday now follows no redirect); D26d-3 a 727-posting tenant could never be ingested (first run 25 minutes against a 15-minute shard that commits nothing when aborted): 300 details per run, capped runs saved in `seen_only` mode, Philips converges in 3 runs (338 + 338 + 166 requests, 11.2 + 11.2 + 5.4 minutes at the 2 s spacing; invisible until the first healthy receipt, nothing closed or missed). Shoulds taken: no definitive not-found for Workday, registry entry `indexThenDetail`, wording "when read".
+
+**Evidence:** real PostgreSQL end to end: healthy, challenged, 8 h later hidden but still open, healthy again shown; a partial run changes nothing; no date was ever stored from a relative phrase; migration 0014 (two columns on `postings`, up/down) leaves every `input_hash` unchanged. Unproven and not claimed: everything marked UNVERIFIED in research §2.1c (all fixtures are synthetic), real 404/422 bodies, the list cap, memory and time at real size. The first live run needs the checklist in backlog 244 h.
+
+**Amendments by the Lead:** C2 "Workday adapter and the challenge class as built" (amendment bp) in `docs/contracts.md`; J128; backlog 244. Nothing runs in production: no Workday board row exists.

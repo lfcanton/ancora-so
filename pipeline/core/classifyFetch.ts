@@ -67,6 +67,8 @@ export const REASONS = [
   'aborted',
   'host_parked',
   'host_breaker_open',
+  'host_challenged',
+  'details_deferred',
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -202,6 +204,7 @@ function classifyBody(
   result: Extract<FetchResult, { kind: 'ok' }>,
   board: BoardRef,
   policy: FetchPolicy,
+  observedAt: Date,
 ): FetchClassification {
   const body = result.body;
   if (typeof body !== 'object' || body === null) return failed('inconsistent_result', 'an ok result has no body', board, policy);
@@ -218,7 +221,8 @@ function classifyBody(
     Number.isInteger(pagination.skippedByAdapter) && pagination.skippedByAdapter >= 0 &&
     (pagination.totalReported === null || (Number.isInteger(pagination.totalReported) && pagination.totalReported >= 0)) &&
     Number.isInteger(details.required) && details.required >= 0 &&
-    Number.isInteger(details.succeeded) && details.succeeded >= 0 && details.succeeded <= details.required;
+    Number.isInteger(details.succeeded) && details.succeeded >= 0 && details.succeeded <= details.required &&
+    (details.deferred === undefined || (Number.isInteger(details.deferred) && details.deferred >= 0));
   if (!factsOk) return failed('inconsistent_result', 'pagination or details facts are not valid numbers', board, policy);
 
   // `postings` must be a REAL array (D7a-7): an array-like object or a non-array never reaches row validation.
@@ -250,13 +254,25 @@ function classifyBody(
   // The INPUT lengths, never the validated copies' (D7a-3): a body that validated is as long as it came, and
   // the total must be computed from what the adapter returned.
   const returned = body.postings.length + body.unchanged.length;
-  if (pagination.totalReported !== null && pagination.totalReported !== returned + pagination.skippedByAdapter) {
+  const deferred = details.deferred ?? 0;
+  if (pagination.totalReported !== null && pagination.totalReported !== returned + pagination.skippedByAdapter + deferred) {
     return failed(
       'pagination_total_mismatch',
-      `feed reports ${pagination.totalReported}, adapter returned ${returned} (${validation.unchanged.length} of them unchanged; +${pagination.skippedByAdapter} skipped)`,
+      `feed reports ${pagination.totalReported}, adapter returned ${returned} (${validation.unchanged.length} of them unchanged; +${pagination.skippedByAdapter} skipped${deferred > 0 ? `; +${deferred} deferred` : ''})`,
       board,
       policy,
     );
+  }
+  if (deferred > 0) {
+    // D26d-3: a CAPPED run. The list is complete and agrees with its total, every detail it asked for arrived, and `deferred` more are owed to a later run.
+    // It is a failure for the board (no receipt, no misses, not healthy, never counted toward suspect acceptance: `comparable` is null) but it carries its
+    // validated postings and its presence-only ones, which the commit saves in `seen_only` mode (`lifecycle/mode.ts`). The next slice comes after
+    // `deferredDetailsRetryMs`, and the failure count does not move (`applyObservation`): a big tenant needs several runs and must not be parked for it.
+    const count = listedPostings(validation.postings).length + validation.unchanged.length;
+    return failed('details_deferred', `${deferred} detail(s) deferred to the next run (this run saved ${validation.postings.length}, ${validation.unchanged.length} already stored): the board is not healthy yet`, board, policy, {
+      retry: { kind: 'retry_after', afterMs: policy.deferredDetailsRetryMs, until: until(observedAt, policy.deferredDetailsRetryMs) },
+      count,
+    });
   }
 
   const count = listedPostings(validation.postings).length + validation.unchanged.length;
@@ -348,7 +364,9 @@ function classifyHttpError(
   if (status === 503 && parseRetryAfter(result.retryAfterRaw, obs.observedAt).kind === 'delay') {
     return classifyRetryAfter(503, result, obs, board, policy);
   }
-  if (status === 404 || status === 410) {
+  // D26d: a 422 is read like a 404 ONLY when the adapter says it is its ATS's own "no such board" answer (Workday: a wrong tenant,
+  // secondary-sourced, UNVERIFIED); an unconfirmed 422 stays an unexpected status below, never a not-found.
+  if (status === 404 || status === 410 || (status === 422 && result.definitiveNotFound === true)) {
     if (result.definitiveNotFound === true) {
       return build({
         outcome: 'not_found',
@@ -429,6 +447,19 @@ export function classifyFetch(
         retry: { kind: 'recheck_robots', afterMs: policy.robotsRecheckMs },
         suppressPostings: true,
       });
+    case 'challenged': {
+      // D26d (W-AC3): a bot challenge, a 403 or an HTML page where JSON was asked for. A failure like any other (no receipt,
+      // no misses, nothing counted toward `gone`), but the HOST is held for `challengeHoldMs` (24 h) and the board is not
+      // retried before that: the larger of the ladder step and the hold. Nothing here says the board is empty.
+      const holdMs = Math.min(Math.max(policy.challengeHoldMs, 1), policy.maxDelayMs);
+      const plan = backoff(board, policy);
+      const afterMs = Math.max(plan.afterMs, holdMs);
+      const wakeAt = until(observation.observedAt, afterMs);
+      return failed('host_challenged', `${result.message} (HTTP ${result.status}): the host is held for ${holdMs} ms and the board reads "not checked"`, board, policy, {
+        retry: { kind: 'retry_after', afterMs, until: wakeAt },
+        parkHost: { host: board.host, until: until(observation.observedAt, holdMs) },
+      });
+    }
     case 'transport_error':
       return failed(
         result.error === 'timeout' ? 'timeout' : 'network_error',
@@ -441,7 +472,7 @@ export function classifyFetch(
     case 'http_error':
       return classifyHttpError(result, observation, board, policy);
     case 'ok':
-      return classifyBody(result, board, policy);
+      return classifyBody(result, board, policy, observation.observedAt);
     default:
       return failed('inconsistent_result', 'unknown fetch result kind', board, policy);
   }

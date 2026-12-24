@@ -5,7 +5,7 @@
  *
  *   permits  `createHostPermits` over the Postgres permit store (`host_permits`, at most 4 per host across every shard and process)
  *   robots   `createRobotsGate` over the Postgres robots cache (`robots_cache`, 24 h), its own request through the same guarded fetch
- *   adapters the five registered adapters on ONE breaker, policy, sleep and timeout
+ *   adapters the six registered adapters on ONE breaker, policy, sleep and timeout
  *   policy   ONE `SchedulePolicy` for the claim, the classifier and the commit
  *
  * The pool must be a DIRECT connection to Postgres (not a transaction-mode pooler): the scoped sweep holds a session advisory lock on a checked-out connection.

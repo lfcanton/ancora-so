@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /jobs-and-careers/
+Disallow: /wday/cxs/
+Disallow: /refreshFacet/

@@ -133,6 +133,8 @@ const reasonCases: Record<Reason, { readonly result: FetchResult; readonly lastJ
   aborted: { result: { kind: 'aborted' }, lastJobCount: 10, ...none },
   host_parked: { result: { kind: 'host_unavailable', reason: 'parked', until: at(5) }, lastJobCount: 10, ...none },
   host_breaker_open: { result: { kind: 'host_unavailable', reason: 'breaker_open', until: at(5) }, lastJobCount: 10, ...none },
+  host_challenged: { result: { kind: 'challenged', status: 429, message: 'a bot challenge' }, lastJobCount: 10, ...none },
+  details_deferred: { result: ok(parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 7 } })), lastJobCount: null, plainMode: 'seen_only', acceptedMode: 'seen_only' },
 };
 
 describe('lifecycleMode over every classifyFetch reason (completeness)', () => {

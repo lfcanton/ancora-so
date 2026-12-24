@@ -190,6 +190,10 @@ describe('guardedFetch: the retry rules', () => {
     { name: 'a network error three times: transport_error network', seq: [boom('ECONNRESET')], expected: { kind: 'transport_error', error: 'network' }, calls: 3, sleeps: [1_000, 3_000] },
     { name: 'a 502 then a network error then 200', seq: [status(502), boom(), status(200)], expected: { kind: 'response', status: 200, retries: 2 }, calls: 3, sleeps: [1_000, 3_000] },
     // Never retried:
+    // D26d (W-AC3): a response that carries `cf-mitigated` is a bot challenge and is never sent again, whatever its status.
+    { name: '503 carrying cf-mitigated is never retried (a challenge is not an outage)', seq: [status(503, { 'cf-mitigated': 'challenge' }), status(200)], expected: { kind: 'response', status: 503, retries: 0 }, calls: 1, sleeps: [] },
+    { name: '502 carrying cf-mitigated is never retried', seq: [status(502, { 'cf-mitigated': 'challenge' }), status(200)], expected: { kind: 'response', status: 502, retries: 0 }, calls: 1, sleeps: [] },
+    { name: '504 carrying an EMPTY cf-mitigated is never retried (present, any value)', seq: [status(504, { 'cf-mitigated': '' }), status(200)], expected: { kind: 'response', status: 504, retries: 0 }, calls: 1, sleeps: [] },
     { name: '429 is never retried', seq: [status(429, { 'retry-after': '120' }), status(200)], expected: { kind: 'response', status: 429, retries: 0 }, calls: 1, sleeps: [] },
     { name: '429 without a header is never retried', seq: [status(429), status(200)], expected: { kind: 'response', status: 429, retries: 0 }, calls: 1, sleeps: [] },
     { name: '503 with a valid Retry-After is never retried', seq: [status(503, { 'retry-after': '30' }), status(200)], expected: { kind: 'response', status: 503, retries: 0 }, calls: 1, sleeps: [] },
@@ -1566,5 +1570,128 @@ describe('guardedFetch: breaker admission is decided at dispatch (D7c-3)', () =>
     await expectBalanced(s);
     // No ticket was taken: the host is still ready for its probe.
     expect(s.breaker.peek(HOST)).toEqual({ kind: 'allow' });
+  });
+});
+
+describe('guardedFetch: the adapter\'s own minimum gap (D26d: Workday asks for 2 s, above the D3 floor)', () => {
+  const at = (path: string) => `https://${HOST}${path}`;
+  const redirect = (location: string, code = 302): FakeRoute => ({ status: code, headers: { location } });
+
+  /** `setup` with a gate that states `delaySeconds` (or none) and `guard.minGapMs`, and a fetch that notes WHEN each request started. */
+  function withGap(minGapMs: number | undefined, delaySeconds: number | undefined, options: SetupOptions = {}) {
+    const startsMs: number[] = [];
+    const robots = decisionRobots(delaySeconds === undefined ? { kind: 'allowed' } : { kind: 'allowed', crawlDelaySeconds: delaySeconds });
+    const holder: { s?: Setup } = {};
+    const inner = fakeFetch(options.routes ?? { [URL_OF]: redirect('/next'), [at('/next')]: status(200) });
+    const s = setup({
+      ...options,
+      robots,
+      guard: { ...(minGapMs === undefined ? {} : { minGapMs }) },
+      fetch: async (input, init) => {
+        startsMs.push(holder.s!.clock.now().getTime() - fakeClock().now().getTime());
+        return inner(input, init);
+      },
+    });
+    holder.s = s;
+    return { s, startsMs };
+  }
+
+  test.each([
+    ['2 s with no Crawl-delay: two requests start 2 s apart', 2_000, undefined, 2_000],
+    ['2 s and a Crawl-delay of 1: the larger (2 s)', 2_000, 1, 2_000],
+    ['2 s and a Crawl-delay of 5: the larger (5 s)', 2_000, 5, 5_000],
+    ['no gap of its own and a Crawl-delay of 3: the robots one', undefined, 3, 3_000],
+    ['a gap of 0 is no gap', 0, undefined, 0],
+    ['a negative gap is no gap', -5, undefined, 0],
+    ['a gap that is not finite is no gap', Number.POSITIVE_INFINITY, undefined, 0],
+    ['a gap that is NaN is no gap', Number.NaN, undefined, 0],
+    ['1500.2 ms rounds UP to a whole millisecond (a spacing is a minimum)', 1_500.2, undefined, 1_501],
+    ['a gap above the policy cap (30 s) is capped to it', 120_000, undefined, 30_000],
+  ] as const)('%s', async (_name, minGapMs, delay, expectedGap) => {
+    const { s, startsMs } = withGap(minGapMs, delay);
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200 });
+    expect(startsMs).toEqual([0, expectedGap]);
+  });
+
+  test('a policy cap of 0 turns every gap off, this one included (the store would refuse a gap above the cap)', async () => {
+    const { s, startsMs } = withGap(2_000, undefined, { policy: { crawlDelayMaxSeconds: 0 } });
+    await s.run();
+    expect(startsMs).toEqual([0, 0]);
+  });
+
+  test('every attempt asks the permit store for it: a retry, a redirect hop and the first request alike', async () => {
+    const asked: (number | undefined)[] = [];
+    const wrap = (permits: CountingPermits): FetchContext['permits'] => ({
+      acquire: (host, signal, options) => {
+        asked.push(options?.minGapMs);
+        return permits.acquire(host, signal, options);
+      },
+      park: (host, until) => permits.park(host, until),
+    });
+    const { s } = withGap(2_000, undefined, { permitsWrap: wrap, routes: { [URL_OF]: [status(503), redirect('/next')], [at('/next')]: status(200) } });
+    await s.run();
+    expect(asked).toEqual([2_000, 2_000, 2_000]);
+  });
+
+  test('the robots.txt request ignores it, like every gap (it is one request per host per 24 h and must never starve)', async () => {
+    const asked: ({ ignoreGap?: boolean; minGapMs?: number } | undefined)[] = [];
+    const wrap = (permits: CountingPermits): FetchContext['permits'] => ({
+      acquire: (host, signal, options) => {
+        asked.push(options);
+        return permits.acquire(host, signal, options);
+      },
+      park: (host, until) => permits.park(host, until),
+    });
+    const s = setup({ permitsWrap: wrap, guard: { skipRobots: true, minGapMs: 2_000 } });
+    await s.run();
+    expect(asked).toEqual([{ ignoreGap: true }]);
+  });
+
+  test('it is a minimum between STARTS across shards: another process\'s gap makes this request wait for the rest of it', async () => {
+    const { s, startsMs } = withGap(2_000, undefined, { routes: { [URL_OF]: status(200) } });
+    await s.store.tryAcquire({ host: HOST, requestId: 'other-shard', now: s.clock.now(), ttlMs: 60_000, maxPermits: 4, minGapMs: 2_000 });
+    await s.run();
+    expect(startsMs).toEqual([2_000]);
+  });
+
+  test('without the option nothing changes: no gap, no options at all on the permit request (the defaults of D3a stay)', async () => {
+    const asked: unknown[] = [];
+    const wrap = (permits: CountingPermits): FetchContext['permits'] => ({
+      acquire: (host, signal, options) => {
+        asked.push(options);
+        return permits.acquire(host, signal, options);
+      },
+      park: (host, until) => permits.park(host, until),
+    });
+    const s = setup({ permitsWrap: wrap });
+    await s.run();
+    expect(asked).toEqual([undefined]);
+  });
+});
+
+describe('guardedFetch: redirect: none follows nothing (D26d-2); the default is unchanged', () => {
+  const at = (path: string) => `https://${HOST}${path}`;
+  const redirect = (location: string, code = 302): FakeRoute => ({ status: code, headers: { location } });
+
+  test.each([301, 302, 303, 307, 308])('a %i to a same-host https path is handed back as the final response: one request, nothing followed', async (code) => {
+    const s = setup({ guard: { redirect: 'none' }, init: { method: 'POST', body: '{"a":1}' }, routes: { [URL_OF]: redirect('/next', code), [at('/next')]: status(200) } });
+    expect(shape(await s.run())).toMatchObject({ kind: 'response', status: code, retries: 0, finalUrl: URL_OF });
+    expect(s.fetcher.calls).toEqual([URL_OF]);
+    await expectBalanced(s);
+  });
+
+  test('the default and an explicit follow still follow the same-host redirect (every other adapter is unchanged)', async () => {
+    for (const guard of [undefined, { redirect: 'follow' as const }]) {
+      const s = setup({ ...(guard ? { guard } : {}), routes: { [URL_OF]: redirect('/next'), [at('/next')]: status(200) } });
+      expect(shape(await s.run())).toMatchObject({ kind: 'response', status: 200, finalUrl: at('/next') });
+      expect(s.fetcher.calls).toEqual([URL_OF, at('/next')]);
+    }
+  });
+
+  test('a 200 and an error status are unaffected by it, and a 503 is still retried', async () => {
+    const ok = setup({ guard: { redirect: 'none' }, routes: { [URL_OF]: status(200) } });
+    expect(shape(await ok.run())).toMatchObject({ kind: 'response', status: 200 });
+    const retried = setup({ guard: { redirect: 'none' }, routes: { [URL_OF]: [status(503), status(200)] } });
+    expect(shape(await retried.run())).toMatchObject({ kind: 'response', status: 200, retries: 1 });
   });
 });

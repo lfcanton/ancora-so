@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /jobs-and-careers/
+Disallow: /Internal-Job-Postings-List-for-Contingent-Workers/
+Disallow: /refreshFacet/
+Sitemap: https://philips.wd3.myworkdayjobs.com/jobs-and-careers/siteMap.xml

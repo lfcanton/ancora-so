@@ -252,6 +252,27 @@ describe('the statements are set-based and parameterised', () => {
     expect(update.text).toContain('requisition_id = CASE WHEN v.set_content THEN v.requisition_id ELSE p.requisition_id END');
   });
 
+  test('D26d (migration 0014): the relative posted-date text and the instant it was read are inserted and updated TOGETHER with the content, as plain text and timestamptz', () => {
+    const READ_AT = new Date('2026-12-24T10:00:00.000Z');
+    const withRaw = norm(1, { postedRaw: { text: 'Posted Yesterday', readAt: READ_AT } });
+    const insert = buildInsertStatement(1, writesFor([], [withRaw, norm(2)]).writes.inserts);
+    const insertNames = [...insert.text.matchAll(/unnest\(([^)]*)\) AS v\(([^)]*)\)/g)][0][2].split(', ');
+    const inserted = (name: string) => insert.values[1 + insertNames.indexOf(name)] as unknown[];
+    expect(inserted('ats_posted_raw')).toEqual(['Posted Yesterday', null]);
+    expect(inserted('ats_posted_raw_at')).toEqual(['2026-12-24T10:00:00.000Z', null]);
+    const update = buildUpdateStatement(1, writesFor([stored(1), stored(2)], [norm(1, { titleRaw: 'Edited', postedRaw: { text: 'Posted Today', readAt: READ_AT } })]).writes.updates);
+    expect(update.text).toContain('ats_posted_raw = CASE WHEN v.set_content THEN v.ats_posted_raw ELSE p.ats_posted_raw END');
+    expect(update.text).toContain('ats_posted_raw_at = CASE WHEN v.set_content THEN v.ats_posted_raw_at ELSE p.ats_posted_raw_at END');
+  });
+
+  test('D26d: a changed posted-date text alone is NOT a reason to rewrite a posting (it changes every day); it is written with any content refresh', () => {
+    const READ_AT = new Date('2026-12-24T10:00:00.000Z');
+    const aged = norm(1, { postedRaw: { text: 'Posted 30+ Days Ago', readAt: READ_AT } });
+    expect(writesFor([stored(1)], [aged]).writes.updates).toEqual([{ id: 1, externalId: 'job-1', columns: { lastSeenAt: NOW }, content: null, revision: null, description: 'keep' }]);
+    const edited = norm(1, { titleRaw: 'Edited', postedRaw: { text: 'Posted 30+ Days Ago', readAt: READ_AT } });
+    expect(writesFor([stored(1)], [edited]).writes.updates[0].content?.atsPostedRaw).toBe('Posted 30+ Days Ago');
+  });
+
   test('INSERT: nothing from the feed is in the text (a hostile title travels as a value)', () => {
     const hostile = writesFor([], [norm(1, { titleRaw: "x'); DROP TABLE postings; --", descriptionText: "'; DELETE FROM boards; --" })]).writes.inserts;
     const statement = buildInsertStatement(1, hostile);

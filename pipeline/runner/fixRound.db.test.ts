@@ -503,7 +503,7 @@ describe('D15a-9: one terminal state per board, and every reopening is logged', 
 
   test('the sum holds for a mixed run: committed, skipped, failed and dropped boards', async () => {
     await leverBoards(rig, 4, DESIGN_TITLES);
-    await rig.session.query(`UPDATE boards SET ats = 'workday', host = 'a.example.com' WHERE id = 2`);
+    await rig.session.query(`UPDATE boards SET ats = 'smartrecruiters', host = 'a.example.com' WHERE id = 2`);
     const throwing = rig.deps().adapters;
     const adapters = { ...throwing, lever: { indexThenDetail: false, adapter: { source: 'lever', isDefinitiveNotFound: () => false, fetchBoard: async (board: { slug: string }, ctx: never) => { if (board.slug === 'lv3') throw new Error('boom'); return (throwing.lever as unknown as { adapter: { fetchBoard: (b: never, c: never) => Promise<never> } }).adapter.fetchBoard(board as never, ctx); } } } };
     const summary = await rig.shard({}, rig.deps({ adapters: adapters as never, options: { workers: 1 } }));

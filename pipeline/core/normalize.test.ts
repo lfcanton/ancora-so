@@ -431,6 +431,53 @@ describe('the revision stamp (D7a, backlog 185)', () => {
   });
 });
 
+describe('the relative posted-date text (D26d, W-AC4, migration 0014)', () => {
+  const READ_AT = new Date('2026-12-24T10:00:00.000Z');
+
+  test('postedRaw rides to atsPostedRaw and atsPostedRawAt verbatim; the posted date itself stays unknown', () => {
+    const normalized = normalizePosting(makePosting(1, { postedRaw: { text: 'Posted 30+ Days Ago', readAt: READ_AT }, postedAt: { value: null, precision: 'unknown' } }));
+    expect(normalized.atsPostedRaw).toBe('Posted 30+ Days Ago');
+    expect(normalized.atsPostedRawAt).toEqual(READ_AT);
+    expect(normalized.atsPostedAt).toBeNull();
+  });
+
+  test.each([['absent', undefined], ['null', null]])('%s postedRaw is null and null (the key is optional: the other adapters never set it)', (_name, postedRaw) => {
+    const normalized = normalizePosting(makePosting(1, { postedRaw }));
+    expect([normalized.atsPostedRaw, normalized.atsPostedRawAt]).toEqual([null, null]);
+  });
+
+  test('it is NOT part of the input hash: a phrase that changes every day never reclassifies a posting', () => {
+    const a = normalizePosting(makePosting(1, { postedRaw: { text: 'Posted Today', readAt: READ_AT } }));
+    const b = normalizePosting(makePosting(1, { postedRaw: { text: 'Posted 30+ Days Ago', readAt: new Date('2027-03-01T00:00:00Z') } }));
+    const none = normalizePosting(makePosting(1));
+    expect(a.inputHash).toBe(b.inputHash);
+    expect(a.inputHash).toBe(none.inputHash);
+    expect(INPUT_HASH_FIELDS).not.toContain('postedRaw');
+    expect(INPUT_HASH_FIELDS).not.toContain('atsPostedRaw');
+  });
+
+  test.each([
+    ['a phrase', { text: 'Posted Today', readAt: READ_AT }, true],
+    ['200 characters', { text: 'p'.repeat(200), readAt: READ_AT }, true],
+    ['201 characters', { text: 'p'.repeat(201), readAt: READ_AT }, false],
+    ['a blank text', { text: '  \t', readAt: READ_AT }, false],
+    ['an empty text', { text: '', readAt: READ_AT }, false],
+    ['a NUL in the text', { text: 'Posted\u0000Today', readAt: READ_AT }, false],
+    ['a lone surrogate in the text', { text: 'Posted \ud800', readAt: READ_AT }, false],
+    ['readAt at the epoch', { text: 'Posted Today', readAt: new Date(0) }, true],
+    ['readAt before the epoch', { text: 'Posted Today', readAt: new Date(-1) }, false],
+    ['readAt at the end of year 9999', { text: 'Posted Today', readAt: new Date(253_402_300_799_999) }, true],
+    ['readAt past year 9999', { text: 'Posted Today', readAt: new Date(253_402_300_800_000) }, false],
+    ['an invalid readAt', { text: 'Posted Today', readAt: new Date(Number.NaN) }, false],
+    ['readAt as a string', { text: 'Posted Today', readAt: '2026-12-24T10:00:00Z' }, false],
+    ['an extra member', { text: 'Posted Today', readAt: READ_AT, extra: 1 }, false],
+    ['no readAt', { text: 'Posted Today' }, false],
+  ])('the core schema: %s is valid: %s', (_name, postedRaw, valid) => {
+    const posting = { ...makePosting(1), postedRaw } as unknown;
+    expect(validatePostings([posting as never], { source: 'toy' }).ok).toBe(valid);
+  });
+});
+
 describe('cleanTitle never runs on an unbounded string (D8a-5)', () => {
   /** Wall-clock bounds are generous (a loaded Mac, a cold JIT): they catch a quadratic scan, not a slow machine. */
   const timed = <T>(run: () => T): { value: T; ms: number } => {

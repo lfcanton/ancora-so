@@ -1,0 +1,33 @@
+{
+  "jobPostingInfo": {
+    "id": "d0c0ffeeR100004",
+    "jobDescription": "<p>Lead research.</p>",
+    "location": "Remote, Netherlands",
+    "postedOn": "Posted Today",
+    "startDate": "2026-12-24",
+    "timeType": "Full time",
+    "jobReqId": "R-100004",
+    "jobPostingId": "R-100004-1",
+    "jobPostingSiteId": "jobs-and-careers",
+    "country": {
+      "descriptor": "Netherlands",
+      "id": "c0de"
+    },
+    "canApply": true,
+    "posted": true,
+    "includeResumeParsing": true,
+    "jobRequisitionLocation": {
+      "descriptor": "Remote, Netherlands",
+      "country": {
+        "descriptor": "Netherlands",
+        "id": "c0de"
+      }
+    },
+    "questionnaireId": "q-1"
+  },
+  "hiringOrganization": {
+    "name": "Example Holding B.V."
+  },
+  "similarJobs": [],
+  "userAuthenticated": false
+}

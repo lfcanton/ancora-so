@@ -49,7 +49,7 @@
  * Retries (within one request): at most `policy.maxRetries` (2), after 1 s then 3 s plus injected
  * jitter, ONLY for a transport error, a timeout, a 502, a 504 and a 503 without a valid
  * `Retry-After`. Never a 429, never a 503 with `Retry-After`, never another 4xx or 5xx, never an
- * oversize body, never after an abort. Each retry takes a fresh permit and consults the breaker
+ * oversize body, never after an abort, never a response carrying `cf-mitigated` (a bot challenge, D26d). Each retry takes a fresh permit and consults the breaker
  * again; a breaker that opened meanwhile ends the request as `host_unavailable`.
  *
  * A final 429, or a 503 with a valid `Retry-After`, parks the HOST for the header window (same
@@ -64,7 +64,7 @@ import { parseRetryAfter } from '../core/retryAfter.ts';
 import type { BreakerCheck, BreakerRecord, HostBreaker } from './breaker.ts';
 import { HostMismatchError, HostParkedError, isAbortError } from './errors.ts';
 import type { Sleep } from './limiter.ts';
-import { crawlGapMs, jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
+import { crawlCapMs, crawlGapMs, jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
 
 export interface GuardDeps {
   readonly breaker: HostBreaker;
@@ -86,6 +86,29 @@ export interface GuardOptions {
   readonly maxResponseBytes?: number;
   /** A body above the cap is `body_too_large` (default) or is cut there and handed back flagged `truncated`. */
   readonly oversize?: 'fail' | 'truncate';
+  /**
+   * The adapter's OWN minimum spacing between the starts of two requests to the host, in milliseconds (row D26d: Workday asks
+   * for 2 s, above the D3 floor, and states no `Crawl-delay`). It is the permit store's gap, exactly like a robots `Crawl-delay`:
+   * a request STARTS no sooner than this after the last one, across shards and processes. When the host's robots.txt also states a
+   * `Crawl-delay` the LARGER of the two applies. It is bounded by the same cap as any gap (`crawlDelayMaxSeconds`, 30 s by default;
+   * the permit store refuses a larger gap), and a policy with that cap at 0 turns every gap off. Absent, not finite or not
+   * positive: no gap of its own. Ignored for the robots.txt request itself (`skipRobots`), like every gap.
+   */
+  readonly minGapMs?: number;
+  /**
+   * What to do with a 3xx answer (D26d-2). `follow` (the default, what every adapter did before) follows at most `policy.maxRedirects` same-host `https`
+   * redirects, each a full request. `none` follows NOTHING: the 3xx is handed back as the final response (the adapter maps it to `http_error`, the classifier
+   * to `unexpected_status`), so a request can never reach a path the adapter did not ask for. Workday sets it: a redirect could land on a site that is not in
+   * its curated tenant file and whose robots.txt rules were never asked about.
+   */
+  readonly redirect?: 'follow' | 'none';
+}
+
+/** The gap the adapter's option asks for, in whole milliseconds and within the policy's cap, or undefined for none. */
+function adapterGapMs(value: number | undefined, policy: EtiquettePolicy): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
+  const cap = crawlCapMs(policy);
+  return cap <= 0 ? undefined : Math.min(Math.ceil(value), cap);
 }
 
 export type GuardedResult =
@@ -286,7 +309,10 @@ export async function guardedFetch(
         // The host answered, so the breaker hears about it even when the body was too big to keep.
         if (read.tooLarge) return { t: 'too_large', limitBytes: limit };
         const response = new Response(read.bytes as BodyInit | null, { status, statusText: real.statusText, headers: real.headers });
-        const retryable = status === 502 || status === 504 || (status === 503 && !handledByPark);
+        // A response that carries `cf-mitigated` (Cloudflare's own mark of a bot challenge) is NEVER retried, whatever its status: sending the
+        // same request again into a challenge is exactly what must not happen (D26d, W-AC3). The adapter sees it and stops.
+        const mitigated = real.headers.has('cf-mitigated');
+        const retryable = !mitigated && (status === 502 || status === 504 || (status === 503 && !handledByPark));
         return { t: 'response', response, finalUrl: real.url || target, retryable, truncated: read.truncated };
       } finally {
         await permit.release();
@@ -302,8 +328,11 @@ export async function guardedFetch(
     if (ctx.signal.aborted) return { end: { kind: 'aborted' } };
     const decision = await ctx.robots.check(target, ctx.signal);
     switch (decision.kind) {
-      case 'allowed':
-        return { minGapMs: crawlGapMs(decision.crawlDelaySeconds, policy) };
+      case 'allowed': {
+        const robotsGap = crawlGapMs(decision.crawlDelaySeconds, policy);
+        const own = adapterGapMs(options.minGapMs, policy);
+        return { minGapMs: robotsGap === undefined ? own : own === undefined ? robotsGap : Math.max(robotsGap, own) };
+      }
       case 'disallowed':
         return { end: { kind: 'robots_blocked' } };
       case 'refresh_failed_expired':
@@ -352,7 +381,7 @@ export async function guardedFetch(
     if (options.skipRobots !== true && result.response.status >= 200 && result.response.status <= 299 && result.response.status !== 200) {
       return { kind: 'http_error', status: result.response.status, retryAfterRaw: null, definitiveNotFound: false };
     }
-    if (hops >= policy.maxRedirects) return result;
+    if (options.redirect === 'none' || hops >= policy.maxRedirects) return result;
     const next = followTarget(result.response, current, currentInit, host);
     if (next === null) return result;
     retries = result.retries;

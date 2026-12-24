@@ -1,0 +1,35 @@
+{
+  "jobPostingInfo": {
+    "id": "d0c0ffeeR100003",
+    "title": "Content Designer",
+    "jobDescription": "<p>Write the words people read.</p>",
+    "location": "Pune, India",
+    "postedOn": "Posted Today",
+    "startDate": "2026-12-24",
+    "timeType": "Part time",
+    "jobReqId": "R-100003",
+    "jobPostingId": "R-100003-1",
+    "jobPostingSiteId": "jobs-and-careers",
+    "country": {
+      "descriptor": "Netherlands",
+      "id": "c0de"
+    },
+    "canApply": true,
+    "posted": true,
+    "includeResumeParsing": true,
+    "jobRequisitionLocation": {
+      "descriptor": "Pune, India",
+      "country": {
+        "descriptor": "Netherlands",
+        "id": "c0de"
+      }
+    },
+    "externalUrl": "https://philips.wd3.myworkdayjobs.com/en-US/jobs-and-careers/job/Pune-India/Content-Designer_R-100003",
+    "questionnaireId": "q-1"
+  },
+  "hiringOrganization": {
+    "name": "Example Holding B.V."
+  },
+  "similarJobs": [],
+  "userAuthenticated": false
+}

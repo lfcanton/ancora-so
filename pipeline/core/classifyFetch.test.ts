@@ -142,6 +142,9 @@ const cases: Case[] = [
   { id: 'R6-410-definitive', name: '410 in that shape', result: httpError(410, { definitiveNotFound: true }), expect: { outcome: 'not_found', notFoundCountsTowardGone: true } },
   { id: 'R6-404-generic', name: 'a generic 404 does not count', result: httpError(404), expect: { outcome: 'not_found', reason: 'not_found_unconfirmed', notFoundCountsTowardGone: false, receiptAdvance: false, applyMisses: false, retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
   { id: 'R6-410-generic', name: 'a generic 410 does not count', result: httpError(410), expect: { outcome: 'not_found', notFoundCountsTowardGone: false } },
+  { id: 'R6-422-definitive', name: 'D26d: a 422 in the ATS\'s own "no such board" shape counts toward gone like a 404 (Workday: a wrong tenant, UNVERIFIED)', result: httpError(422, { definitiveNotFound: true }), expect: { outcome: 'not_found', reason: 'not_found_definitive', notFoundCountsTowardGone: true, receiptAdvance: false, applyMisses: false, retry: { kind: 'recheck_not_found', afterMs: 24 * HOUR } } },
+  { id: 'R6-422-generic', name: 'D26d: a 422 without that shape is an unexpected status, never a not-found', result: httpError(422), expect: { ...FAILED, reason: 'unexpected_status', notFoundCountsTowardGone: false, retry: { kind: 'backoff', step: 1, afterMs: 2 * HOUR } } },
+  { id: 'R6-definitive-flag-on-400', name: 'D26d: the definitive flag is read for 404, 410 and 422 only: not for a 400', result: httpError(400, { definitiveNotFound: true }), expect: { ...FAILED, reason: 'unexpected_status', notFoundCountsTowardGone: false } },
   { id: 'R6-definitive-flag-on-500', name: 'the definitive flag is ignored on a 500', result: httpError(500, { definitiveNotFound: true }), expect: { ...FAILED, notFoundCountsTowardGone: false } },
   { id: 'R6-definitive-flag-on-403', name: 'and on a 403', result: httpError(403, { definitiveNotFound: true }), expect: { ...FAILED, notFoundCountsTowardGone: false } },
   { id: 'R6-5xx-never', name: '5xx, timeout and network never touch the not-found count', result: httpError(502, { definitiveNotFound: true }), expect: { notFoundCountsTowardGone: false, resetsNotFoundCount: false } },
@@ -576,5 +579,107 @@ describe('classifyFetch: unchanged entries and the details-first order (D7a, C2 
     const mixed = classifyFetch(observation(ok(parsedBody(0, { postings: [makePosting(1)], unchanged: unchangedOf(2, 5) }))), fakeBoard({ id: 7 }));
     expect(comparableKey(mixed.comparable!)).toBe(comparableKey(full.comparable!));
     expect(mixed.comparable?.count).toBe(full.comparable?.count);
+  });
+});
+
+describe('R13: a challenged host (D26d, W-AC3: a bot challenge reads "not checked", never zero jobs)', () => {
+  const challenged = (status = 429): FetchResult => ({ kind: 'challenged', status, message: 'the host answered with a bot challenge' });
+
+  test.each([
+    { name: 'first failure: the board waits the 24 h hold, longer than the 2 h ladder step', failures: 0, retryAfterMs: 24 * HOUR },
+    { name: 'second failure: still 24 h (the ladder step is 6 h)', failures: 1, retryAfterMs: 24 * HOUR },
+    { name: 'third failure: the ladder step (24 h) equals the hold', failures: 2, retryAfterMs: 24 * HOUR },
+  ])('$name', ({ failures, retryAfterMs }) => {
+    const r = classifyFetch(observation(challenged()), fakeBoard({ consecutiveFailures: failures, lastJobCount: 12, host: 'acme.wd3.myworkdayjobs.com' }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'host_challenged', count: null, comparable: null, parkBoard: false, report: false });
+    expect(r.retry).toEqual({ kind: 'retry_after', afterMs: retryAfterMs, until: at(retryAfterMs) });
+    expect(r.parkHost).toEqual({ host: 'acme.wd3.myworkdayjobs.com', until: at(24 * HOUR) });
+    expect(r.detail).toContain('bot challenge');
+    expect(r.detail).toContain('not checked');
+  });
+
+  test('the hold is the policy\'s, and a jittered ladder step above it wins for the board only', () => {
+    const board = fakeBoard({ consecutiveFailures: 2 });
+    const r = classifyFetch(observation(challenged(403)), board, makePolicy({ challengeHoldMs: 12 * HOUR, jitterFraction: 1 }));
+    expect(r.retry).toEqual({ kind: 'retry_after', afterMs: Math.round(24 * HOUR * 1.2), until: at(Math.round(24 * HOUR * 1.2)) });
+    expect(r.parkHost?.until).toEqual(at(12 * HOUR));
+  });
+
+  test('it is never healthy, never empty, never a not-found, whatever the status says', () => {
+    for (const status of [200, 403, 429]) {
+      const r = classifyFetch(observation(challenged(status)), fakeBoard({ lastJobCount: 3 }));
+      expect(r.outcome).toBe('failed');
+      expect(r.receiptAdvance).toBe(false);
+      expect(r.applyMisses).toBe(false);
+      expect(r.notFoundCountsTowardGone).toBe(false);
+      expect(r.resetsNotFoundCount).toBe(false);
+      expect(r.suppressPostings).toBe(false);
+    }
+  });
+
+  test('the hold must be a positive number', () => {
+    expect(() => makePolicy({ challengeHoldMs: 0 })).toThrow(RangeError);
+    expect(DEFAULT_POLICY.challengeHoldMs).toBe(24 * HOUR);
+  });
+});
+
+describe('R14: a capped run (D26d-3): details deferred to the next run, the list complete', () => {
+  const capped = (deferred: number, extra: { postings?: number; unchanged?: number; total?: number } = {}): FetchResult => {
+    const postings = makePostings(extra.postings ?? 3);
+    const unchanged = Array.from({ length: extra.unchanged ?? 0 }, (_, i) => ({ externalId: `known-${i}`, revision: 'r' }));
+    return ok(parsedBody(0, { postings, unchanged, details: { required: postings.length, succeeded: postings.length, deferred }, pagination: { totalReported: extra.total ?? postings.length + unchanged.length + deferred } }));
+  };
+
+  test('failed / details_deferred, with the count of what the run saved and a short retry; no receipt, no misses, not comparable, never a failure of the ladder', () => {
+    const r = classifyFetch(observation(capped(4, { unchanged: 2 })), fakeBoard({ lastJobCount: null }));
+    expect(r).toMatchObject({ ...FAILED, reason: 'details_deferred', count: 5, comparable: null, parkHost: null, parkBoard: false });
+    expect(r.retry).toEqual({ kind: 'retry_after', afterMs: 15 * 60_000, until: at(15 * 60_000) });
+    expect(r.detail).toContain('4 detail(s) deferred');
+  });
+
+  test('the wait is the policy\'s deferredDetailsRetryMs', () => {
+    const r = classifyFetch(observation(capped(1)), fakeBoard(), makePolicy({ deferredDetailsRetryMs: 60_000 }));
+    expect(r.retry).toEqual({ kind: 'retry_after', afterMs: 60_000, until: at(60_000) });
+    expect(() => makePolicy({ deferredDetailsRetryMs: 0 })).toThrow(RangeError);
+    expect(DEFAULT_POLICY.deferredDetailsRetryMs).toBe(15 * 60_000);
+  });
+
+  test('the deferred ones count for the feed\'s total (reported 7 = 3 + 0 + 4), and a total that does not add up is pagination_total_mismatch', () => {
+    expect(classifyFetch(observation(capped(4)), fakeBoard()).reason).toBe('details_deferred');
+    expect(classifyFetch(observation(capped(4, { total: 8 })), fakeBoard()).reason).toBe('pagination_total_mismatch');
+    expect(classifyFetch(observation(capped(4, { total: 6 })), fakeBoard()).reason).toBe('pagination_total_mismatch');
+  });
+
+  test('it is never healthy or suspect, whatever the stored count says (a count of 3 against 50 is NOT a suspect drop: the run is capped)', () => {
+    for (const lastJobCount of [null, 0, 3, 50]) {
+      const r = classifyFetch(observation(capped(4)), fakeBoard({ lastJobCount }));
+      expect(r.outcome).toBe('failed');
+      expect(r.applyMisses).toBe(false);
+      expect(r.receiptAdvance).toBe(false);
+    }
+  });
+
+  test('a detail that FAILED wins: details_failed, even when more are deferred', () => {
+    const body = parsedBody(3, { details: { required: 3, succeeded: 2, deferred: 4 }, pagination: { totalReported: 7 } });
+    expect(classifyFetch(observation(ok(body)), fakeBoard()).reason).toBe('details_failed');
+  });
+
+  test('an incomplete pagination wins over the deferral', () => {
+    const body = parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { complete: false, totalReported: 7 } });
+    expect(classifyFetch(observation(ok(body)), fakeBoard()).reason).toBe('pagination_incomplete');
+  });
+
+  test('an invalid posting still fails validation (a capped run saves only what validates)', () => {
+    const body = parsedBody(0, { postings: [makePosting(1), makePosting(1)], details: { required: 2, succeeded: 2, deferred: 1 }, pagination: { totalReported: 3 } });
+    expect(classifyFetch(observation(ok(body)), fakeBoard()).reason).toBe('validation_failed');
+  });
+
+  test.each([-1, 1.5, Number.NaN])('a deferred count of %s is an inconsistent result', (deferred) => {
+    const body = parsedBody(3, { details: { required: 3, succeeded: 3, deferred }, pagination: { totalReported: 3 } });
+    expect(classifyFetch(observation(ok(body)), fakeBoard()).reason).toBe('inconsistent_result');
+  });
+
+  test('an absent deferred is 0: every adapter that does not set it is unchanged', () => {
+    expect(classifyFetch(observation(ok(parsedBody(3))), fakeBoard()).reason).toBe('healthy');
   });
 });

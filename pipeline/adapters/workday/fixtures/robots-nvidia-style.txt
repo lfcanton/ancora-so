@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /jobs-and-careers/
+Disallow: /jobs-and-careersResearch/
+Disallow: /talentcommunity/
+Disallow: /refreshFacet/
+Sitemap: https://philips.wd3.myworkdayjobs.com/jobs-and-careers/siteMap.xml

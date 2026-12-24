@@ -26,6 +26,8 @@ export const LIMITS = {
   revision: 256,
   /** The adapter strips markup; anything beyond this is a feed gone wrong, not a posting. */
   description: 1_000_000,
+  /** The feed's own posted-date TEXT (`postedRaw`, migration 0014): a relative phrase such as "Posted 30+ Days Ago". `postings.ats_posted_raw_check` has the same limit. */
+  postedRaw: 200,
 } as const;
 
 export const POSTED_PRECISIONS = ['exact', 'day', 'unknown'] as const;
@@ -139,6 +141,22 @@ export const rawPostingSchema = z.strictObject({
    * NOT part of `input_hash`: a new stamp with identical content must not reclassify the posting.
    */
   revision: text(LIMITS.revision).refine(nonBlank, 'revision is blank').nullable(),
+  /**
+   * D26d (Workday, W-AC4, migration 0014): the feed's OWN posted-date text, verbatim, when the feed gives only a RELATIVE phrase
+   * ("Posted Today", "Posted 30+ Days Ago") instead of a date, with the instant the adapter READ it. It is the only honest record of
+   * such a date: it is never turned into a `postedAt` (that stays `unknown`), and a reader may only say "listed as 'Posted
+   * Today' when checked N ago" (`describeListedAs`, `pipeline/adapters/workday/relativeDate.ts`). OPTIONAL, unlike every other
+   * key: absent means null, so the adapters whose feeds carry real dates are unchanged. Not part of `input_hash` (a phrase that
+   * changes every day must never reclassify a posting).
+   */
+  postedRaw: z
+    .strictObject({
+      text: text(LIMITS.postedRaw).refine(nonBlank, 'postedRaw text is blank'),
+      /** When the adapter read the text; between 1970-01-01 and the end of year 9999 like every stored instant. */
+      readAt: z.date().refine((at) => at.getTime() >= POSTED_AT_MIN_MS && at.getTime() <= POSTED_AT_MAX_MS, 'postedRaw readAt must be between 1970-01-01 and the end of year 9999'),
+    })
+    .nullable()
+    .optional(),
 });
 
 /** `UnchangedPosting` (adapter.ts): presence only, an id and the stamp it was listed at. Strict: no other key. */

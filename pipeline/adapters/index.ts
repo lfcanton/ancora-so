@@ -13,3 +13,6 @@ export * as recruitee from './recruitee/index.ts';
 // Personio (D8d): the names that are its own, plus the whole module as a namespace (its `parseFeed`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { createPersonioAdapter, PERSONIO_DOMAINS, PERSONIO_MAX_RESPONSE_BYTES, PERSONIO_SOURCE, personioHost } from './personio/index.ts';
 export * as personio from './personio/index.ts';
+// Workday (D26d): the names that are its own, plus the whole module as a namespace (its `parseListPage`, `toRawPosting`, `isDefinitiveNotFound`, `locationsOf` ... share names with the others').
+export { createWorkdayAdapter, MIN_REQUEST_GAP_MS as WORKDAY_MIN_REQUEST_GAP_MS, TENANTS as WORKDAY_TENANTS, WORKDAY_SOURCE } from './workday/index.ts';
+export * as workday from './workday/index.ts';

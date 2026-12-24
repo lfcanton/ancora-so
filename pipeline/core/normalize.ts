@@ -303,6 +303,10 @@ export interface NormalizedPosting {
   readonly descHash: string | null;
   readonly atsPostedAt: Date | null;
   readonly atsPostedPrecision: RawPosting['postedAt']['precision'];
+  /** `postings.ats_posted_raw` (migration 0014, D26d): the feed's own relative posted-date text, verbatim; null when the feed gave none. NOT part of `inputHash`. */
+  readonly atsPostedRaw: string | null;
+  /** `postings.ats_posted_raw_at` (migration 0014): the instant the adapter read `atsPostedRaw`; null exactly when that is null. */
+  readonly atsPostedRawAt: Date | null;
   /** `postings.requisition_id` (migration 0007, D9a): the feed's requisition id, trimmed; null when absent or blank. NOT part of `inputHash` (an identity hint, C4). */
   readonly requisitionId: string | null;
   readonly listed: boolean;
@@ -347,6 +351,8 @@ export function normalizePosting(raw: RawPosting): NormalizedPosting {
     descHash,
     atsPostedAt: raw.postedAt.value,
     atsPostedPrecision: raw.postedAt.precision,
+    atsPostedRaw: raw.postedRaw?.text ?? null,
+    atsPostedRawAt: raw.postedRaw?.readAt ?? null,
     requisitionId: raw.requisitionId === null || raw.requisitionId.trim() === '' ? null : raw.requisitionId.trim(),
     listed: raw.listed,
     atsRevision: raw.revision,

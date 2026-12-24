@@ -68,6 +68,14 @@ export const POSTING_CONTENT_COLUMNS = {
   teamRaw: { column: 'team_raw', type: 'text' },
   atsPostedAt: { column: 'ats_posted_at', type: 'timestamptz' },
   /**
+   * The feed's own RELATIVE posted-date text and the instant it was read (migration 0014, D26d, W-AC4): "Posted Today" is true
+   * only at the time it was read, so the two travel and are stored together (a CHECK keeps them both set or both null). Written
+   * with the content, never part of `input_hash`, and NOT a reason on their own to rewrite a posting (the text changes every
+   * day; a posting is refreshed when its content differs, like every other one).
+   */
+  atsPostedRaw: { column: 'ats_posted_raw', type: 'text' },
+  atsPostedRawAt: { column: 'ats_posted_raw_at', type: 'timestamptz' },
+  /**
    * The feed's requisition id, trimmed (migration 0007, D9a; C4). An identity hint outside `input_hash`: like
    * `apply_url` and `ats_posted_at`, a change here with an unchanged hash still triggers a content write.
    */

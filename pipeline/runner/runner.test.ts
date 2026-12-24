@@ -155,13 +155,14 @@ describe('the environment of a shard', () => {
 });
 
 describe('the adapter registry, in data', () => {
-  test('five sources, one row each, the key is the adapter\'s own source, only Greenhouse is index-then-detail', () => {
-    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio']);
-    expect(ADAPTER_ROWS.filter((row) => row.indexThenDetail).map((row) => row.ats)).toEqual(['greenhouse']);
+  test('six sources, one row each, the key is the adapter\'s own source, only Greenhouse and Workday are index-then-detail (D26d-8: Workday without `known` never converges)', () => {
+    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday']);
+    expect(ADAPTER_ROWS.filter((row) => row.indexThenDetail).map((row) => row.ats)).toEqual(['greenhouse', 'workday']);
     const policy = makeEtiquettePolicy();
     const clock = fakeClock();
     const registry = createAdapterRegistry({ breaker: createHostBreaker({ now: clock.now, policy }), policy, sleep: async () => undefined, timeoutSignal: () => new AbortController().signal });
-    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio']);
+    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday']);
+    expect(registry.workday.indexThenDetail).toBe(true);
     for (const [ats, entry] of Object.entries(registry)) expect(entry.adapter.source, ats).toBe(ats);
   });
 });

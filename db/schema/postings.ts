@@ -44,6 +44,12 @@ export const REQUISITION_ID_MAX = 256;
 /** `locations_raw` holds at most this many entries: the core's `LIMITS.locations` (`pipeline/core/rawPosting.ts`). */
 export const LOCATIONS_RAW_MAX = 100;
 
+/**
+ * `ats_posted_raw` is the feed's own relative posted-date text ("Posted 30+ Days Ago"), at most this long: the core's `LIMITS.postedRaw`
+ * (`pipeline/core/rawPosting.ts`; the table must never be stricter than the core, D9a).
+ */
+export const ATS_POSTED_RAW_MAX = 200;
+
 /** `desc_excerpt` holds the first 8,000 characters only (architecture §3). */
 export const DESC_EXCERPT_MAX = 8000;
 
@@ -95,6 +101,14 @@ export const postings = pgTable(
     descHash: text('desc_hash'),
     atsPostedAt: timestamp('ats_posted_at', { withTimezone: true }),
     /**
+     * The feed's OWN posted-date text, verbatim, when it is a relative phrase and not a date (Workday: "Posted Today", "Posted 30+ Days
+     * Ago"; migration 0014, D26d, W-AC4), and the instant it was READ (`ats_posted_raw_at`). "Posted Today" is true only at the time it
+     * was read, so the two are set together or both NULL (`postings_ats_posted_raw_check`). `ats_posted_at` stays NULL for such a posting:
+     * the phrase is never turned into a date. Not part of `input_hash`. A reader may only say "listed as '{text}' when checked N ago".
+     */
+    atsPostedRaw: text('ats_posted_raw'),
+    atsPostedRawAt: timestamp('ats_posted_raw_at', { withTimezone: true }),
+    /**
      * The feed's change stamp (Greenhouse `updated_at`, verbatim) of the revision whose content is
      * stored; null when the feed has none or the row predates the column. Not part of `input_hash`.
      * An index-then-detail adapter compares it with the listed stamp to skip the detail of an
@@ -130,6 +144,10 @@ export const postings = pgTable(
     check(
       'postings_ats_revision_check',
       sql`${t.atsRevision} IS NULL OR (char_length(${t.atsRevision}) <= ${sql.raw(String(ATS_REVISION_MAX))} AND ${t.atsRevision} !~ '${sql.raw(ATS_REVISION_BLANK_PATTERN)}')`,
+    ),
+    check(
+      'postings_ats_posted_raw_check',
+      sql`(${t.atsPostedRaw} IS NULL) = (${t.atsPostedRawAt} IS NULL) AND (${t.atsPostedRaw} IS NULL OR (char_length(${t.atsPostedRaw}) BETWEEN 1 AND ${sql.raw(String(ATS_POSTED_RAW_MAX))} AND ${t.atsPostedRaw} !~ '${sql.raw(ATS_REVISION_BLANK_PATTERN)}'))`,
     ),
     check('postings_team_raw_check', sql`${t.teamRaw} IS NULL OR char_length(${t.teamRaw}) <= ${sql.raw(String(TEAM_RAW_MAX))}`),
     check(

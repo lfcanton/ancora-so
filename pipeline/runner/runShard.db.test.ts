@@ -567,12 +567,19 @@ describe('(f) a staged candidate version stays complete between the stage and th
 describe('(g) isolation', () => {
   test('a board whose ats has no adapter is a typed skip with its reason: no request, the lease released, never an error', async () => {
     await leverBoards(2, DESIGN_TITLES);
-    await rig.session.query(`UPDATE boards SET ats = 'workday', host = 'acme.wd1.myworkdayjobs.com' WHERE id = 2`);
+    await rig.session.query(`UPDATE boards SET ats = 'smartrecruiters', host = 'api.smartrecruiters.com' WHERE id = 2`);
     const summary = await rig.shard();
     expect(summary).toMatchObject({ claimed: 2, committed: 1, failed: [] });
-    expect(summary.skipped).toEqual([{ boardId: 2, reason: 'no_adapter:workday' }]);
+    expect(summary.skipped).toEqual([{ boardId: 2, reason: 'no_adapter:smartrecruiters' }]);
     expect(rig.fetcher.calls).toEqual([leverUrl('lv1')]);
     expect(await rig.rows(`SELECT count(*)::int AS n FROM boards WHERE lease_owner IS NOT NULL`)).toEqual([{ n: 0 }]);
+  });
+
+  test('D26d-8: Workday is registered, and a shard with no Workday board changes nothing: no request to a Workday host, no skip, the same summary', async () => {
+    await leverBoards(2, DESIGN_TITLES);
+    const summary = await rig.shard();
+    expect(summary).toMatchObject({ claimed: 2, committed: 2, failed: [], skipped: [] });
+    expect(rig.fetcher.calls.filter((url) => url.includes('myworkdayjobs.com'))).toEqual([]);
   });
 
   test('an adapter that throws is a failed entry with its board id and a short message with no URL query; the other boards still commit', async () => {

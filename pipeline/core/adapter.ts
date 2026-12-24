@@ -126,6 +126,13 @@ export interface Pagination {
 export interface DetailsStatus {
   readonly required: number;
   readonly succeeded: number;
+  /**
+   * D26d-3: details the adapter owed but DELIBERATELY did not fetch in this run (a per-run cap, so a first run of a big tenant fits the shard budget). They are
+   * neither failed (`required` and `succeeded` count only the ones attempted) nor present: the classifier answers `failed` / `details_deferred`, the run is
+   * committed in `seen_only` mode (it saves what it fetched, never misses, closes, hides or reopens, never advances the receipt) and the next run finds the
+   * saved postings in `known`. Absent means 0. Counts for the feed's total like `skippedByAdapter`.
+   */
+  readonly deferred?: number;
 }
 
 export type BodyOutcome =
@@ -164,7 +171,7 @@ export type FetchResult =
       readonly status: number;
       /** The raw `Retry-After` header; the classifier parses it against the observation time. */
       readonly retryAfterRaw: string | null;
-      /** `Adapter.isDefinitiveNotFound` for this response; only read for 404 and 410. */
+      /** `Adapter.isDefinitiveNotFound` for this response; only read for 404 and 410, and for a 422 (D26d: Workday answers a wrong tenant with one). */
       readonly definitiveNotFound: boolean;
     }
   | { readonly kind: 'transport_error'; readonly error: 'network' | 'timeout'; readonly message: string }
@@ -173,7 +180,16 @@ export type FetchResult =
   | { readonly kind: 'robots_blocked' }
   | { readonly kind: 'robots_refresh_failed' }
   | { readonly kind: 'aborted' }
-  | { readonly kind: 'host_unavailable'; readonly reason: 'parked' | 'breaker_open'; readonly until: Date };
+  | { readonly kind: 'host_unavailable'; readonly reason: 'parked' | 'breaker_open'; readonly until: Date }
+  /**
+   * D26d (Workday, W-AC3): the host answered with a bot challenge, or with something that is not what was asked for (a
+   * Cloudflare `429` carrying `cf-mitigated`, a `403`, an HTML page where JSON is expected). The adapter stopped at the
+   * first such answer: it never retries, solves or works around it. `status` is the HTTP status as received, `message`
+   * names the sign (never a body). The classifier answers `failed` / `host_challenged`, parks the HOST for
+   * `FetchPolicy.challengeHoldMs` (24 h) and the board reads "not checked": never healthy, never an empty feed, never
+   * a not-found.
+   */
+  | { readonly kind: 'challenged'; readonly status: number; readonly message: string };
 
 /** One logical poll's result, stamped. `observedAt` is `ctx.now()` taken when the result was complete. */
 export interface FetchObservation {

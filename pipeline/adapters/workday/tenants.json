@@ -1,0 +1,9 @@
+[
+  {
+    "host": "philips.wd3.myworkdayjobs.com",
+    "site": "jobs-and-careers",
+    "company": "Philips",
+    "checkedAt": "2026-12-24",
+    "evidence": "research §2.1c S3i: robots.txt allows /jobs-and-careers/ and does not disallow /wday/cxs/; one live POST answered 200 application/json (total 727); one detail GET answered 200"
+  }
+]

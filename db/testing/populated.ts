@@ -46,6 +46,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0012_model_spend_unattributed': { model_spend: ['unattributed_usd'] },
   // 0013 only adds one table (`gold_excerpts`, D11a): no column of an existing table and no existing row changes.
   '0013_gold_excerpts': {},
+  // 0014 adds two nullable columns (D26d, W-AC4): NULL everywhere; the digest of the rows before it has no such keys.
+  '0014_workday_posted_raw': { postings: ['ats_posted_raw', 'ats_posted_raw_at'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -189,6 +191,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0011_purge_indexes': (client) => populate['0010_company_cluster_state'](client),
   // 0012 added one column with a default: the same rows again (the ledger row included), so the next migration is shown to keep every row.
   '0012_model_spend_unattributed': (client) => populate['0011_purge_indexes'](client),
+  // 0013 only added one empty table: the same rows again, so the next migration is shown to keep every row.
+  '0013_gold_excerpts': (client) => populate['0012_model_spend_unattributed'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -525,5 +529,32 @@ export const verify: Record<string, Verify> = {
     await insert('g0001', 'a'.repeat(2000));
     await expect(insert('g0001', 'again')).rejects.toMatchObject({ code: '23505' });
     await client.query(`DELETE FROM gold_excerpts`);
+  },
+  '0014_workday_posted_raw': async ({ client, before, after }) => {
+    // 0014 adds two nullable columns: with them excluded (CHANGED_COLUMNS) every table is byte-for-byte what it was, and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Both postings survive with every old value, and the new columns read NULL for them.
+    const rows = await client.query(`SELECT id::text, external_id, lifecycle, input_hash, ats_posted_raw, ats_posted_raw_at FROM postings ORDER BY id`);
+    expect(rows.rows).toEqual([
+      { id: '1', external_id: 'ext-1', lifecycle: 'open', input_hash: POPULATED_INPUT_HASH, ats_posted_raw: null, ats_posted_raw_at: null },
+      { id: '2', external_id: 'ext-2', lifecycle: 'closed', input_hash: computeInputHash({ titleRaw: 'UX Researcher' }), ats_posted_raw: null, ats_posted_raw_at: null },
+    ]);
+    // The rule is enforced from now on: both or neither, 1 to 200 characters (not bytes), not blank.
+    const set = (text: string | null, at: string | null) => client.query(`UPDATE postings SET ats_posted_raw = $1, ats_posted_raw_at = $2 WHERE id = 1`, [text, at]);
+    await set('Posted Today', '2026-12-24T10:00:00Z');
+    await set('p'.repeat(200), '2026-12-24T10:00:00Z');
+    await set('\u{1d11e}'.repeat(200), '2026-12-24T10:00:00Z'); // characters, not bytes
+    await set(null, null);
+    await expect(set('Posted Today', null)).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    await expect(set(null, '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    await expect(set('p'.repeat(201), '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    await expect(set('\u{1d11e}'.repeat(201), '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    await expect(set('', '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    await expect(set(' \u00a0\t', '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_ats_posted_raw_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
   },
 };

@@ -87,6 +87,15 @@ function failure(board: BoardState, classification: FetchClassification, now: Da
   return finish(board, columns, classification.reason, meta);
 }
 
+/**
+ * A CAPPED run (`failed` / `details_deferred`, D26d-3): the board is not healthy (no receipt, no count) but it is not failing either: the failure count does not
+ * move and the board is looked at again after the classifier's short wait, so a big tenant converges in a few runs instead of climbing the 2 h / 6 h / 24 h ladder or
+ * being parked as a candidate that kept failing.
+ */
+function deferredDetails(board: BoardState, classification: FetchClassification, now: Date): BoardPatch {
+  return finish(board, { lastFetchAt: now, blockedByRobots: false, nextDueAt: plannedDue(classification, now) }, classification.reason);
+}
+
 /** healthy, or a suspect observation D5b accepted (decisions 1, 4, 5). */
 function healthy(board: BoardState, classification: FetchClassification, signals: Signals, now: Date, policy: SchedulePolicy): BoardPatch {
   const decision = decideTier(board, signals.possiblyInScopeSeen, now, policy);
@@ -162,7 +171,7 @@ export function applyObservation(
         ? healthy(board, classification, signals, now, policy)
         : suspect(board, classification, now, policy);
     case 'failed':
-      return failure(board, classification, now, policy);
+      return classification.reason === 'details_deferred' ? deferredDetails(board, classification, now) : failure(board, classification, now, policy);
     case 'not_found':
       return notFound(board, classification, now, policy);
     case 'blocked':

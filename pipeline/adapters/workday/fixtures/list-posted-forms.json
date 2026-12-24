@@ -1,0 +1,79 @@
+{
+  "total": 8,
+  "jobPostings": [
+    {
+      "title": "Role 1",
+      "externalPath": "/job/Remote/Role-1_R-200001",
+      "locationsText": "Remote",
+      "postedOn": "Posted Today",
+      "bulletFields": [
+        "R-200001"
+      ]
+    },
+    {
+      "title": "Role 2",
+      "externalPath": "/job/Remote/Role-2_R-200002",
+      "locationsText": "Remote",
+      "postedOn": "Posted Yesterday",
+      "bulletFields": [
+        "R-200002"
+      ]
+    },
+    {
+      "title": "Role 3",
+      "externalPath": "/job/Remote/Role-3_R-200003",
+      "locationsText": "Remote",
+      "postedOn": "Posted 3 Days Ago",
+      "bulletFields": [
+        "R-200003"
+      ]
+    },
+    {
+      "title": "Role 4",
+      "externalPath": "/job/Remote/Role-4_R-200004",
+      "locationsText": "Remote",
+      "postedOn": "Posted 1 Day Ago",
+      "bulletFields": [
+        "R-200004"
+      ]
+    },
+    {
+      "title": "Role 5",
+      "externalPath": "/job/Remote/Role-5_R-200005",
+      "locationsText": "Remote",
+      "postedOn": "Posted 30+ Days Ago",
+      "bulletFields": [
+        "R-200005"
+      ]
+    },
+    {
+      "title": "Role 6",
+      "externalPath": "/job/Remote/Role-6_R-200006",
+      "locationsText": "Remote",
+      "postedOn": "posted today",
+      "bulletFields": [
+        "R-200006"
+      ]
+    },
+    {
+      "title": "Role 7",
+      "externalPath": "/job/Remote/Role-7_R-200007",
+      "locationsText": "Remote",
+      "postedOn": "Publicado hace 3 días",
+      "bulletFields": [
+        "R-200007"
+      ]
+    },
+    {
+      "title": "Role 8",
+      "externalPath": "/job/Remote/Role-8_R-200008",
+      "locationsText": "Remote",
+      "postedOn": "",
+      "bulletFields": [
+        "R-200008"
+      ]
+    }
+  ],
+  "facets": [],
+  "userAuthenticated": false
+}
