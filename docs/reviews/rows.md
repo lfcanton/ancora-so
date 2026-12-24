@@ -5693,6 +5693,6 @@ Five healthy commits inserted 25 postings. After the ordinary stage and bootstra
 
 **Real data:** five recorded feeds: 25 ingested, one posting driven open to missing to closed; after purge all 24 open rows (with `xmin`), the 3 visible rows, the 3 card ids and the built `results.json` were identical; 26 public-table digests identical on the second run. Volume (100,000 fetches, 20,000 closed postings): about 1 s, no sequential scan on a big table. Counts only; Neon behaviour unverified.
 
-**Lead's gate runs after the targeted fix:** see the commit message and `docs/status.md`.
+**Lead's gate runs after the targeted fix:** lint 0 warnings and typecheck passed; the DB suites for retention, rollout, etiquette and migrations (11 files, 411 tests) passed; the Builder's full run after the fix: `npm test` 11,142 passed, `check:stories` passed, `test:db` passed except the known heap flake of backlog 238 (that file passed alone).
 
 **Amendments by the Lead:** `db/README.md` (the Builder's text), backlog 239 (salts and D16, `host_permits`/`robots_cache` growth, classification history, `beforeDelete` callback, replay window in C3, `CONCURRENTLY` on L1, unbounded `counters`/`attempts`); contracts C3 and architecture AC-P9 amended below. Not done and not claimed: any run on Neon or behind a pooler, purging `robots_cache`, `host_permits`, `model_spend`, `counters`, `attempts`.
