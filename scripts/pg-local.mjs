@@ -215,7 +215,8 @@ async function start() {
     '-c fsync=off',
     '-c synchronous_commit=off',
     '-c full_page_writes=off',
-    '-c max_connections=60',
+    // 200, not 60: db/migrations.db.test.ts keeps ~47 connections open and the spend tests add 9 to 12 (two workers), so 60 failed one run in four with "too many clients".
+    '-c max_connections=200',
     '-c shared_buffers=64MB',
     '-c log_min_messages=warning',
   ].join(' ');

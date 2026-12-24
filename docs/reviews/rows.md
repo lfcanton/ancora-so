@@ -5696,3 +5696,110 @@ Five healthy commits inserted 25 postings. After the ordinary stage and bootstra
 **Lead's gate runs after the targeted fix:** lint 0 warnings and typecheck passed; the DB suites for retention, rollout, etiquette and migrations (11 files, 411 tests) passed; the Builder's full run after the fix: `npm test` 11,142 passed, `check:stories` passed, `test:db` passed except the known heap flake of backlog 238 (that file passed alone).
 
 **Amendments by the Lead:** `db/README.md` (the Builder's text), backlog 239 (salts and D16, `host_permits`/`robots_cache` growth, classification history, `beforeDelete` callback, replay window in C3, `CONCURRENTLY` on L1, unbounded `counters`/`attempts`); contracts C3 and architecture AC-P9 amended below. Not done and not claimed: any run on Neon or behind a pooler, purging `robots_cache`, `host_permits`, `model_spend`, `counters`, `attempts`.
+
+## Row D12 (Checker, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run test:db -- pipeline/spend/concurrency.db.test.ts` | 9 passed on local PostgreSQL. |
+| Independent Node and `pg` probes on PostgreSQL 17.12 | Migrated the scratch DB to latest. Reproduced D12-1 through D12-6 with a fake provider. All three scratch servers stopped. |
+| `npm run lint` and `npm run typecheck` | Passed. Lint reported zero warnings. |
+| `npm test -- --maxWorkers=2` | 221 files passed, 11,252 tests passed and 1 skipped. |
+| `npm run check:stories` | All 50 component files have stories. |
+| Full `npm run test:db` | 46 files and 1,342 tests passed in 638 s. Both known flakes were absent. Full-suite PostgreSQL stopped. |
+| `git diff --check` | Passed. |
+
+### Real-data results
+
+- In four rounds of 100 independent reserves on two pools of six connections, exactly seven $0.70 reserves fit each time. The other 93 returned `total_cap`. A separate 100-call wave overlapped settle, uncertain and reconcile. Its row sums and caps held, with no `40P01` or unexpected SQL errors.
+- Seed `0x4d12c0de`, 1,000 operations across December and January. After every operation, reserved matched open reservations, billed matched settled attempts, calls matched attempts, all amounts were nonnegative, and the total, optional and run caps held for that sequence. It exercised 406 admissions, 103 denials, 111 settlements, 163 mark-uncertain calls, 160 reconciles and 57 reserve replays. Reconcile released 298 holds using a console fixture with no unknown charges.
+- Two connections racing the same admitted ID reserved once, including across periods. Admitted reserve and settle replays preserved the three existing `xmin` values. At 23:59:59.999 UTC, distinct retries across January, year-end, and common and leap February kept the original uncertain hold and billed the retry in its own period when admission and dispatch fell in the same UTC month.
+- Terminating the backend after writes and before COMMIT rolled back the attempt and returned `ledger_unavailable`. Simulating loss of the acknowledgement after a real COMMIT held the `sent` reservation and skipped the provider for that invocation. Settling $0.17 against $0.10 recorded the full charge and counted $0.07 of overspend.
+- Checked input and output bounds at zero, 100 million, and invalid extremes including negative, fractional, NaN and huge values. One fractional micro-dollar rounded up, an exact micro-dollar stayed exact, and an amount just above it rounded to two. Unknown model IDs, including inherited property names, never reached the provider.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D12-1 | must | `pipeline/spend/withGuard.ts:57`, `pipeline/spend/withGuard.db.test.ts:147` | An admitted replay invokes the provider again. With $4.90 already settled and a 4,000-token bound at the default placeholder price, one ID dispatched two $0.10 fake charges. Exposure was $5.10 and the ledger showed $5.00. The existing test pins the replay as success and only checks the ledger. A replay after a lost COMMIT acknowledgement also reaches this branch. Only a fresh admission can authorize dispatch. |
+| D12-2 | must | `pipeline/spend/withGuard.ts:53`, `pipeline/spend/withGuard.ts:63`, `pipeline/spend/reserve.ts:105` | The seam samples UTC before waiting for admission, then dispatches without checking the send period. A real December period lock held across midnight caused a fresh $0.50 January send against an already-full January ledger. The guard charged December. |
+| D12-3 | must | `pipeline/spend/reserve.ts:38`, `pipeline/spend/reserve.ts:113` | The eval sum spans the whole run. Admission locks only a month. Two $0.30 reservations for one eval run in adjacent periods both read zero before either wrote and admitted $0.60. All four decisions share a same-month critical section. The per-run check also needs serialization across months. |
+| D12-4 | must | `pipeline/spend/reconcile.ts:34`, `pipeline/spend/reconcile.ts:51` | The release allowance credits young holds before the console covers them, then uses that allowance to release mature holds. With $3 settled, a $1 mature charge in the $4 console total, and a $1 young charge still unreported, it freed the mature $1 and admitted another $1, taking exposure to $6. A second probe showed $4 optional exposure when the console's $2 was all optional and release shifted that exposure onto a core hold. The same attribution gap applies to eval run IDs. A partially caught-up console also released an older charge when its total equaled billed. An aggregate console total alone supplies neither a coverage cutoff nor attempt, kind or run attribution. |
+| D12-5 | must | `pipeline/spend/reserve.ts:112`, `pipeline/spend/reserve.ts:122`, `pipeline/spend/guard.db.test.ts:186` | A cap denial has no first result to replay. The same valid ID returned `total_cap`, then admitted after another settlement freed headroom, against the brief's first-result rule. A replay of an admitted ID also creates a blank period row when retried into a new month. |
+| D12-6 | must | `pipeline/spend/withGuard.ts:72`, `pipeline/spend/withGuard.db.test.ts:157` | Killing the connection after a successful fake response made settlement return `ledger_unavailable`. The guard held the reservation and returned `kind: 'ok'` with the model's value, so the public result bypasses C5's rules-only fallback. |
+| D12-7 | should | `pipeline/spend/status.ts:20`, `pipeline/spend/session.ts:53`, `pipeline/spend/reserve.ts:33` | Grouped follow-ups. A concurrent reserve between status reads yielded $5 core headroom and $0 total held alongside $5 core held. SQL deadlines start after pool checkout and leave that wait to the pool. Cap sums scan retained history under the period lock. The short high-contention run passed, while long-lived table growth and checkout latency remain unmeasured. |
+
+### Checked and fine
+
+- J121 and C5 agree on equality and the shared $2 optional/eval cap. With $5 total and $3 for core, the $2 limit protects core's remaining reserve up to $3 of core usage. Beyond that point, the total cap binds. Keeping the separate reserve rule protects future cap changes.
+- J121's console uplift is conservative for monthly admission if it preserves open exposure and raises the balance seen by the cap. Track the console adjustment explicitly so settled-attempt totals remain auditable and the console figure does not imply a known kind or eval run. The current report-only shortfall is the known fix-round gap. The trigger in J121 includes all open exposure, including fresh sent attempts.
+- The 3 s lock and 10 s statement limits fail closed for SQL. The 1 h stale-`sent` window is reasonable for the documented 15-minute shard as a state change that leaves the hold intact. Using whole reservations is conservative about granularity. Oldest-first release requires charge attribution for each relevant cap. The 24 h console lag remains unverified.
+- The seventh refusal code `invalid_request` handles invalid bounds and missing eval run IDs without dispatch. `BigInt(...)` fits the ES2017 target. Production spend modules passed the neutrality scan. No provider SDK, key or external network call was present. D12 uses migration 0000's existing tables and adds no migration.
+- The $5/$25 per million single-model fixture is explicitly unverified. S2 and D13 still need actual prices, real console behavior and verified budget limits. Architecture §4.6 describes a $2 stop on overall monthly spend, and §7 lists eval separately from the optional estimate. C5 and J121 specify the shared optional/eval limit.
+
+### Verdict
+
+**BLOCKED.** D12-1 through D12-6 are musts. D12-7 is a grouped should.
+
+## Row D12 (Re-check, 2026-12-24)
+
+Checker: a fresh Opus 5.5 under J125 (Codex out of quota; same family as the Sonnet builder, so every first-review probe was rebuilt and run independently, not taken from the Builder's tests). One re-check per J117; policies judged against J122.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| Own probes (Node 26 + `pg`, scratch outside the repo) on my own PostgreSQL 17.12 (`JB_PGDATA` in a temp dir, stopped by its PID, dir removed) | 22 must probes pass; lock-order and seeded runs clean; migration probe clean. Details below. |
+| `npm run lint` / `npm run typecheck` | Exit 0, zero warnings. |
+| `npm test -- --maxWorkers=2` | 221 files, 11,255 passed, 1 skipped. |
+| `npm run check:stories` | All 50 component files have stories. |
+| Full `npm run test:db` (own server, started and stopped by the run) | 46 files, 1,361 tests passed in 473 s. Neither known flake appeared. |
+| `npm run test:db -- db/migrations.db.test.ts pipeline/spend`, 4 runs with a 200 ms sampler of `pg_stat_activity` and `pg_locks` | Runs 1 to 3 passed. Run 4 failed 9 migration tests in 1 to 3 ms each, with `sorry, too many clients already`. See F1. |
+| `git diff --check` | Passed. |
+
+### The six musts
+
+- **D12-1: fixed.** With $4.90 settled, the same ID called twice produced one provider call and a `replay` result. Four concurrent calls of one ID on a pool, over 20 rounds, produced exactly one dispatch each round. For a lost COMMIT ack, the COMMIT reached the server and the client then threw: the first call answered `denied` without dispatching, the row stayed `sent`, and a retry of the same ID was a `replay` with no dispatch.
+- **D12-2: fixed.** A real December row lock was held while the injected clock crossed midnight, against a January already at $5. The result was `total_cap`, with no send and January unchanged. When the clock changed between admission and dispatch, the result was `period_changed`: no send, the December reservation settled at 0, and no January row.
+- **D12-3: fixed.** Two $0.30 reservations of one eval run, one stamped in December and one in January, were queued behind a held lock on both period rows and then released together. Over 25 rounds, exactly one was admitted each time; the other got `eval_run_cap`.
+- **D12-4: fixed.**
+  - **Young hold.** Setup: $3 settled, a $1 mature uncertain hold, a $1 young `sent` hold, console at $4. Reconcile released and booked nothing, and a further $1 was denied.
+  - **Optional against core.** An optional and a core hold of $2 each, console at $2: optional stayed denied, also after an operator `releaseHold` of the core hold. When the optional hold was wrongly released and the console then showed $2, the $2 was booked as unattributed. Optional and eval were then denied, core got exactly $3, and the next request got `total_cap`.
+  - **Console equal to billed.** The older hold was kept.
+  - **Reconcile.** Idempotent (the same total books 0) and monotone (a lower total never lowers the booked amount).
+  - **`releaseHold`.** Releases once. A repeat is a replay with unchanged `xmin`, and the counters are bumped once. A settled attempt, an unknown attempt and blank evidence are refused. A settle after a release bills the whole actual as overspend, with no double release.
+- **D12-5: fixed.** A denied ID was admitted fresh once headroom appeared. A replay with a January clock returned the December period and created no January row. A denial never dispatches.
+- **D12-6: fixed for the guard's own path.** I terminated a `pg.Client` backend after the provider answered, and separately a pooled backend right before the settle's COMMIT. Both answered `ledger_unavailable` with no `value` and the $0.50 hold kept; the second also marked the attempt `uncertain`. With a plain `pg.Pool` the same fault crashes the process instead (F2). F2 is older than this fix round and loses no money.
+
+### New risks
+
+- **Lock order.** Five rounds of 100 parallel mixed calls on two pools: guard calls with ok, rejected and unknown outcomes, reserve, settle, markUncertain, releaseHold, reconcile and status. Clocks straddled midnight and three eval runs were shared. Results: zero SQL errors of any code, no `deadlock detected` in the server log, all invariants held after every round, and every `status` snapshot was self-consistent.
+- **Seeded run.** My own seeded run of 1,000 operations, including 27 releases and 78 reconciles (5 of them booking), checked the invariants after every operation. Reserved always matched open reservations, billed matched settled attempts, calls matched attempts, nothing went negative, and the total, optional and run caps held, allowing for unattributed amounts I booked on purpose. No violations.
+- **Migration 0012.**
+  - **Empty database:** zero to latest, down to 0011, up, then zero and latest again.
+  - **Populated at 0011:** up reads 0; `-0.000001` is refused (`23514`) and NULL is refused (`23502`). Going down restores `model_spend` byte for byte, and going up again reads 0.
+- **Cross-database interference (the Builder's unexplained failure).** This was neither advisory locks, a shared role nor an extension. Advisory locks are per database: every ungranted advisory lock I sampled was inside one spend test database. The cause is the server's `max_connections=60`. `db/migrations.db.test.ts` keeps one open client per `freshDatabase` until `afterAll` (47 databases with one connection each at the peak), while a parallel spend file holds 9 to 12 pooled connections. The peak reached 59 to 60, and connects then failed fast. See F1.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| F1 | should | `db/migrations.db.test.ts:26` (`freshDatabase`), `scripts/pg-local.mjs` (`max_connections=60`) | Test-harness flake, reproduced 1 in 4 combined runs. The migrations file holds a connection per database until `afterAll`, and the spend files' pools push the server to its connection limit. Each test then fails in about 2 ms with `53300`. Cheap fixes: end each client when its test ends, or raise `max_connections` for the test server. No migration is wrong. |
+| F2 | should | `pipeline/spend/session.ts:63` (`transact`, pool branch) | Real fault, not synthetic, and older than this fix round. While a pooled client is checked out, pg-pool removes its error listener. A backend killed mid-transaction then emits an unhandled `error`, and the Node process exits 1. This was the settle after a successful provider answer, killed while it waited for the period lock: `withGuard` never returns, so the "never throws" contract breaks. Money is safe: the hold is kept and the attempt stays `sent`, then becomes `uncertain` when it goes stale. Neon restarts make this realistic, so fix it before D13 wires a real pool. Fix: attach a no-op `error` listener for the duration of the checkout and `release(error)`. |
+| F3 | should (grouped, synthetic) | `pipeline/spend/reconcile.ts` | Console spend outside the guard can be covered by a young hold that later settles lower. Until the next reconcile, the ledger is then below the console. This is inherent to J122 d, which counts held amounts as covering the console, and the next reconcile books the gap. Also, a charge booked as unattributed and later settled on its attempt counts twice (the safe direction). Both go to the backlog only. |
+
+### Verdict
+
+**ACCEPTED.** D12-1 through D12-6 are fixed on real Postgres with real interleavings and faults. There were no deadlocks, no cap breach and no migration failure. F1 and F2 are shoulds outside J117's blocking list. F2 is a cheap, real robustness fix the Lead may want before D13. F3 is a grouped should. I left no live process of my own and no scratch file in the repo. A PostgreSQL that is not mine (`ancora-d12-full`, PID 62673) was already running when I started and I left it alone.
+
+## Row D12 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117** after one full Codex check (BLOCKED, 6 musts), one fix round and one short re-check by a fresh **Opus 5.5** (J125: Codex hit its usage limit during the re-check; the J116 precedent; verdict ACCEPTED, all six musts reproduced fixed by the re-checker on its own PostgreSQL), plus ONE small targeted fix of the re-check's two should findings (F2 pool error listener, F1 test server `max_connections`) that the Lead chose to take because F2 is a real crash path in money code.
+
+**Musts:** D12-1 a replay re-dispatched to the provider (only a fresh admission may send); D12-2 the send period could differ from the reserved one (clock inside the critical section, `period_changed` before dispatch); D12-3 an eval run's $0.50 cap was not serialised across months (per-run advisory lock before the period lock); D12-4 `reconcile` released uncertain exposure on an aggregate console total (never releases now: books `unattributed_usd`, explicit audited `releaseHold`); D12-5 a denial was sticky and a replay could create a period row; D12-6 a settlement failure returned the model's value (now `ledger_unavailable`, value withheld, hold kept). Migration 0012 adds `model_spend.unattributed_usd`.
+
+**Evidence:** 100 parallel mixed calls on two pools for five rounds, deadlock counter 0; a seeded 1,000-operation invariant run (`reserved = sum(open reservations)`, `billed = sum(settled)`, never negative) with releases and reconciles; month rollover cases; real PostgreSQL only, a fake provider, no network, no key. Prices, the console lag and the stale-`sent` window remain unverified (backlog 240).
+
+**Amendments by the Lead:** C5 "Spend guard as built" (amendment bm) in `docs/contracts.md`; J121, J122, J125 in `docs/decisions.md`; backlog 240. Not done and not claimed: any provider client, real prices, the EUR budget (S2), a run on Neon.

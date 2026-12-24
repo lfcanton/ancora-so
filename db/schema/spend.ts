@@ -15,11 +15,17 @@ export const modelSpend = pgTable(
     providerPeriod: text('provider_period').primaryKey(),
     billedUsd: numeric('billed_usd', { precision: 12, scale: 6 }).notNull().default('0'),
     reservedUsd: numeric('reserved_usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    /**
+     * Exposure the provider console shows that no attempt of this ledger explains (D12 fix round, J122 d): booked by `reconcile`, never decreased, counted by the guard against the total and
+     * the optional caps (worst-case attribution). Not part of `billed_usd` (the settled attempts) so that column stays auditable against `attempts`.
+     */
+    unattributedUsd: numeric('unattributed_usd', { precision: 12, scale: 6 }).notNull().default('0'),
     calls: integer('calls').notNull().default(0),
   },
   (t) => [
     check('model_spend_period_check', sql`${t.providerPeriod} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
     check('model_spend_amounts_check', sql`${t.billedUsd} >= 0 AND ${t.reservedUsd} >= 0 AND ${t.calls} >= 0`),
+    check('model_spend_unattributed_check', sql`${t.unattributedUsd} >= 0`),
   ],
 );
 

@@ -1016,3 +1016,53 @@ describe('0011 purge_indexes on a populated database (D19)', () => {
     expect(Object.keys(snapshot.tables['public.recheck_requests'].indexes)).toContain('recheck_requests_concluded_fetch_id_idx');
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// D12 fix round: 0012 model_spend_unattributed (one NOT NULL column with a default 0 and a check; J122 d)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0012 model_spend_unattributed on a populated database (D12 fix round)', () => {
+  const id12 = '0012_model_spend_unattributed';
+  const previous = '0011_purge_indexes';
+
+  test('down: the column and its check go, every other column of every row is untouched, and up again reads 0', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id12);
+    await client.query(`UPDATE model_spend SET unattributed_usd = 1.5 WHERE provider_period = '2026-12'`);
+    const withColumn = await tableDigests(client, { model_spend: ['unattributed_usd'] });
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id12]);
+    const actual = await readActual(client);
+    expect(actual.tables.get('model_spend')?.columns.has('unattributed_usd')).toBe(false);
+    expect(actual.tables.get('model_spend')?.checks.has('model_spend_unattributed_check')).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect(await tableDigests(client)).toEqual(withColumn);
+    expect((await client.query(`SELECT billed_usd::text AS b, reserved_usd::text AS r, calls FROM model_spend`)).rows).toEqual([{ b: '0.250000', r: '0.050000', calls: 3 }]);
+
+    // The booked amount does not come back (the column is re-added as 0).
+    await migrateTo(client, id12);
+    expect((await client.query(`SELECT unattributed_usd::text AS u FROM model_spend`)).rows).toEqual([{ u: '0.000000' }]);
+    await client.end();
+  });
+
+  test('up from empty: numeric(12,6) NOT NULL default 0, with a validated non-negative check; the files and the snapshot carry it', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const column = await client.query(`SELECT data_type, numeric_precision, numeric_scale, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'model_spend' AND column_name = 'unattributed_usd'`);
+    expect(column.rows).toEqual([{ data_type: 'numeric', numeric_precision: 12, numeric_scale: 6, is_nullable: 'NO', column_default: "'0'::numeric" }]);
+    const check = await client.query(`SELECT convalidated, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'model_spend_unattributed_check'`);
+    expect(check.rows).toHaveLength(1);
+    expect(check.rows[0].convalidated).toBe(true);
+    expect(check.rows[0].def).toContain('unattributed_usd >= (0)::numeric');
+    const up = readFileSync(new URL('./migrations/0012_model_spend_unattributed.sql', import.meta.url), 'utf8');
+    expect(up).toContain('ADD COLUMN "unattributed_usd"');
+    const down = readFileSync(new URL('./migrations/0012_model_spend_unattributed.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP COLUMN "unattributed_usd"');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0012_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.model_spend'].columns)).toContain('unattributed_usd');
+    await client.end();
+  });
+});

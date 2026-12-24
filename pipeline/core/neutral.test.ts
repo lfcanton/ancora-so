@@ -1144,3 +1144,57 @@ describe('pipeline/snapshot (D14a) is pure where it says so and pg-free everywhe
     expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); process.env.A; Date.now();', ts.ScriptTarget.ES2022, true))).toEqual(expect.arrayContaining(['new Date()', 'process.env', 'Date.now']));
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/spend (D12): the spend guard. The whole package is pure in the sense of this file: it imports ITSELF only (no `pg`: the connection is a structural interface, no `node:*`, no
+// `db/`, no `lib/`, no other pipeline package), reads no clock, randomness, environment, timer or network (the send time and the settle time arrive as parameters, the attempt id is a
+// UUID the caller makes), and names no job family in code (`testing/` is exempt from the family scan only; it is the test rig and may import `pg`, `node:crypto` and the schema).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/spend (D12) is pure where it says so and pg-free everywhere', () => {
+  const SPEND = join(CORE, '../spend');
+  const own = sourceFilesOf(SPEND).filter((file) => !relative(SPEND, file).split('\\').join('/').startsWith('testing/'));
+  const names = own.map((file) => relative(SPEND, file).split('\\').join('/'));
+  const spendProblem = (file: string, name: string): string | null => {
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/spend`;
+    return relative(SPEND, join(file, '..', name)).startsWith('..') ? `${name} leaves pipeline/spend` : null;
+  };
+
+  test('the scan covers the files of the row', () => {
+    for (const name of ['counters.ts', 'index.ts', 'money.ts', 'period.ts', 'policy.ts', 'prices.ts', 'reconcile.ts', 'releaseHold.ts', 'reserve.ts', 'session.ts', 'settle.ts', 'status.ts', 'types.ts', 'withGuard.ts', 'worstCase.ts']) expect(names, name).toContain(name);
+    expect(names.length).toBe(15);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself (no pg, no node:*, no db/, no lib/, no other package)', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(spendProblem(file, specifier.text), `${relative(SPEND, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network', (_name, file) => {
+    expect(findImpurities(parse(file))).toEqual([]);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('no "design" in the code of %s', (_name, file) => {
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('no float arithmetic on money: no parseFloat and no toFixed in the package', () => {
+    for (const [index, file] of own.entries()) {
+      const tokens = codeTokens(file);
+      expect(tokens.filter((token) => token === 'parseFloat' || token === 'toFixed'), names[index]).toEqual([]);
+    }
+  });
+
+  test('the detector would refuse pg, a node module, a db file, a clock and the environment in this folder', () => {
+    expect(spendProblem(join(SPEND, 'reserve.ts'), 'pg')).toMatch(/not allowed/);
+    expect(spendProblem(join(SPEND, 'reserve.ts'), 'node:crypto')).toMatch(/not allowed/);
+    expect(spendProblem(join(SPEND, 'reserve.ts'), '../../db/schema/spend.ts')).toMatch(/leaves pipeline\/spend/);
+    expect(spendProblem(join(SPEND, 'reserve.ts'), './money.ts')).toBeNull();
+    expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); Date.now(); process.env.A; randomUUID(); setTimeout(f, 1);', ts.ScriptTarget.ES2022, true))).toEqual(
+      expect.arrayContaining(['new Date()', 'Date.now', 'process.env', 'randomUUID', 'setTimeout']),
+    );
+  });
+});

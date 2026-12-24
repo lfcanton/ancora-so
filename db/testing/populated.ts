@@ -42,6 +42,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0010_company_cluster_state': {},
   // 0011 only adds three indexes (D19): no column, row or table changes.
   '0011_purge_indexes': {},
+  // 0012 adds model_spend.unattributed_usd (default 0 everywhere); the digest of the rows before it has no such key.
+  '0012_model_spend_unattributed': { model_spend: ['unattributed_usd'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -181,6 +183,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0009_classification_negatives': (client) => populate['0008_classifications_salary_period_week'](client),
   // 0010 only added one empty table: the same rows again, so the next migration is shown to keep every row.
   '0010_company_cluster_state': (client) => populate['0009_classification_negatives'](client),
+  // 0011 only added three indexes: the same rows again, so the next migration is shown to keep every row (the ledger row of the base data included).
+  '0011_purge_indexes': (client) => populate['0010_company_cluster_state'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -485,5 +489,20 @@ export const verify: Record<string, Verify> = {
     expect(indexes.rows.map((row) => row.indexname)).toEqual(['postings_closed_at_idx', 'recheck_requests_concluded_fetch_id_idx', 'scheduled_polls_created_at_idx']);
     expect(indexes.rows[0]?.indexdef).toContain("WHERE (lifecycle = 'closed'::text)");
     expect(indexes.rows[1]?.indexdef).toContain('WHERE (concluded_fetch_id IS NOT NULL)');
+  },
+  '0012_model_spend_unattributed': async ({ client, before, after }) => {
+    // 0012 adds one column with a default: with it excluded (CHANGED_COLUMNS) every table is byte-for-byte what it was, and the ledger row the base data holds reads 0 unattributed.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    const rows = await client.query(`SELECT provider_period, billed_usd::text AS billed, reserved_usd::text AS reserved, unattributed_usd::text AS unattributed, calls FROM model_spend ORDER BY provider_period`);
+    expect(rows.rows).toEqual([{ provider_period: '2026-12', billed: '0.250000', reserved: '0.050000', unattributed: '0.000000', calls: 3 }]);
+    // The column is NOT NULL with a default of 0 and refuses a negative amount (a validated check).
+    await expect(client.query(`UPDATE model_spend SET unattributed_usd = -1`)).rejects.toMatchObject({ code: '23514' });
+    await expect(client.query(`UPDATE model_spend SET unattributed_usd = NULL`)).rejects.toMatchObject({ code: '23502' });
+    await client.query(`INSERT INTO model_spend (provider_period) VALUES ('2027-01')`);
+    expect((await client.query(`SELECT unattributed_usd::text AS u FROM model_spend WHERE provider_period = '2027-01'`)).rows).toEqual([{ u: '0.000000' }]);
+    await client.query(`DELETE FROM model_spend WHERE provider_period = '2027-01'`);
   },
 };
