@@ -912,3 +912,65 @@ describe('0009 classification_negatives and policy_activations on a populated da
     expect(Object.keys(snapshot.tables['public.policy_activations'].columns)).toEqual(['id', 'version', 'previous_version', 'kind', 'evidence', 'report', 'activated_at']);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// D15a: 0010 company_cluster_state (the durable retry marker of the cluster recompute and the fields label of the last complete one)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0010 company_cluster_state on a populated database (D15a)', () => {
+  const id10 = '0010_company_cluster_state';
+  const previous = '0009_classification_negatives';
+
+  test('down: the table goes and every other table is byte for byte what it was; up again creates it empty', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id10);
+    await client.query(`INSERT INTO company_cluster_state (company_id, computed_under) SELECT id, 'fields-1' FROM companies LIMIT 1`);
+    const withRow = await tableDigests(client);
+    const without = new Map(withRow);
+    without.delete('company_cluster_state');
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id10]);
+    expect((await readActual(client)).tables.has('company_cluster_state')).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect(await tableDigests(client)).toEqual(without);
+
+    await migrateTo(client, id10);
+    expect((await client.query(`SELECT count(*)::int AS n FROM company_cluster_state`)).rows).toEqual([{ n: 0 }]);
+    await client.end(); // the local server allows 60 connections, shared by two test files
+  });
+
+  test('up from empty: the table is exactly the schema (columns, key, checks, cascade) and a company delete takes its row; the view never names it', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(`SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'company_cluster_state' ORDER BY ordinal_position`);
+    expect(columns.rows).toEqual([
+      { column_name: 'company_id', data_type: 'bigint', is_nullable: 'NO' },
+      { column_name: 'computed_under', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'retry_marked_at', data_type: 'timestamp with time zone', is_nullable: 'YES' },
+      { column_name: 'retry_reason', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'updated_at', data_type: 'timestamp with time zone', is_nullable: 'NO' },
+    ]);
+    const fk = await client.query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'company_cluster_state_company_id_companies_id_fk'`);
+    expect(fk.rows[0].def).toContain('ON DELETE CASCADE');
+    await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (1, 'Acme', 'acme.example')`);
+    await client.query(`INSERT INTO company_cluster_state (company_id, retry_marked_at, retry_reason) VALUES (1, now(), 'pending')`);
+    await client.query(`DELETE FROM companies WHERE id = 1`);
+    expect((await client.query(`SELECT count(*)::int AS n FROM company_cluster_state`)).rows).toEqual([{ n: 0 }]);
+    const view = await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`);
+    expect(view.rows[0].def).not.toContain('company_cluster_state');
+    await client.end();
+  });
+
+  test('the migration file and the snapshot carry the table the schema declares', () => {
+    const up = readFileSync(new URL('./migrations/0010_company_cluster_state.sql', import.meta.url), 'utf8');
+    expect(up).toContain('CREATE TABLE "company_cluster_state"');
+    expect(up).toContain('"company_cluster_state_retry_check"');
+    const down = readFileSync(new URL('./migrations/0010_company_cluster_state.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP TABLE "company_cluster_state"');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0010_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.company_cluster_state'].columns)).toEqual(['company_id', 'computed_under', 'retry_marked_at', 'retry_reason', 'updated_at']);
+  });
+});

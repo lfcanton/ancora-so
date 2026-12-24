@@ -68,7 +68,19 @@ export interface CommitInput {
   readonly fetchPolicy: FetchPolicy;
   /** Clear the lease in the same transaction (default true). */
   readonly releaseLease?: boolean;
+  /**
+   * A duty that must be durable WITH the observation (row D15a, D15a-3: the cluster debt of the company). It runs INSIDE the commit transaction, after the lease fence
+   * passed and the posting and board writes are done, and ONLY when this commit changed postings (`CommittedResult.postingsChanged`): a poll that changed nothing
+   * never calls it. It gets the transaction's own `query`; whatever it writes commits or rolls back with the observation. A throw rolls the whole observation back
+   * (nothing is consumed: the same poll can be applied again), so keep it to one small, parameterised statement.
+   */
+  readonly inTransaction?: (tx: CommitTransaction) => Promise<void>;
   readonly fenceClock?: FenceClock;
+}
+
+/** What the `inTransaction` hook may use: the commit's own connection, inside its transaction. */
+export interface CommitTransaction {
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
 }
 
 export interface LifecycleSummary {
@@ -93,6 +105,12 @@ export interface CommittedResult {
   readonly boardPatchMeta: BoardPatchMeta;
   /** The new `fetches.id`; null for `defer`, `blocked` and `aborted`, which write no fetch row. */
   readonly fetchId: number | null;
+  /**
+   * True when this commit changed what a posting IS (D15a-3): a row inserted, a lifecycle event (opened, missing, closed, reopened), or a content rewrite (title,
+   * location, locations, workplace, pay, apply link, requisition id, description: every column `contentDiffers` compares). A poll that only refreshed receipts
+   * (`last_seen_at`) or a stamp is NOT a change. The `inTransaction` hook runs exactly when this is true.
+   */
+  readonly postingsChanged: boolean;
 }
 
 export type CommitResult =

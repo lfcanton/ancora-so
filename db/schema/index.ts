@@ -3,6 +3,7 @@ export * from './boards.ts';
 export * from './classificationNegatives.ts';
 export * from './classifications.ts';
 export * from './companies.ts';
+export * from './companyClusterState.ts';
 export * from './geo.ts';
 export * from './policy.ts';
 export * from './policyActivations.ts';

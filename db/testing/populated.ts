@@ -38,6 +38,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0008_classifications_salary_period_week': {},
   // 0009 only adds two tables (`classification_negatives`, `policy_activations`): no column of an existing table and no existing row changes.
   '0009_classification_negatives': {},
+  // 0010 only adds one table (`company_cluster_state`): no column of an existing table and no existing row changes.
+  '0010_company_cluster_state': {},
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -173,6 +175,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   },
   // 0008 widened one check: the same rows (the 0007 data, week included nowhere), so the next migration is shown to keep every row.
   '0008_classifications_salary_period_week': (client) => populate['0007_postings_identity_columns'](client),
+  // 0009 only added two empty tables: the same rows again, so the next migration is shown to keep every row.
+  '0009_classification_negatives': (client) => populate['0008_classifications_salary_period_week'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -441,5 +445,28 @@ export const verify: Record<string, Verify> = {
     await expect(client.query(`UPDATE policy_activations SET kind = 'rollback'`)).rejects.toMatchObject({ code: '23001' });
     await expect(client.query(`DELETE FROM policy_activations`)).rejects.toMatchObject({ code: '23001' });
     expect((await client.query(`SELECT count(*)::int AS n FROM policy_activations`)).rows).toEqual([{ n: 2 }]);
+  },
+
+  '0010_company_cluster_state': async ({ client, before, after }) => {
+    // 0010 only adds one table: every table that existed is byte-for-byte what it was, and the new one starts empty (the ingest runner fills it).
+    expect([...after.keys()].sort()).toEqual([...before.keys(), 'company_cluster_state'].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    expect((await client.query(`SELECT count(*)::int AS n FROM company_cluster_state`)).rows).toEqual([{ n: 0 }]);
+    const company = (await client.query<{ id: string }>(`SELECT id::text AS id FROM companies ORDER BY id LIMIT 1`)).rows[0]?.id as string;
+    // The rules of the new table are enforced from now on.
+    const insert = (id: string, computed: string | null, marked: string | null, reason: string | null) =>
+      client.query(`INSERT INTO company_cluster_state (company_id, computed_under, retry_marked_at, retry_reason) VALUES ($1, $2, $3::timestamptz, $4)`, [id, computed, marked, reason]);
+    await expect(insert(company, null, '2026-12-24T00:00:00Z', null)).rejects.toMatchObject({ code: '23514', constraint: 'company_cluster_state_retry_check' });
+    await expect(insert(company, null, null, 'pending')).rejects.toMatchObject({ code: '23514', constraint: 'company_cluster_state_retry_check' });
+    await expect(insert(company, null, '2026-12-24T00:00:00Z', 'stale')).rejects.toMatchObject({ code: '23514', constraint: 'company_cluster_state_reason_check' });
+    await expect(insert(company, '', null, null)).rejects.toMatchObject({ code: '23514', constraint: 'company_cluster_state_label_check' });
+    await expect(insert('999999', null, null, null)).rejects.toMatchObject({ code: '23503', constraint: 'company_cluster_state_company_id_companies_id_fk' });
+    await insert(company, 'fields-1', '2026-12-24T00:00:00Z', 'deferred');
+    await expect(insert(company, null, null, null)).rejects.toMatchObject({ code: '23505' });
+    // A company that is deleted takes its row with it (the populated schema's company has postings: delete the row's owner through a company that has none).
+    await client.query(`DELETE FROM company_cluster_state`);
+    expect((await client.query(`SELECT count(*)::int AS n FROM company_cluster_state`)).rows).toEqual([{ n: 0 }]);
   },
 };

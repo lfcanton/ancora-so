@@ -4,7 +4,7 @@ export { COMPARISON_SET_SQL, visiblePostingIdsSql } from './candidateSql.ts';
 export { ROLLOUT_ERROR_CODES, RolloutError, type RolloutErrorCode } from './errors.ts';
 export { FIELD_POLICY_FIELDS, isFieldPolicyField, type FieldPolicyField } from './fieldPolicy.ts';
 export { rulesMapper, type Mapper } from './mapper.ts';
-export { DEFAULT_BATCH_SIZE, MAX_BATCH_RETRIES, MAX_COMPLETION_PASSES, sweepVersion, type SweepCounts, type SweepOptions, type SweepOutcome, type SweepProgress, type SweepResult } from './sweep.ts';
+export { DEFAULT_BATCH_SIZE, MAX_BATCH_RETRIES, MAX_COMPLETION_PASSES, sweepVersion, type SweepCounts, type SweepOptions, type SweepOutcome, type SweepProgress, type SweepResult, type SweepScope } from './sweep.ts';
 export { toClassification, type ClassificationRow, type Mapped, type NegativeRow, type RolloutPosting } from './toClassification.ts';
 export { BOOTSTRAP_VERSION, MAX_VISIBLE_DELTA, type RolloutClient } from './types.ts';
 export { buildReport, validateVersion, type DeltaRule, type ValidationReport } from './validate.ts';

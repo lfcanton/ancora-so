@@ -40,6 +40,14 @@
  * connection, or a session-pinned one: a transaction-mode pooler (for example a Neon pooled endpoint) hands the next statement to another server session and loses
  * the lock. The sweep does not detect a pooler; D15a must give it a direct connection.
  *
+ * SCOPED TO ONE BOARD (D15a). `options.scope = { boardId }` restricts the keyset scan, the completion loop and the final `uncoveredAfter` count to the postings of
+ * that board; EVERYTHING ELSE IS THE SAME (the same locks, the same fences, the same batch transaction, the same label rules, the same result shape: the counts and
+ * `uncoveredAfter` then describe the board, not the table). The runner calls it after each committed observation, once for the active label and once per staged
+ * candidate, so a board's postings are never left without a current row (the view is fail-closed: a posting without one is invisible). The advisory lock of a scoped
+ * sweep is keyed on the version AND the board, so the four shards of one run (each sweeping other boards under the same label) never answer `busy` to each other; two
+ * sweeps of ONE board and version still exclude each other, and a scoped sweep does not exclude the full sweep of its version (both write only conditional, idempotent
+ * rows under row locks they never wait for; the worst they can do is a 40P01/40001 batch, which is retried).
+ *
  * D15a: call it from the runner after a rules or fields label changes (a candidate), and for the active label after an ingest that changed postings
  * (the same function: only the rows whose hash changed are written). It needs a connected client that is NOT inside a transaction.
  */
@@ -84,6 +92,8 @@ export interface SweepResult extends SweepCounts {
   uncoveredAfter: number | null;
   /** Batches that were retried after a deadlock or serialization failure. */
   retries: number;
+  /** True when `options.stopWhen` ended the sweep between batches (a budget, D15a-8): the batches that committed stay valid, `completed` is false and the rest is the caller's debt. */
+  deadlineReached: boolean;
 }
 
 export interface SweepProgress {
@@ -106,30 +116,47 @@ export interface SweepOptions {
   readonly signal?: AbortSignal;
   /** Called after each COMMITTED batch (progress, and the seam the tests use to stop or interleave a sweep). A throw stops the sweep; the committed batches stay. */
   readonly onBatch?: (progress: SweepProgress) => void | Promise<void>;
+  /**
+   * D15a: only the postings of this board (a positive integer, as a number or as decimal text). Absent: the whole table, as before. The counts, the completion loop and
+   * `uncoveredAfter` are then the board's own. See the header, "SCOPED TO ONE BOARD".
+   */
+  readonly scope?: SweepScope;
+  /**
+   * D15a-8: a caller's budget, as a question the sweep asks BETWEEN batches (it reads no clock itself): when it answers true the sweep stops after the batch in flight
+   * with `deadlineReached: true` and `completed: false`. The committed batches stay valid; what is left is the caller's debt (the runner's detection drain finds it).
+   */
+  readonly stopWhen?: () => boolean;
+}
+
+export interface SweepScope {
+  readonly boardId: number | string;
 }
 
 /** The advisory lock of one version's sweep, in its own namespace. Session-level (it spans the batches' transactions); `hashtextextended` gives the bigint key. */
 export const SWEEP_LOCK_SQL = `SELECT pg_try_advisory_lock(hashtextextended('ancora.sweep:' || $1::text, 0)) AS locked`;
 export const SWEEP_UNLOCK_SQL = `SELECT pg_advisory_unlock(hashtextextended('ancora.sweep:' || $1::text, 0))`;
+/** The same for a sweep scoped to one board (`$1` the version, `$2` the board id as text): its own namespace, so a scoped sweep and the full sweep of the version never share a key. */
+export const SWEEP_BOARD_LOCK_SQL = `SELECT pg_try_advisory_lock(hashtextextended('ancora.sweep.board:' || $2::text || ':' || $1::text, 0)) AS locked`;
+export const SWEEP_BOARD_UNLOCK_SQL = `SELECT pg_advisory_unlock(hashtextextended('ancora.sweep.board:' || $2::text || ':' || $1::text, 0))`;
 
 /** First statement of every batch: the table locks in the one global order (alphabetical), before any row lock. ROW EXCLUSIVE does not conflict with itself, so sweeps and inline writers never wait for each other here. */
 export const LOCK_TABLES_SQL = `LOCK TABLE classification_negatives, classifications IN ROW EXCLUSIVE MODE`;
 
 /** The next ids of the keyset scan (not locked: the batch locks them in its own transaction). */
 /** `ORDER BY p.id` is qualified on purpose: a bare `ORDER BY id` would sort by the OUTPUT column `id::text AS id`, that is, as TEXT ('10' before '9'). */
-export const KEYSET_IDS_SQL = `SELECT p.id::text AS id FROM postings p WHERE p.lifecycle <> 'closed' AND p.id > $1::bigint ORDER BY p.id LIMIT $2::int`;
+export const KEYSET_IDS_SQL = `SELECT p.id::text AS id FROM postings p WHERE p.lifecycle <> 'closed' AND p.id > $1::bigint AND ($3::bigint IS NULL OR p.board_id = $3::bigint) ORDER BY p.id LIMIT $2::int`;
 
 /** The next non-closed postings (after the cursor) with no current row of the version in either table: what the completion loop sweeps. */
 export const UNCOVERED_IDS_SQL = `
   SELECT p.id::text AS id FROM postings p
-  WHERE p.lifecycle <> 'closed' AND p.id > $1::bigint
+  WHERE p.lifecycle <> 'closed' AND p.id > $1::bigint AND ($4::bigint IS NULL OR p.board_id = $4::bigint)
     AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.posting_id = p.id AND c.version = $2::text AND c.input_hash = p.input_hash)
     AND NOT EXISTS (SELECT 1 FROM classification_negatives n WHERE n.posting_id = p.id AND n.version = $2::text AND n.input_hash = p.input_hash)
   ORDER BY p.id LIMIT $3::int`;
 
 export const COUNT_UNCOVERED_SQL = `
   SELECT count(*)::int AS n FROM postings p
-  WHERE p.lifecycle <> 'closed'
+  WHERE p.lifecycle <> 'closed' AND ($2::bigint IS NULL OR p.board_id = $2::bigint)
     AND NOT EXISTS (SELECT 1 FROM classifications c WHERE c.posting_id = p.id AND c.version = $1::text AND c.input_hash = p.input_hash)
     AND NOT EXISTS (SELECT 1 FROM classification_negatives n WHERE n.posting_id = p.id AND n.version = $1::text AND n.input_hash = p.input_hash)`;
 
@@ -328,6 +355,15 @@ const emptyCounts = (): SweepCounts => ({ seen: 0, classified: 0, pending: 0, ne
 
 export type SweepOutcome = SweepResult | { skipped: 'busy' };
 
+/** The board of a scoped sweep as decimal text (a positive integer), or null for the whole table. A value that is not one is refused before anything is written. */
+function scopeOf(scope: SweepScope | undefined): string | null {
+  if (scope === undefined) return null;
+  const { boardId } = scope;
+  const ok = typeof boardId === 'number' ? Number.isSafeInteger(boardId) && boardId >= 1 : typeof boardId === 'string' && /^[1-9][0-9]{0,18}$/.test(boardId);
+  if (!ok) throw new RolloutError('invalid_argument', 'scope.boardId must be a positive integer', { boardId: String(boardId) });
+  return String(boardId);
+}
+
 export async function sweepVersion(client: RolloutClient, options: SweepOptions): Promise<SweepOutcome> {
   const { version, places, signal } = options;
   const mapper = options.mapper ?? rulesMapper;
@@ -337,7 +373,8 @@ export async function sweepVersion(client: RolloutClient, options: SweepOptions)
   if (version !== mapper.version) throw new RolloutError('label_mismatch', `the sweep was asked to write label ${version} with a mapper whose label is ${mapper.version}: a label is written only by its own mapper`, { version, mapperVersion: mapper.version });
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH_SIZE) throw new RolloutError('invalid_argument', `batchSize must be an integer from 1 to ${MAX_BATCH_SIZE}`, { batchSize });
 
-  const locked = await client.query(SWEEP_LOCK_SQL, [version]);
+  const boardId = scopeOf(options.scope);
+  const locked = boardId === null ? await client.query(SWEEP_LOCK_SQL, [version]) : await client.query(SWEEP_BOARD_LOCK_SQL, [version, boardId]);
   if (locked.rows[0]?.locked !== true) return { skipped: 'busy' };
   const counts = emptyCounts();
   let retries = 0;
@@ -369,14 +406,16 @@ export async function sweepVersion(client: RolloutClient, options: SweepOptions)
       batches += 1;
       await options.onBatch?.({ lastId: ids[ids.length - 1] as string, batch: batches, pass, counts: structuredClone(counts) });
     };
-    const aborted = (): SweepResult => ({ ...counts, completed: false, passes, uncoveredAfter: null, retries });
+    const aborted = (deadlineReached = false): SweepResult => ({ ...counts, completed: false, passes, uncoveredAfter: null, retries, deadlineReached });
+    const mustStop = (): boolean => options.stopWhen?.() === true;
     let passes = 0;
 
     // The keyset scan.
     let cursor = '0';
     for (;;) {
       if (signal?.aborted) return aborted();
-      const ids = (await client.query(KEYSET_IDS_SQL, [cursor, batchSize])).rows.map((row) => row.id as string);
+      if (mustStop()) return aborted(true);
+      const ids = (await client.query(KEYSET_IDS_SQL, [cursor, batchSize, boardId])).rows.map((row) => row.id as string);
       if (ids.length === 0) break;
       await runBatch(ids, 0);
       cursor = ids[ids.length - 1] as string;
@@ -389,7 +428,8 @@ export async function sweepVersion(client: RolloutClient, options: SweepOptions)
       let after = '0';
       for (;;) {
         if (signal?.aborted) return aborted();
-        const ids = (await client.query(UNCOVERED_IDS_SQL, [after, version, batchSize])).rows.map((row) => row.id as string);
+        if (mustStop()) return aborted(true);
+        const ids = (await client.query(UNCOVERED_IDS_SQL, [after, version, batchSize, boardId])).rows.map((row) => row.id as string);
         if (ids.length === 0) break;
         any = true;
         await runBatch(ids, pass);
@@ -399,9 +439,9 @@ export async function sweepVersion(client: RolloutClient, options: SweepOptions)
       if (!any) break;
       passes = pass;
     }
-    const uncoveredAfter = (await client.query(COUNT_UNCOVERED_SQL, [version])).rows[0]?.n as number;
-    return { ...counts, completed: uncoveredAfter === 0, passes, uncoveredAfter, retries };
+    const uncoveredAfter = (await client.query(COUNT_UNCOVERED_SQL, [version, boardId])).rows[0]?.n as number;
+    return { ...counts, completed: uncoveredAfter === 0, passes, uncoveredAfter, retries, deadlineReached: false };
   } finally {
-    await client.query(SWEEP_UNLOCK_SQL, [version]).catch(() => undefined);
+    await (boardId === null ? client.query(SWEEP_UNLOCK_SQL, [version]) : client.query(SWEEP_BOARD_UNLOCK_SQL, [version, boardId])).catch(() => undefined);
   }
 }

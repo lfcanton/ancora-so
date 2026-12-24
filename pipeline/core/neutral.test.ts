@@ -982,3 +982,78 @@ describe('pipeline/rollout (D10c) is pure where it says so and pg-free everywher
     expect(findImpurities(ts.createSourceFile('x.ts', 'const a = new Date(); Date.now();', ts.ScriptTarget.ES2022, true))).toEqual(['new Date()', 'Date.now']);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/runner (D15a): the ingest runner is impure orchestration, but every external thing arrives through `RunnerDeps`: no `pg` (the pool is a structural interface), no
+// `node:*`, no clock, randomness, timer, environment or network of its own, and no job family named in code. ONE file is the composition root: `production.ts` may read the
+// system clock (`new Date()`) and it imports the production timers and the Postgres stores of `pipeline/etiquette` (which themselves are the only importers of `pg`).
+// `testing/` holds the rig and the recorded feeds (it reads files and imports vitest-free helpers): exempt from the family scan only, like the other `testing/` folders.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/runner (D15a) is pure where it says so and pg-free everywhere', () => {
+  const RUNNER = join(CORE, '../runner');
+  const COMPOSITION_ROOT = 'production.ts';
+  const own = sourceFilesOf(RUNNER).filter((file) => !relative(RUNNER, file).split('\\').join('/').startsWith('testing/'));
+  const names = own.map((file) => relative(RUNNER, file).split('\\').join('/'));
+  /** The directories the runner composes. Everything else (db/, lib/, scripts/, `pg`, `node:*`, `vitest`) is refused. */
+  const COMPOSED = ['claim', 'clustering', 'commit', 'core', 'adapters', 'classifier', 'etiquette', 'fields/places', 'rollout', 'scheduling'].map((dir) => join(CORE, '..', dir));
+  const runnerProblem = (file: string, name: string): string | null => {
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/runner`;
+    const target = join(file, '..', name);
+    const inside = [RUNNER, ...COMPOSED].some((dir) => !relative(dir, target).startsWith('..'));
+    return inside ? null : `${name} leaves pipeline/runner and the packages it composes`;
+  };
+
+  test('the scan covers the files of the row', () => {
+    for (const name of ['classification.ts', 'clusters.ts', 'constants.ts', 'deadline.ts', 'env.ts', 'inScope.ts', 'index.ts', 'ledger.ts', 'meter.ts', 'options.ts', 'pool.ts', 'production.ts', 'registry.ts', 'runBoard.ts', 'runShard.ts', 'sanitize.ts', 'summary.ts', 'types.ts', 'versions.ts']) expect(names, name).toContain(name);
+    expect(names.length).toBe(19);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself and the packages the runner composes (no pg, no node:*, no db/, no lib/, no scripts/)', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(runnerProblem(file, specifier.text), `${relative(RUNNER, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network (production.ts: the system clock only)', (name, file) => {
+    const allowed = name === COMPOSITION_ROOT ? ['new Date()'] : [];
+    expect(findImpurities(parse(file)).filter((pattern) => !allowed.includes(pattern))).toEqual([]);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('no "design" in the code of %s', (_name, file) => {
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('only the composition root imports the production timers and the Postgres stores', () => {
+    for (const [index, file] of own.entries()) {
+      if (names[index] === COMPOSITION_ROOT) continue;
+      parse(file).forEachChild((node) => {
+        if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)) return;
+        expect(node.moduleSpecifier.text, names[index]).not.toMatch(/realTimers|pgPermitStore|pgRobotsCacheStore/);
+      });
+    }
+  });
+
+  test('the dependency points one way: no composed package imports the runner', () => {
+    for (const dir of COMPOSED) {
+      for (const file of sourceFilesOf(dir)) {
+        parse(file).forEachChild((node) => {
+          if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) expect(join(file, '..', node.moduleSpecifier.text).startsWith(RUNNER), relative(CORE, file)).toBe(false);
+        });
+      }
+    }
+  });
+
+  test('the detector would refuse a pg import, a node module, a clock and the environment in this folder', () => {
+    expect(runnerProblem(join(RUNNER, 'runBoard.ts'), 'pg')).toMatch(/not allowed/);
+    expect(runnerProblem(join(RUNNER, 'runBoard.ts'), 'node:fs')).toMatch(/not allowed/);
+    expect(runnerProblem(join(RUNNER, 'runBoard.ts'), '../../db/schema/boards.ts')).toMatch(/leaves pipeline\/runner/);
+    expect(runnerProblem(join(RUNNER, 'runBoard.ts'), '../../scripts/ingest.ts')).toMatch(/leaves pipeline\/runner/);
+    expect(runnerProblem(join(RUNNER, 'runBoard.ts'), '../claim/claimBoards.ts')).toBeNull();
+    expect(findImpurities(ts.createSourceFile('x.ts', 'const a = new Date(); Date.now(); process.env.X; setTimeout(f, 1); fetch(u); AbortSignal.timeout(5);', ts.ScriptTarget.ES2022, true))).toEqual(
+      expect.arrayContaining(['new Date()', 'Date.now', 'process.env', 'setTimeout', 'fetch()', 'AbortSignal.timeout']),
+    );
+  });
+});

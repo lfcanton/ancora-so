@@ -5410,3 +5410,105 @@ Replayed all 939 recorded postings through the Builder's adapter-backed fixture,
 - **Real data.** 939 real postings of the five ATS: 25 classified (24 `product`, 1 `systems`), 12 pending, 902 negative, 25 visible, replay writes nothing; counts on a non-gold sample, NOT precision or recall (backlog 229). Cost on a 99,534-posting fixture: sweep 12.5 s, replay 1.0 s, validate 0.27 s, activate 0.27 s (local Postgres, no network latency).
 - **Open by design.** Evidence stays synthetic until D11b (no real activation in production before the eval harness: AC-Q3); symmetric 5 % delta; direct connection needed for the sweep lock (Neon pooler unverified); the Lead did not re-run Codex after the last small fix (the fix has its own two-connection tests and mutation checks, and the Lead re-ran lint, typecheck, unit and full DB suites).
 - **Commands (Lead, final tree).** See the commit message; Builder: lint 0 warnings, typecheck, 213 files / 10,888 passed, stories 50 of 50, DB 26 files / 975 passed.
+
+## Row D15a (Checker, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Passed, zero lint warnings. |
+| `npm test -- --maxWorkers=2` | 214 files passed, 10,987 tests passed, 1 skipped. |
+| `npm run check:stories` | 50 of 50. |
+| `npm run test:db` | First full run 1,086 passed, 1 failed at the runner's unfiltered `pg_locks` assertion. Targeted runner and activation rerun passed all 91. Second full run passed all 1,087 in 29 files, including migration 0010 from empty and populated databases and down/up. |
+| Scratch PostgreSQL 17 probes through the repo launcher | Five recorded feeds with fake HTTP and production robots/permits, database replay with `xmin`, lifecycle edits, 5,000 postings, real connection termination, overlapping writers, and fault and timing probes. All owned servers and scratch databases were cleaned up. |
+
+### Real-data results
+
+Five healthy commits inserted 25 postings. After the ordinary stage and bootstrap activation with fixture evidence, four were classified and visible, one was pending, and 20 were negative. All five boards released their leases and had zero consecutive failures and not-found counts.
+
+| ATS | Tier | Postings | Classified / pending / negative | Visible | Feed requests, first / repeat | Runner SQL, first / repeat | SQL with production permits/robots, first / repeat |
+|---|---|---:|---|---:|---|---|---|
+| Greenhouse | active | 7 | 4 / 1 / 2 | 4 | 8 / 1 | 45 / 31 | 147 / 48 |
+| Lever | watching | 4 | 0 / 0 / 4 | 0 | 1 / 1 | 42 / 29 | 48 / 46 |
+| Ashby | watching | 6 | 0 / 0 / 6 | 0 | 1 / 1 | 42 / 29 | 48 / 46 |
+| Recruitee | watching | 6 | 0 / 0 / 6 | 0 | 1 / 1 | 42 / 29 | 48 / 46 |
+| Personio | watching | 2 | 0 / 0 / 2 | 0 | 1 / 1 | 42 / 29 | 48 / 46 |
+
+- Runner-only SQL counts include six statements of empty-shard overhead. The first runner-only poll used an active rules mapper. The production-wiring first polls ran at bootstrap with a cold robots cache and a 1 s Crawl-delay. The repeats ran after activation and robots-cache expiry. The five first feeds used 283,274 body bytes plus five robots requests. Local first-poll times including production etiquette were 59–339 ms, with a fake clock for request spacing. These timings do not estimate network latency.
+- The five multi-location postings each kept one cluster key across their locations. In the concurrent run, Ashby ids ending in `2245`, `66f6`, and `5caf` had keys `c5`, `c6`, and `c2`. Recruitee ids `2170673` and `2548951` had `c12` and `c11`. All 25 open rows had a key.
+- Same-poll replay reported five `alreadyApplied` with zero lifecycle and classification writes. The four observation/classification tables and `robots_cache` kept their rows and `xmin`. See D15a-6 for the three tables that changed. New-poll replay refreshed receipts and produced zero lifecycle transitions. In the next three Lever polls, adding one id and removing one produced one insert and one miss, then one closure, then a logged reopening with the same database id, previous state `closed` and `awayMs = 270000000`.
+- 25 vs. 5,000 postings on one Lever-shaped board with active and candidate mappers took 60 vs. 265 runner statements and 53 ms vs. 3.26 s locally. The larger run wrote 10,000 outcomes with no uncovered rows. Commit and sweep writes were batched.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15a-1 | must | `pipeline/runner/runBoard.ts:80`, `pipeline/runner/runShard.ts:112` | **A recoverable release error leaves a lease set on clean exit.** One failed token release was swallowed, then the shard dropped that token from its final cleanup. The summary returned while the board still belonged to the finished run. Keep the token pending until its release is confirmed. |
+| D15a-2 | must | `pipeline/runner/runBoard.ts:123`, `pipeline/runner/runBoard.ts:132`, `pipeline/etiquette/guardedFetch.ts:254` | **HTTP can start after lease expiry.** The lease clock is read before Greenhouse's awaited known-postings query, and the relative timer is started using that old remainder. An injected DB delay past a three-minute lease let the real adapter send all eight recorded feed requests before the commit fence returned `stale_lease`. Recheck the deadline at dispatch, including details, retries, redirects and permit waits. |
+| D15a-3 | must | `pipeline/runner/runBoard.ts:206`, `pipeline/runner/runBoard.ts:213`, `pipeline/runner/clusters.ts:41` | **A commit can leave an incorrect visible cluster with no retry debt.** Starting with two visible postings sharing one apply target and key, I changed only the second apply URL and interrupted between commit and mark. Both remained visible with the old shared key, the existing company state stayed clean, and the next completed 500 observation still did zero recomputes. A later healthy poll repaired the split. Persist the debt atomically with the observation or make this gap independently detectable. |
+| D15a-4 | must | `pipeline/runner/runBoard.ts:287`, `pipeline/runner/runBoard.ts:299`, `pipeline/runner/summary.ts:65` | **A busy scoped sweep looks complete and leaves no scheduled classification repair.** Holding the real scoped advisory lock through the runner's attempt left one current row missing while the summary said `uncoveredAfter: 0`, `failed: 0`. After lock release the immediate next shard claimed nothing and the gap remained. Report busy and incomplete work distinctly and retain board/version repair debt through the next shard even when the board is not due. |
+| D15a-5 | must | `pipeline/runner/versions.ts:44`, `pipeline/runner/versions.ts:66`, `pipeline/runner/runShard.ts:69` | **Staging during a run can miss a newly committed posting.** I completed a real global candidate sweep during the feed call, then let that feed add a posting. The pointer stayed still, so the cached target list omitted the candidate and validation ended with one missing row. The same selection silently omits overflow from the summary. Refresh staging membership independently of pointer changes and surface any staged targets the runner cannot sweep. |
+| D15a-6 | must | `pipeline/runner/runBoard.ts:147`, `pipeline/runner/runBoard.ts:202`, `pipeline/runner/clusters.ts:21` | **An already-applied poll rewrites durable state (AC-P4).** All five exact poll replays reached HTTP and five unconditional cluster marks/recomputes. The `company_cluster_state` rows changed. With real Crawl-delay the permit gap rows changed too, and the replay claim/release changed board `xmin`. Distinguish a fully settled poll from one with repair debt and short-circuit before new request-side effects where the poll is already known. |
+| D15a-7 | must | `pipeline/runner/runBoard.ts:153`, `pipeline/runner/runBoard.ts:197`, `pipeline/runner/production.ts:63`, `pipeline/runner/summary.ts:55` | **Rate-limit reporting loses the board park and robots 429s.** A feed 429 with 30 h Retry-After scheduled the full delay but the summary gave only a generic failed outcome and one rate-limit count, with no board park. A robots 429 parked the host for four hours and reported zero rate limits. A headerless feed 429 also applied only the guard's one-minute host floor while dropping the classifier's longer `parkHost` decision. |
+| D15a-8 | must | `pipeline/runner/runShard.ts:40`, `pipeline/runner/runShard.ts:125`, `pipeline/runner/runBoard.ts:292`, `pipeline/clustering/recompute.ts:174` | **The 15-minute budget stops dispatch but cannot bound the shard.** With an injected elapsed time of 16 minutes after commit the runner still began the sweep and recompute. A real advisory-lock wait returned after 281 ms with a 100 ms scaled budget. Classification batches, company lock waits and DB cleanup have no remaining-budget bound. Preserve the committed observation and retry unfinished phases durably. |
+| D15a-9 | must | `pipeline/runner/summary.ts:55`, `pipeline/runner/summary.ts:64`, `pipeline/runner/constants.ts:38` | **The summary counts phases as extra boards and drops reopening events.** A board with a failed post-commit sweep appears in both `committed` and `failed`, breaking the required one-board accounting. On a 500-posting feed, 201 postings closed and returned on healthy polls. The counter reported 201 reopenings but the log contained only 200, contrary to AC-F4 and the row's explicit event requirement. |
+| D15a-10 | should | `pipeline/runner/runBoard.ts:148`, `pipeline/runner/runBoard.ts:155`, `pipeline/runner/runShard.db.test.ts:367`, `pipeline/rollout/activate.db.test.ts:610` | **Grouped follow-ups.** An unexpected adapter throw is reported and leaves the poll due, with no fetch row or backoff. The shipped adapters return typed outcomes for ordinary HTTP, transport and parse errors, so I would keep this separate from source-health failures and track repeat operational errors. A constructed `ok` result without a body can reach a second dereference after the classifier handled it. Scope the runner's advisory-lock assertion to its own database and lock key. The D10c refresh assertion is a test race: both waiters are released at the switch and `SKIP LOCKED` may exhaust its passes before the editor commits. The activation fence and fail-closed read still hold. |
+
+### Checked and fine
+
+- Two concurrent claimers fetched and committed each board once. Expired and superseded tokens could not commit or release a successor's lease. An actual PostgreSQL connection termination during a fetch-row insert rolled back that observation, released its lease, and left the other board committed. Budget and caller abort returned unstarted leases in the normal cleanup case.
+- A runner, full sweep and activation interleaving completed without a deadlock and left the active label fully covered. The complete suite also exercised D5b's content-before-presence path against full and scoped sweeps. Reserved or mismatched mapper labels were refused. On rollback, the retired label silently went from full coverage to one missing row after a normal insert. Rollback refused with `incomplete_coverage` and succeeded after a manual sweep. That is sufficient for data integrity under C6 and means immediate rollback readiness is not maintained.
+- The view hid postings without a matching current version and hash, and enforced healthy-board freshness in the randomized suite. Once recorded, cluster retry marks survived deferred rows and ordinary recompute errors. Clustering uses the rules-classified work mode.
+- No transaction spanned HTTP in the production wiring. In a one-worker Greenhouse run, all nine actual fake HTTP dispatches, including robots, index and seven details, saw zero other open transactions in the test database. Claim and known-postings work ended before adapter dispatch, and permit acquisition ended before HTTP. The other phases were DB-only. The fake wire confirmed a permit, the configured UA, 1 s gaps between Greenhouse feed requests and a full Retry-After park. Existing etiquette tests covered host pinning, per-host limits, redirects, robots denial and retries.
+- CLI tests passed with one JSON line, fake HTTP and local PostgreSQL. Pure host checks accepted localhost, IPv4 loopback, IPv6 loopback and an in-repo Unix socket. They refused a Neon-form host, a loopback look-alike, an empty URL and a malformed URL without connecting. The suite exercised summary redaction and confirmed the runner does not read environment variables.
+
+**Verdict BLOCKED.** D15a-1 through D15a-9 require fixes. D15a-10 is a grouped should.
+
+## Row D15a (Re-check, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint`, `npm run typecheck -- --incremental false`, `npm run check:stories` | Passed. Zero lint warnings, 50 of 50 stories. |
+| `npm test -- --maxWorkers=2 --reporter=dot` | 214 files, 11,005 passed, 1 skipped. |
+| `npm run test:db -- --reporter=dot` twice | 31 files and 1,130 tests passed each time. Migration 0010 passed empty, populated and down/up checks. |
+| Targeted database suite and inline PostgreSQL probes | 223 targeted tests passed. Independent runs used recorded ATS bodies, fake HTTP, real PostgreSQL locks, statement cancellation, a child-process kill, injected clocks and `EXPLAIN ANALYZE`. |
+
+### Original musts
+
+| ID | Result | Evidence |
+|---|---|---|
+| D15a-1 | Fixed | One release error retried successfully. Persistent release errors reported `[1, 2]`, with both leases still set. |
+| D15a-2 | Not fixed | Greenhouse sent zero requests after the delayed known-postings query and stopped after three dispatches in the mid-details test. The production robots path still dispatched after lease expiry. See findings. |
+| D15a-3 | Fixed | Killed the ingest child with `SIGKILL` just after `COMMIT`. The changed apply URL and the retry mark survived. The next shard split `c1,c1` into `c1,c2` even with a feed 500. An identical later poll preserved the cluster-state row and its `xmin`. |
+| D15a-4 | Fixed | Real advisory and row locks produced separate busy and incomplete reports. A mapper fault produced a failed report. The next shard repaired each gap with zero boards claimed. |
+| D15a-5 | Fixed | Staged five candidates during a feed call. The shard swept the three within the cap and reported both remaining labels. The swept labels had zero uncovered rows. |
+| D15a-6 | Fixed | All five same-ID replays made zero feed or robots requests. All 26 public tables preserved their rows and `xmin`, with board comparison excluding the three transient lease fields and board `xmin`. Five real Crawl-delay permit rows and the robots cache stayed intact. |
+| D15a-7 | Not fixed | Ordinary feed and robots 429s counted. PostgreSQL cancellation after an observed feed 429 erased the count and the park from the summary. See findings. |
+| D15a-8 | Not fixed | Budget expiry immediately after commit prevented both phases in the focused suite. A real lock on the cluster-state row let the drain start an entire recompute after expiry. See findings. |
+| D15a-9 | Fixed | Busy, incomplete and failed sweeps preserved one terminal state per claimed board. A separate 450-posting replay closed and reopened 201 postings and logged all 201 distinct events. |
+
+### New risks and recorded feeds
+
+- The hook's atomic rollback is correct. Cancelling its blocked marker insert rolled back the receipt and postings, reported the board failed and let the next shard commit the observation. Eight three-way interleavings of the real D5b writer, scoped sweep and activation completed with no deadlocks, sweep retries or uncovered active rows. The rollout version guard passed. A standalone company-lock timeout deferred the work and restored `lock_timeout` to `0`.
+- An idle shard repaired a stale key and advanced `computed_under` with no board due. The bounded drain can leave keys stale until a company gets its turn. The mixed-outcome gap query used the outcome indexes and took 22 ms at 5,000 postings and 238 ms at 100,000. With four shards, one measured shard took 11 ms and 63 ms respectively. The 25-board cap bounds repairs. The lookup still scans the postings for each label and drain pass. The 5,000-posting ingest used 291 SQL statements and took 2.9–3.9 s locally.
+- Greenhouse, Lever, Ashby, Recruitee and Personio inserted 7, 4, 6, 6 and 2 postings. After fixture activation the 25 were four classified and visible, one pending and 20 negative. Ashby multi-location IDs ending `2245`, `66f6` and `5caf` had keys `c15`, `c16` and `c13`. Recruitee IDs `2170673` and `2548951` had `c19` and `c18`. No fake HTTP dispatch saw an ingest transaction open. Beyond shard overhead, SQL per board for first poll, identical new poll and same-ID replay was 45/24/2 for Greenhouse and 42/22/2 for each other ATS. Each replay made zero requests.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15a-2 | must | `pipeline/runner/production.ts:63`, `pipeline/runner/runBoard.ts:127` | The shared robots fetcher bypasses the absolute dispatch check. Advancing the clock when a real cold-cache query returned produced a robots dispatch 60 s after lease expiry. A scaled run with a real 970 ms PostgreSQL delay and a 230 ms app/DB clock offset sent robots and feed requests 133 ms and 153 ms after expiry, then returned `staleLease`. The feed check's 30 s commit margin and 20 s request allowance assume the two clocks agree within their combined window. |
+| D15a-7 | must | `pipeline/runner/runBoard.ts:199`, `pipeline/runner/runShard.ts:163` | With a real Lever adapter and PostgreSQL permits, a headerless 429 set the two-hour host park. Cancelling the receipt insert while it waited on a real table lock produced a failed board with `requests: 0`, `rateLimited: 0` and no feed park in the summary. The thrown-board path discards the board's fetch meter and park records. |
+| D15a-8 | must | `pipeline/runner/runShard.ts:180`, `pipeline/runner/clusters.ts:89`, `pipeline/runner/clusters.ts:120` | The drain's marker upsert can wait without a lock timeout. With a 120 ms shard budget and zero boards claimed, releasing its real row lock after expiry let the drain issue eight fresh statements, including `BEGIN`, the company lock, posting reads and settlement. That exceeds the allowance of one already-running statement plus lease cleanup. A timed-out company lock did reset the session in the ordinary path. The drain swallows a failed `RESET`, and settlement runs after the timeout is removed. |
+| D15a-10 | should | `pipeline/runner/runBoard.ts:145`, `pipeline/runner/runBoard.ts:160` | Grouped follow-ups. Track recurring unexpected adapter throws and the malformed `ok` result without a body. The targeted and full runs passed the repaired lock assertion and D10c refresh test. |
+
+**Verdict BLOCKED.** D15a-2, D15a-7 and D15a-8 remain open under J117.
+
+## Row D15a (Lead acceptance, 2026-12-24)
+
+**Verdict: ACCEPTED** by the Lead under founder decision J117. One full Codex review (BLOCKED, 9 musts), one fix round, one Codex re-check (BLOCKED on three real gaps: the shared robots fetcher bypassed the lease deadline, a thrown board lost its 429 meter and park, the drain started a recompute after the budget), then ONE small targeted fix decided by the Lead (D10c precedent: real faults, not synthetic inputs) and verified by the Lead's own full runs. J88 (UTC): build 02:50 to 04:00; Codex full check 04:05 to 04:20; fix round and the targeted fix 04:20 to 05:30; Codex re-check about 05:00 to 05:15; about 3.5 h, 5 threads. Built: `pipeline/runner/` (`runBoard`, `runShard`, summary, deadline fetch on the lease's own clock, durable cluster debt written inside the commit transaction via `CommitInput.inTransaction`, scoped per-board sweep, detection drains, budgeted post-commit phases), `scripts/ingest.ts`, migration 0010 `company_cluster_state`, small tested edits in `pipeline/commit/` and `pipeline/rollout/`. C6 amendment bj, architecture §3 and runner notes, backlog 235.
+- **Real data.** Five recorded feeds through the runner on local PostgreSQL with fake HTTP: 25 postings inserted, classified, 4 visible after fixture activation (a count, NOT quality); first poll 42 to 45 statements per board, repeat 22 to 24, already-applied replay 2 statements and 0 requests; 5,000 postings cost about 0.04 statements each.
+- **Open by design (backlog 235).** Neon, pooler, real durations against the 15 min budget unmeasured; an unexpected adapter throw is retried every run; app/DB clock drift over a long run is covered only by the 30 s margin; the Lead did not re-run Codex after the last small fix (it has its own fault tests and mutation checks; the Lead re-ran lint, typecheck, 11,010 unit tests, 32 DB files / 1,137 tests).

@@ -617,7 +617,13 @@ describe('D10c-1: the gate is fenced through the commit', () => {
     expect(result).toMatchObject({ previous: 'v1', version: 'v2' });
     expect(result.report.visible).toEqual({ baseline: N, candidate: N }); // the numbers the gate read are the numbers at commit
     expect(await edit).toBe('edited');
-    expect(await refresh).toMatchObject({ completed: true });
+    // The refresh and the editor are both released at the switch. `SKIP LOCKED` never waits for a row (D10c-9): if the sweeper reaches the edited row before the editor has
+    // committed, it SKIPS it and REPORTS it (`skippedLocked`, `uncoveredAfter: 1`, completed false); if the editor won, it is covered. Either is the documented outcome, so
+    // the test asserts exactly that and then lets one more sweep of v1 finish the repair (the next run's job).
+    const refreshed = (await refresh) as unknown as { completed: boolean; uncoveredAfter: number | null; skippedLocked: number };
+    if (refreshed.completed) expect(refreshed).toMatchObject({ uncoveredAfter: 0 });
+    else expect(refreshed).toMatchObject({ uncoveredAfter: 1, skippedLocked: expect.any(Number) });
+    expect(await sweepVersion(client, { version: 'v1', places, mapper: { version: 'v1', map: rulesMapper.map } })).toMatchObject({ completed: true, uncoveredAfter: 0 });
     // after the activation: v2 has no current row for the edited posting, so the view hides it (fail closed), and v1's refresh covered v1 only
     expect((await pointer(client)).version).toBe('v2');
     expect((await client.query(`SELECT 1 FROM visible_postings WHERE posting_id = 1`)).rows).toEqual([]);

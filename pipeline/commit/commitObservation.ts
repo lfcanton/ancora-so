@@ -295,6 +295,7 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
   let updated = 0;
   let counts: EventCounts = { opened: 0, missing: 0, closed: 0, reopened: 0 };
   let events: CommittedResult['events'] = [];
+  let postingsChanged = false;
   if (mode !== 'none') {
     const unchanged = input.unchanged ?? [];
     // Presence of an unchanged posting is a listing like any other (`listed: true`): last_seen_at, the miss rule and a reopen from `missing` follow.
@@ -320,6 +321,7 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
       await expectRows(query, statement.text, statement.values, rows.length, 'the posting insert');
     }
     events = plan.events;
+    postingsChanged = writes.inserts.length > 0 || withContent.length > 0 || plan.events.length > 0;
     inserted = writes.inserts.length;
     updated = writes.updates.length;
     counts = plan.counts;
@@ -331,6 +333,9 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
   Object.assign(columns, suspectCacheColumns(board, cache));
   const update = buildBoardUpdate(input.boardId, columns);
   if (update !== null) await expectRows(query, update.text, update.values, 1, 'the board update');
+
+  // A duty that must be durable with the observation (D15a-3): inside the transaction, only when a posting changed.
+  if (postingsChanged && input.inTransaction !== undefined) await input.inTransaction({ query });
 
   // The fence again at the final write: the row is still locked, so only the clock can have moved.
   const lease = await query('SELECT lease_owner, lease_token::text AS lease_token, lease_until FROM boards WHERE id = $1', [input.boardId]);
@@ -344,7 +349,7 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
     await expectRows(query, 'UPDATE boards SET lease_owner = NULL, lease_token = NULL, lease_until = NULL WHERE id = $1', [input.boardId], 1, 'the lease release');
   }
 
-  return { status: 'committed', outcome: classification.outcome, acceptedSuspect, lifecycle: { mode, inserted, updated, counts }, events, boardPatchMeta: meta, fetchId };
+  return { status: 'committed', outcome: classification.outcome, acceptedSuspect, lifecycle: { mode, inserted, updated, counts }, events, boardPatchMeta: meta, fetchId, postingsChanged };
 }
 
 /**
