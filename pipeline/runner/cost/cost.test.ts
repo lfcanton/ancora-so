@@ -5,7 +5,11 @@ import { MAX_DETAILS_PER_RUN, MIN_REQUEST_GAP_MS } from '../../adapters/workday/
 import { WORKDAY_MAX_PAGES, WORKDAY_MAX_RERUNS, WORKDAY_MAX_TOTAL, WORKDAY_PAGE_SIZE } from '../../adapters/workday/paging.ts';
 import { DEFAULT_ETIQUETTE } from '../../etiquette/policy.ts';
 import { shardOf } from '../../claim/shard.ts';
-import { DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, PERMITS_PER_HOST, WORKDAY_GAP_MS } from './constants.ts';
+import { ASSUMED_REQUEST_MS, DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, MIN_SHARDS_WHILE_OVERFLOW, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, PROCESSING_OVERHEAD_MS, SKIP_AHEAD_WINDOW, WORKDAY_GAP_MS } from './constants.ts';
+import { isIndexThenDetail } from '../testing/indexThenDetail.ts';
+import { DETAIL_TIME_MARGIN_MS } from '../../adapters/workday/slice.ts';
+import { DETAIL_TIME_MARGIN_MS as GREENHOUSE_MARGIN_MS } from '../../adapters/greenhouse/adapter.ts';
+import { SLICE_GRACE_MS } from '../constants.ts';
 import { DEFAULT_COSTS, defaultCostOf, estimateBoardCost, NO_HISTORY, summariseDurations, type CostHistory } from './estimate.ts';
 import { assignShards, planShards } from './plan.ts';
 import { makespanMs, planWave, type PlannedBoard } from './schedule.ts';
@@ -177,10 +181,15 @@ describe('planWave: the boards of one wave, from the most overdue first', () => 
     expect(small.admitted).toHaveLength(216); // 4 workers x 540 s / 10 s
   });
 
-  test('the wave is always a PREFIX of the order: the claim takes the head of the due order', () => {
+  test('D15c: a board that does not fit no longer ends the wave: the cheap boards of ITS OWN CLASS behind it are admitted, and it stays due (its place is kept: it is held, not run)', () => {
     const boards = [board(1, 'recruitee', 10_000), board(2, 'recruitee', 500_000), board(3, 'recruitee', 1_000)];
     const plan = planWave(boards, { ...base, remainingMs: 5 * MINUTE });
-    expect(plan.admitted.map((b) => b.id)).toEqual([1]); // board 2 does not fit 270 s; board 3 is NOT taken ahead of it
+    expect(plan.admitted.map((b) => b.id)).toEqual([1, 3]); // board 2 does not fit 270 s: board 3, of the same class, goes past it
+    expect(plan.claimCount).toBe(3); // the claim takes the PREFIX of 3: board 2 is inside it and is HELD
+    // the D15b rule is still there behind the switch (the simulation compares with it): the longest prefix
+    const old = planWave(boards, { ...base, remainingMs: 5 * MINUTE, skipAheadWindow: 0, minSliceMs: Number.POSITIVE_INFINITY });
+    expect(old.admitted.map((b) => b.id)).toEqual([1]);
+    expect(old.claimCount).toBe(1);
   });
 
   test('a dear board that fits the limit is admitted, and the cheap ones go beside it on the other workers', () => {
@@ -212,6 +221,155 @@ describe('planWave: the boards of one wave, from the most overdue first', () => 
   test('the per-wave cap (the claim policy\'s maxBoards) is a hard bound', () => {
     const boards = Array.from({ length: 10 }, (_, index) => board(index + 1, 'recruitee', 1_000));
     expect(planWave(boards, { ...base, remainingMs: 15 * MINUTE, maxBoards: 3 }).admitted).toHaveLength(3);
+  });
+});
+
+describe('planWave, D15c: skip ahead over a bounded window and admit a never-fetched index-then-detail board with the time that is left', () => {
+  const base = { workers: 4, shardCount: 4, budgetMs: 15 * MINUTE, maxBoards: 60, isIndexThenDetail };
+  const ranked = (id: number, ats: string, costMs: number, rank: number, extra: Partial<PlannedBoard> = {}): PlannedBoard => ({ ...board(id, ats, costMs), rank, ...extra });
+  const candidate = (id: number, ats: string, costMs: number, host = `${ats}-${id}.example`): PlannedBoard => ({ ...board(id, ats, costMs, host), rank: 2, neverHealthy: true });
+
+  test('STARVATION: a dear ACTIVE board at the head that does not fit is NOT overtaken by a candidate; a dear CANDIDATE at the head does not block the cheap candidates behind it', () => {
+    // 5 minutes left: the dear active board (500 s) does not fit 270 s. The cheap candidates behind it must wait: it goes first in the next run (a fresh budget holds it).
+    const activeHead = [ranked(1, 'recruitee', 500_000, 0), ranked(2, 'recruitee', 1_000, 2), ranked(3, 'recruitee', 1_000, 2)];
+    expect(planWave(activeHead, { ...base, remainingMs: 5 * MINUTE }).admitted).toEqual([]);
+    // a cheap board of its own class behind it may go past it
+    const sameClass = [ranked(1, 'recruitee', 500_000, 0), ranked(2, 'recruitee', 1_000, 0), ranked(3, 'recruitee', 1_000, 2)];
+    expect(planWave(sameClass, { ...base, remainingMs: 5 * MINUTE }).admitted.map((b) => b.id)).toEqual([2]);
+    // a dear CANDIDATE (not an index-then-detail one, so no slice) does not block the cheap candidates behind it
+    const candidateHead = [ranked(1, 'recruitee', 500_000, 2), ranked(2, 'recruitee', 1_000, 2), ranked(3, 'recruitee', 1_000, 2)];
+    const plan = planWave(candidateHead, { ...base, remainingMs: 5 * MINUTE });
+    expect(plan.admitted.map((b) => b.id)).toEqual([2, 3]);
+    expect(plan.claimCount).toBe(3);
+    // and in a FRESH run the dear head fits (capped at 90 % of the budget): no board starves
+    expect(planWave(activeHead, { ...base, remainingMs: 15 * MINUTE }).admitted[0]?.id).toBe(1);
+  });
+
+  test('a never-fetched index-then-detail board that is not admitted blocks nobody, whatever its class; a dear board of another kind in a lower class still blocks the classes after it', () => {
+    const itdWatching = [{ ...ranked(1, 'greenhouse', 753_000, 1), neverHealthy: true }, ranked(2, 'recruitee', 1_000, 2)];
+    expect(planWave(itdWatching, { ...base, remainingMs: 100_000 }).admitted.map((b) => b.id)).toEqual([2]); // 70 s of limit: below the minimum slice
+    const dearWatching = [ranked(1, 'recruitee', 753_000, 1), ranked(2, 'recruitee', 1_000, 2)];
+    expect(planWave(dearWatching, { ...base, remainingMs: 100_000 }).admitted).toEqual([]);
+  });
+
+  test('the window is bounded: after the first board that does not fit, only SKIP_AHEAD_WINDOW boards are looked at', () => {
+    expect(SKIP_AHEAD_WINDOW).toBe(25);
+    const boards = [ranked(1, 'recruitee', 500_000, 0), ...Array.from({ length: 40 }, (_, index) => ranked(index + 2, 'recruitee', 1_000, 0))];
+    const plan = planWave(boards, { ...base, remainingMs: 5 * MINUTE });
+    expect(plan.admitted.map((b) => b.id)).toEqual(Array.from({ length: 25 }, (_, index) => index + 2));
+    expect(plan.claimCount).toBe(26);
+    expect(planWave(boards, { ...base, remainingMs: 5 * MINUTE, skipAheadWindow: 3 }).admitted).toHaveLength(3);
+  });
+
+  test('the registry flag decides what is index-then-detail: Greenhouse and Workday, never a retyped list', () => {
+    expect(['greenhouse', 'workday'].map(isIndexThenDetail)).toEqual([true, true]);
+    expect(['lever', 'ashby', 'recruitee', 'personio', 'nobody'].map(isIndexThenDetail)).toEqual([false, false, false, false, false]);
+    // a never-fetched Lever board that does not fit is NOT sliced: one request returns everything, there is nothing to stop politely
+    const lever: PlannedBoard = { ...candidate(1, 'lever', 600_000, 'api.lever.co') };
+    expect(planWave([lever], { ...base, remainingMs: 5 * MINUTE }).admitted).toEqual([]);
+  });
+
+  test('SLICE: a never-fetched Greenhouse board that does not fit its 753 s is admitted with the time that is left, priced at that time, once the minimum slice is there', () => {
+    const gh = candidate(1, 'greenhouse', 753_000, 'boards-api.greenhouse.io');
+    const at = (remainingMs: number) => planWave([gh], { ...base, remainingMs });
+    // 3.5 minutes left: the limit is 210 s - 30 s = 180 s = exactly the minimum slice
+    const plan = at(3.5 * MINUTE);
+    expect(plan.admitted).toHaveLength(1);
+    expect(plan.admitted[0]?.costMs).toBe(180_000);
+    expect(plan.slicedIds).toEqual([1]);
+    expect(plan.sliceEndMs).toBe(180_000);
+    expect(plan.estimatedMs).toBe(180_000);
+    expect(plan.estimatedMs).toBeLessThanOrEqual(plan.limitMs);
+    // one second less: not admitted
+    expect(at(3.5 * MINUTE - 1_000).admitted).toEqual([]);
+    // 10 minutes left: priced at the time left (570 s), below its 753 s estimate
+    expect(at(10 * MINUTE).admitted[0]?.costMs).toBe(10 * MINUTE - 30_000);
+    // a fresh run: it fits at its full price (753 s of 870 s), so it is NOT a slice
+    const fresh = at(15 * MINUTE);
+    expect(fresh.admitted[0]?.costMs).toBe(753_000);
+    expect(fresh.slicedIds).toEqual([]);
+    // a Greenhouse board with a history (healthy before) keeps the old rule: it fits or it waits
+    expect(planWave([{ ...gh, neverHealthy: false }], { ...base, remainingMs: 5 * MINUTE }).admitted).toEqual([]);
+    // the rule is switched off with the minimum at infinity (the D15b behaviour the simulation compares with)
+    expect(planWave([gh], { ...base, remainingMs: 5 * MINUTE, minSliceMs: Number.POSITIVE_INFINITY }).admitted).toEqual([]);
+  });
+
+  test('SLICE: the slice is placed AFTER the boards at full price and ends with THEIR wave: it takes no worker slot from a board the wave could finish and never makes the wave longer', () => {
+    const gh = candidate(1, 'greenhouse', 753_000, 'boards-api.greenhouse.io');
+    // three 10-minute Workday active boards (three tenants) and one 100 s board, 12 minutes left: the fourth worker is free from 100 s. The candidate does not fit at its full price there (100 + 753 s is more than the
+    // 12 minutes less the safety margin that the wave may take), so it rides that worker as a SLICE, priced at the time until the wave of the others ends (600 - 100 s), and the wave is no longer than it was.
+    const wd = (id: number): PlannedBoard => ranked(id, 'workday', 600_000, 0, { host: `t${id}.wd3.myworkdayjobs.com` });
+    const plan = planWave([wd(2), wd(3), wd(4), ranked(5, 'recruitee', 100_000, 0), gh], { ...base, remainingMs: 12 * MINUTE });
+    expect(plan.admitted.map((b) => b.id)).toEqual([2, 3, 4, 5, 1]);
+    expect(plan.slicedIds).toEqual([1]);
+    expect(plan.admitted[4]?.costMs).toBe(500_000);
+    expect(plan.sliceEndMs).toBe(600_000);
+    expect(plan.estimatedMs).toBe(600_000);
+    // first in the due order it starts at 0 and fits at its full price: it is not a slice
+    const first = planWave([gh, wd(2)], { ...base, remainingMs: 15 * MINUTE });
+    expect(first.admitted.map((b) => b.id)).toEqual([1, 2]);
+    expect(first.slicedIds).toEqual([]);
+    // behind enough cheap boards to keep every worker busy until the end of the wave there is NO room for a slice: they finish first, the next wave decides
+    const busy = [...Array.from({ length: 8 }, (_, index) => ranked(index + 10, 'recruitee', 100_000, 0)), { ...gh, id: 1 }];
+    const busyPlan = planWave(busy, { ...base, remainingMs: 15 * MINUTE });
+    expect(busyPlan.slicedIds).toEqual([]);
+    expect(busyPlan.admitted).toHaveLength(8);
+    // a wave with NO board at full price: the slice runs until the limit (the budget left minus the safety)
+    const alone = planWave([candidate(1, 'greenhouse', 753_000, 'boards-api.greenhouse.io'), candidate(2, 'greenhouse', 753_000, 'boards-api.greenhouse.io')], { ...base, remainingMs: 8 * MINUTE });
+    expect(alone.admitted.map((b) => b.id)).toEqual([1]); // ONE Greenhouse board at a time per shard (the shared host's permit, 4 shards): the second would start at the limit
+    expect(alone.sliceEndMs).toBe(8 * MINUTE - 30_000);
+  });
+
+  test('SLICE: the shared host is in the price: with 8 shards a Greenhouse request takes twice as long, so the same time holds half the work and the board ends AT the end of its slice, not after it', () => {
+    const gh = candidate(1, 'greenhouse', 753_000, 'boards-api.greenhouse.io');
+    const plan = planWave([gh], { ...base, shardCount: 8, remainingMs: 10 * MINUTE });
+    expect(plan.admitted[0]?.costMs).toBe((10 * MINUTE - 30_000) / 2);
+    expect(plan.estimatedMs).toBe(10 * MINUTE - 30_000);
+  });
+
+  test('a slice and a held board together: the claim takes the prefix up to the last admitted board', () => {
+    const boards = [candidate(1, 'recruitee', 700_000), candidate(2, 'greenhouse', 753_000, 'boards-api.greenhouse.io'), candidate(3, 'recruitee', 700_000)];
+    const plan = planWave(boards, { ...base, remainingMs: 8 * MINUTE });
+    expect(plan.admitted.map((b) => b.id)).toEqual([2]);
+    expect(plan.claimCount).toBe(2); // board 1 is held, board 3 is beyond the claim
+  });
+
+  test('D15c-2: a DEAR board that fits the limit is admitted even when cheap boards in front of it start first (the wave may take as long as the END of its dearest board), so it is not passed over and held', () => {
+    // 4 workers: four cheap boards start at 0 on the four workers, the 660 s Workday board starts at 2 s on the first free one and ends at 662 s: under the old bound (its cost, 660 s) it never fitted
+    const boards = [...[1, 2, 3, 4].map((id) => ranked(id, 'lever', 2_000, 0, { host: 'api.lever.co' })), ranked(5, 'workday', 660_000, 0, { host: 'a.wd3.myworkdayjobs.com' }), ...[6, 7, 8, 9].map((id) => ranked(id, 'lever', 2_000, 0, { host: 'api.lever.co' }))];
+    const plan = planWave(boards, { ...base, remainingMs: 15 * MINUTE });
+    expect(plan.admitted.map((one) => one.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(plan.claimCount).toBe(9); // nothing is held
+    expect(plan.estimatedMs).toBeLessThanOrEqual(plan.limitMs);
+    // and a dear board whose END would pass the limit is still not admitted
+    expect(planWave(boards, { ...base, remainingMs: 11 * MINUTE }).admitted.map((one) => one.id)).not.toContain(5);
+  });
+
+  test('D15c-2: held boards are offered again at the head of the next wave: a dear ACTIVE board that still does not fit keeps every board of a lower class out, and the one that now fits goes first', () => {
+    const dear = ranked(5, 'workday', 660_000, 0, { host: 'a.wd3.myworkdayjobs.com' });
+    const cheapActive = ranked(6, 'lever', 2_000, 0, { host: 'api.lever.co' });
+    const cheapCandidate = ranked(21, 'lever', 2_000, 2, { host: 'api.lever.co' });
+    // 5 minutes left: the dear board does not fit; the cheap active of its class goes on, the candidate does not
+    const later = planWave([dear, cheapActive, cheapCandidate], { ...base, remainingMs: 5 * MINUTE });
+    expect(later.admitted.map((one) => one.id)).toEqual([6]);
+    // the held board comes back in front of the next peek: with the time it needs it is admitted FIRST, then the candidate behind it
+    const fresh = planWave([dear, cheapCandidate], { ...base, remainingMs: 15 * MINUTE });
+    expect(fresh.admitted.map((one) => one.id)).toEqual([5, 21]);
+  });
+
+  test('D15c-1: the grace of a request in flight at the end of a slice is the adapters\' own polite-stop margin', () => {
+    expect(SLICE_GRACE_MS).toBe(DETAIL_TIME_MARGIN_MS);
+    expect(SLICE_GRACE_MS).toBe(GREENHOUSE_MARGIN_MS);
+  });
+
+  test('the minimum slice is derived from the adapters: the list and the polite-stop margin of a typical Workday tenant, and the 2 requests and the margin of Greenhouse, leave a useful number of details', () => {
+    expect(MIN_USEFUL_SLICE_MS).toBe(3 * MINUTE);
+    // Workday, the seeded tenant of 727 postings: the robots read and 37 list pages, 2 s apart, then the 20 s margin; the rest is details at 2 s
+    const workdayList = (1 + Math.ceil(727 / 20)) * WORKDAY_GAP_MS;
+    expect(Math.floor((MIN_USEFUL_SLICE_MS - workdayList - DETAIL_TIME_MARGIN_MS) / WORKDAY_GAP_MS)).toBeGreaterThanOrEqual(40);
+    // Greenhouse: the robots read and the index, the margin and the overhead; the rest is details at the assumed second a request
+    const greenhouseList = 2 * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
+    expect(Math.floor((MIN_USEFUL_SLICE_MS - greenhouseList - DETAIL_TIME_MARGIN_MS) / ASSUMED_REQUEST_MS)).toBeGreaterThanOrEqual(150);
   });
 });
 
@@ -291,6 +449,31 @@ describe('planShards', () => {
     const boards = [{ ...board(1, 'recruitee', 700_000), rank: 2 }, { ...board(2, 'recruitee', 100_000), rank: 0 }, { ...board(3, 'recruitee', 100_000), rank: 0 }];
     expect(planShards({ boards, budgetMs, workers: 2, maxShards: 1 }).shardMs).toEqual([800_000]);
     expect(planShards({ boards: boards.map((one) => ({ ...one, rank: 0 })), budgetMs, workers: 2, maxShards: 1 }).shardMs).toEqual([700_000]);
+  });
+
+  test('D15c (backlog 245 a): while the plan overflows it never answers fewer than 4 shards (the table), and never more than maxShards', () => {
+    expect(MIN_SHARDS_WHILE_OVERFLOW).toBe(4);
+    // a shared host: 1 shard and 4 shards reach the same busiest shard (the permits are the limit), so the plan used to answer ONE shard with a backlog
+    const lever = (count: number): PlannedBoard[] => Array.from({ length: count }, (_, index) => board(index + 1, 'lever', 10_000, 'api.lever.co'));
+    const rows = [
+      { boards: lever(2_000), expectShards: 4, overflow: true },
+      { boards: lever(600), expectShards: 4, overflow: true },
+      { boards: lever(300), expectShards: 1, overflow: false }, // fits one run: no backlog, no lift
+      { boards: world(5, 1_000_000, 'lever'), expectShards: 4, overflow: true },
+    ];
+    for (const row of rows) {
+      const plan = planShards({ boards: row.boards, budgetMs, workers: 4 });
+      expect(plan.overflow, `${row.boards.length} boards`).toBe(row.overflow);
+      expect(plan.shardCount, `${row.boards.length} boards`).toBe(row.expectShards);
+      expect(plan.matrix).toHaveLength(plan.shardCount);
+      expect(plan.shardMs).toHaveLength(plan.shardCount);
+      if (plan.overflow) expect(plan.worstLatenessHours).toBeGreaterThan(0);
+      else expect(plan.worstLatenessHours).toBe(0);
+    }
+    // the answer never exceeds the caller's own bound
+    expect(planShards({ boards: lever(2_000), budgetMs, workers: 4, maxShards: 2 }).shardCount).toBeLessThanOrEqual(2);
+    // and a plan that overflows with MORE than 4 shards keeps its count
+    expect(planShards({ boards: world(2_000, 100_000), budgetMs, workers: 4 }).shardCount).toBeGreaterThanOrEqual(7);
   });
 
   test('a Workday board dearer than the shard\'s share cannot be split: one tenant\'s boards stay in a shard and serialise', () => {

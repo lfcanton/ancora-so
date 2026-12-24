@@ -36,3 +36,14 @@ export class HostMismatchError extends Error {
     this.urlHost = urlHost;
   }
 }
+
+/**
+ * A dispatch the runner refused because the SLICE of a never-fetched board is over (row D15c-1, `runner/deadline.ts`). It is not an abort of the board (its signal stays live: the adapter stops politely and
+ * returns what it fetched) and not a network failure (the host is not blamed): `guardedFetch` ends THAT request as `aborted`.
+ */
+export class SliceEndedError extends Error {
+  constructor() {
+    super('the slice is over: no new request starts');
+    this.name = 'SliceEnded';
+  }
+}

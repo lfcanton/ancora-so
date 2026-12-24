@@ -118,6 +118,29 @@ export const WAVE_SAFETY_MS = 30 * SECOND;
 /** No board is estimated above this share of the shard budget: a board that costs more than the budget could never be admitted, and would sit at the head of the order for ever. */
 export const MAX_BOARD_COST_FRACTION = 0.9;
 
+/**
+ * D15c: the least time a never-fetched index-then-detail board (Greenhouse, Workday) must be able to run before the wave planner admits it at the price of "what is left" (`planWave`).
+ * UNMEASURED, DERIVED from the adapters' own pieces, not tuned: the robots.txt read and the index take 2 requests (about 2 s at the assumed 1 s a request); the adapters stop politely
+ * `DETAIL_TIME_MARGIN_MS` (20 s) before their deadline; a Greenhouse board then saves about 1 detail a second (one shared-host permit, 1 s a request), so 3 minutes leave about 150 details of its
+ * first poll; a Workday tenant of the seeded size (727 postings: the robots read, 37 list pages 2 s apart, 75 s) leaves 3 minutes - 75 s - 20 s = 85 s, about 40 details at its 2 s gap. A slice
+ * shorter than that would spend its list walk and save almost nothing (the planner cannot know the length of a Workday tenant's list: one whose list alone does not fit its slice is admitted all the same, its list walk STOPS at the end of the slice (D15c-1), it saves nothing, and the whole tenant is deferred to the next run: it never converges until it gets a longer slice).
+ * A test pins the arithmetic to the adapters' constants.
+ */
+export const MIN_USEFUL_SLICE_MS = 3 * MINUTE;
+
+/**
+ * D15c: when a board of the head of the order does not fit the wave, the planner may look at this many boards BEHIND it (cumulative over the wave, counted from the first board that did not
+ * fit) for ones that do. A bound, so one wave never reads the whole queue (the peek is at most the claim's cap, 60 by default, anyway). Which boards may be overtaken is `planWave`'s comment.
+ */
+export const SKIP_AHEAD_WINDOW = 25;
+
+/**
+ * D15c: the peek reads this many times the claim's cap of boards (`maxBoards`, 60 by default). The cap bounds the boards a wave RUNS; the peek must be deeper, or a block of never-fetched index-then-detail
+ * boards at the head of the queue (one that does not fit, is passed over, stays due and so stays at the head for ever) fills the whole peek and hides every cheap board behind it. The boards of the
+ * claimed prefix that are not run are HELD, so the claim can take up to this many times the cap. UNMEASURED: 4 is the smallest factor that reached the cheap boards in the simulation.
+ */
+export const SKIP_PEEK_FACTOR = 4;
+
 /** A run claims in at most this many waves (each wave claims at least one board and a claimed board is not claimed again by its own run: this is only the last guard). */
 export const MAX_WAVES = 50;
 
@@ -128,6 +151,8 @@ export const MAX_WAVES = 50;
 /** Architecture §4.4: N = 4 to start. The plan of a database with no due board, and the default of the workflow. */
 export const DEFAULT_SHARD_COUNT = 4;
 export const MIN_SHARDS = 1;
+/** D15c (backlog 245 a): while the plan overflows (a backlog exists that one run per shard cannot get through) it never answers fewer shards than this: a backlog is worked off by shards, and a plan that says 1 would starve it. */
+export const MIN_SHARDS_WHILE_OVERFLOW = 4;
 /** The largest matrix the plan asks for (the same cap as D17's workflow: more jobs would only multiply the Neon connections and the Actions minutes). */
 export const MAX_SHARDS = 8;
 /** The busiest shard of a plan must fit this share of the shard budget. */

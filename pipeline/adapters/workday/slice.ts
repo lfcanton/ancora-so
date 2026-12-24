@@ -27,9 +27,15 @@ export function detailSliceSize(input: { readonly timeLeftMs: number | undefined
 }
 
 /**
- * True when the time left does not hold one more request (its gap and the margin) but the commit can still be made (some time is left). With NO time left the dispatch deadline
- * (`deadlineFetch`) ends the poll as `aborted`, as in D15a: a poll that is already past its lease must not be committed as if it were polite.
+ * True when the time left does not hold one more request (its gap and the margin), NO time left included (D15c-1: the end of a slice is a stop, not "the deadline will abort"). What was fetched is returned as deferred;
+ * the commit's fence still refuses a poll whose lease is gone.
  */
 export function noTimeForAnother(timeLeftMs: number | undefined, gapMs: number, marginMs: number = DETAIL_TIME_MARGIN_MS): boolean {
-  return timeLeftMs !== undefined && timeLeftMs > 0 && timeLeftMs < marginMs + gapMs;
+  return timeLeftMs !== undefined && timeLeftMs < marginMs + gapMs;
 }
+
+/**
+ * D15c-1: no time left for another request: `gapMs` or less (the wait for the host's gap comes AFTER the check, so a request that starts needs the gap to fit), 0 for "none at all" (the end of a slice, the lease or
+ * the budget). The list walk stops there and returns everything as deferred; no new request starts.
+ */
+export const timeIsOver = (timeLeftMs: number | undefined, gapMs = 0): boolean => timeLeftMs !== undefined && timeLeftMs <= gapMs;

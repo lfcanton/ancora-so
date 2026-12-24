@@ -8,6 +8,7 @@
  * never from an earlier reading, so a long permit wait or a slow DB call before the adapter cannot leave a stale remainder behind.
  */
 import type { FetchLike, HostPermits, RobotsGate } from '../core/adapter.ts';
+import { SliceEndedError } from '../etiquette/errors.ts';
 import type { ParkRecord } from './types.ts';
 
 export interface DeadlineFetch extends FetchLike {
@@ -23,6 +24,12 @@ export interface DeadlineInput {
   readonly timeoutSignal: (ms: number) => AbortSignal;
   /** Aborts the board's own signal (the one the adapter and the guard read). */
   readonly abort: () => void;
+  /**
+   * D15c-1: the END OF A SLICE. A request that would START at or after `at` is not sent, and it does NOT abort the board: it throws a `SliceEndedError` that `guardedFetch` reads as `aborted` for THIS
+   * request while the board's signal stays live, so the adapter stops politely and returns what it fetched (`details_deferred`). A request that starts before it gets a hard timeout of the time left
+   * to `at` plus `graceMs` (the adapters' own margin), so a slow answer cannot run on for minutes. `clock` is the injected clock the slice end is measured on.
+   */
+  readonly stop?: { readonly at: Date; readonly clock: () => Date; readonly graceMs: number };
 }
 
 export function deadlineFetch(inner: FetchLike, input: DeadlineInput): DeadlineFetch {
@@ -35,7 +42,16 @@ export function deadlineFetch(inner: FetchLike, input: DeadlineInput): DeadlineF
       input.abort();
       throw new DOMException('the lease deadline leaves no time for this request', 'AbortError');
     }
-    const signal = init?.signal === undefined || init.signal === null ? input.timeoutSignal(left) : AbortSignal.any([init.signal, input.timeoutSignal(left)]);
+    let allowed = left;
+    if (input.stop !== undefined) {
+      const sliceLeft = input.stop.at.getTime() - input.stop.clock().getTime();
+      if (sliceLeft <= 0) {
+        refused += 1;
+        throw new SliceEndedError();
+      }
+      allowed = Math.min(left, sliceLeft + input.stop.graceMs);
+    }
+    const signal = init?.signal === undefined || init.signal === null ? input.timeoutSignal(allowed) : AbortSignal.any([init.signal, input.timeoutSignal(allowed)]);
     return inner(url, { ...init, signal });
   };
   return Object.assign(impl, { refused: () => refused });
@@ -96,11 +112,19 @@ export interface DeadlineRobots extends RobotsGate {
   readonly refused: () => number;
 }
 
-export function deadlineRobots(inner: RobotsGate, input: { readonly guard: DispatchGuard | undefined; readonly left: () => number; readonly requestBudgetMs: number; readonly abort: () => void }): DeadlineRobots {
+export function deadlineRobots(
+  inner: RobotsGate,
+  input: { readonly guard: DispatchGuard | undefined; readonly left: () => number; readonly requestBudgetMs: number; readonly abort: () => void; readonly stopped?: () => boolean },
+): DeadlineRobots {
   let refused = 0;
   return {
     refused: () => refused,
     async check(url, signal) {
+      // D15c-1: the end of a slice: no robots request after it either. It ends THIS request as `aborted` and leaves the board's signal alone (the adapter stops politely).
+      if (input.stopped?.() === true) {
+        refused += 1;
+        return { kind: 'aborted' };
+      }
       if (input.left() < input.requestBudgetMs) {
         refused += 1;
         input.abort();

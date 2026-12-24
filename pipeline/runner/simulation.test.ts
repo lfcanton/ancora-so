@@ -19,7 +19,7 @@ const run = (label: string, config: SimConfig): SimResult => {
   const result = simulate(config);
   results.set(label, result);
   // THE INVARIANTS that matter, for every scenario: every claimed board ends in ONE terminal state (committed, dropped before it started, or aborted at the budget), and no shard run is busy longer than its budget
-  expect(result.claimed, label).toBe(result.committed + result.dropped + result.aborted);
+  expect(result.claimed, label).toBe(result.committed + result.dropped + result.aborted + result.partial);
   expect(result.maxShardRunMs, label).toBeLessThanOrEqual(BUDGET_MS);
   return result;
 };
@@ -93,5 +93,98 @@ describe('backlog 192: lateness of the ACTIVE boards as a function of simulated 
     }));
     console.table(rows);
     expect(rows.length).toBeGreaterThan(10);
+  });
+}, 900_000);
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Row D15c: what the three rules are worth. Same simulation, same real `planWave` and `planShards` (the rules are their switches, never a copy): 500 healthy active boards, 5,000 and 10,000 never-fetched
+// candidates (half Greenhouse, half four cheap single-request ATS), 12 runs a day, 10 days, the planned shard count, and the three cost worlds of the D15b Checker:
+//   pessimistic: the estimate is right (a Greenhouse first poll really costs its 753 s)  |  typical: the estimate is the pessimistic edge and a board really costs 0.14 of it  |  exact: the estimate is the typical board.
+// Variants: `D15b` (none of the rules: the longest PREFIX that fits and the plan of one shard with a backlog), `floor` (item 3: at least 4 shards while the plan overflows), `skip` (rule 2), `slice` (rule 1: a
+// never-fetched index-then-detail board is admitted with the time that is left, and its partial work is kept), and `all`. A candidate COMPLETED is healthy; STARTED is fetched at all (some of its details saved as
+// `details_deferred`); a Greenhouse candidate that is only STARTED is still invisible. EVERY COST IS AN ASSUMPTION (1 s a request): the numbers say what the SCHEDULING does with them.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('D15c: candidates completed and started in 10 days, with and without the rules', () => {
+  const WORLDS = { pessimistic: {}, typical: { actualFactor: 0.14 }, exact: { estimateScale: 0.14, actualFactor: 0.14 } } satisfies Record<string, Partial<SimConfig>>;
+  const VARIANTS = {
+    'D15b': {},
+    'floor': { shardFloor: true },
+    'skip': { skipAhead: true, shardFloor: true },
+    'slice': { slice: true, shardFloor: true },
+    'all': { skipAhead: true, slice: true, shardFloor: true },
+  } satisfies Record<string, Partial<SimConfig>>;
+  type World = keyof typeof WORLDS;
+  type Variant = keyof typeof VARIANTS;
+  const rows: { readonly candidates: number; readonly world: World; readonly variant: Variant; readonly result: SimResult }[] = [];
+  const cache = new Map<string, SimResult>();
+  const at = (candidates: number, world: World, variant: Variant): SimResult => {
+    const key = `${candidates}|${world}|${variant}`;
+    let result = cache.get(key);
+    if (result === undefined) {
+      result = simulate({ actives: 500, candidates, importPerRun: null, days: 10, mode: 'waves', shards: 'planned', ...WORLDS[world], ...VARIANTS[variant] });
+      cache.set(key, result);
+      rows.push({ candidates, world, variant, result });
+      // THE INVARIANTS, for every row: one terminal state per claimed board (committed, dropped before it started, aborted at the budget, or stopped politely with its work kept), and no shard run longer than its budget
+      expect(result.claimed, key).toBe(result.committed + result.dropped + result.aborted + result.partial);
+      expect(result.maxShardRunMs, key).toBeLessThanOrEqual(BUDGET_MS);
+    }
+    return result;
+  };
+
+  test('ACTIVE lateness stays under the 8 h window in EVERY world and variant (the candidates never cost an active board its visibility)', () => {
+    for (const candidates of [5_000, 10_000]) {
+      for (const world of Object.keys(WORLDS) as World[]) {
+        for (const variant of Object.keys(VARIANTS) as Variant[]) {
+          const result = at(candidates, world, variant);
+          expect(result.maxActiveLatenessHours, `${candidates} ${world} ${variant}`).toBeLessThan(WINDOW_H);
+          if (variant === 'all') expect(result.maxActiveLatenessHours, `${candidates} ${world} all: D15c-2 held two active boards for 5.98 h; the level is back at the 4 h of a 2 h cadence`).toBeLessThanOrEqual(4.1);
+          expect(result.originalCommitsPast8h, `${candidates} ${world} ${variant}`).toBe(0);
+        }
+      }
+    }
+  }, 600_000);
+
+  test('PESSIMISTIC world (a Greenhouse first poll really costs 753 s): the D15b rules complete a handful of candidates in 10 days (4 at D15b, 17 with the D15c-2 wave bound); the rules complete more than a thousand, and each rule alone helps', () => {
+    for (const candidates of [5_000, 10_000]) {
+      const old = at(candidates, 'pessimistic', 'D15b');
+      const all = at(candidates, 'pessimistic', 'all');
+      expect(old.candidatesCompleted).toBeLessThan(50); // D15b: 4 at its own bound; 17 since the D15c-2 wave bound (a dear board that starts a moment late now fits)
+      expect(all.candidatesCompleted, `${candidates}: target: thousands, not 4`).toBeGreaterThanOrEqual(1_000);
+      expect(all.candidatesCompleted).toBeGreaterThan(100 * Math.max(1, old.candidatesCompleted));
+      expect(all.candidatesStarted).toBeGreaterThan(all.candidatesCompleted); // work in progress: Greenhouse boards with some details saved
+      expect(all.partial).toBeGreaterThan(0);
+      // rule 2 alone reaches the cheap boards behind the dear head; rule 1 alone makes the dear head progress at all
+      expect(at(candidates, 'pessimistic', 'skip').candidatesCompleted).toBeGreaterThan(10 * Math.max(1, old.candidatesCompleted));
+      expect(at(candidates, 'pessimistic', 'slice').candidatesStarted).toBeGreaterThan(10 * Math.max(1, old.candidatesStarted));
+      // the plan floor alone does not move a head that is blocked
+      expect(at(candidates, 'pessimistic', 'floor').candidatesCompleted).toBeLessThan(0.5 * all.candidatesCompleted);
+    }
+  }, 600_000);
+
+  test('TYPICAL world (a board costs 0.14 of its pessimistic estimate): the rules complete several times what D15b did, and never fewer in any world where the estimate is right', () => {
+    for (const candidates of [5_000, 10_000]) {
+      const old = at(candidates, 'typical', 'D15b');
+      const all = at(candidates, 'typical', 'all');
+      expect(old.candidatesCompleted).toBeLessThan(1_000);
+      expect(all.candidatesCompleted).toBeGreaterThan(3 * old.candidatesCompleted);
+      for (const world of ['typical', 'exact'] as const) expect(at(candidates, world, 'all').candidatesCompleted, `${candidates} ${world}`).toBeGreaterThanOrEqual(at(candidates, world, 'D15b').candidatesCompleted);
+    }
+  }, 600_000);
+
+  test('the table', () => {
+    const table = [...rows]
+      .sort((a, b) => a.candidates - b.candidates || Object.keys(WORLDS).indexOf(a.world) - Object.keys(WORLDS).indexOf(b.world) || Object.keys(VARIANTS).indexOf(a.variant) - Object.keys(VARIANTS).indexOf(b.variant))
+      .map((row) => ({
+        candidates: row.candidates,
+        world: row.world,
+        rules: row.variant,
+        completed: row.result.candidatesCompleted,
+        started: row.result.candidatesStarted,
+        'polite stops': row.result.partial,
+        'active lateness max (h)': row.result.maxActiveLatenessHours,
+        shards: [...new Set(row.result.shardCounts)].join('/'),
+      }));
+    console.table(table);
+    expect(table.length).toBe(30);
   });
 }, 900_000);

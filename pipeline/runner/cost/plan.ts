@@ -7,13 +7,13 @@
  *
  * When NO N fits (D15b-4), it does not answer "8" blindly. More shards are not always better: a shared API host has 4 permits across ALL shards, so on a plan dominated by one such host
  * the busiest shard stops shrinking after a few shards (the model slows every request by `N / 4` beyond 4). The plan returns the smallest N whose busiest shard is within 1 % of the best
- * any N achieves, says WHY it cannot fit (`limitedBy`: `shared_host_permits` when the same plan without the shared-host limit would fit, else `budget`), and says whether even that one
+ * any N achieves (and never fewer than 4 while it overflows: D15c), says WHY it cannot fit (`limitedBy`: `shared_host_permits` when the same plan without the shared-host limit would fit, else `budget`), and says whether even that one
  * run cannot get through its boards (`overflow`: the busiest shard is longer than the budget less the safety margin). Only then it estimates how late the worst board will be: the busiest
  * shard needs `ceil(load / capacity)` runs, each one cycle (2 h) after the other, and the last board waits `(runs - 1)` cycles. A sustained overload grows the backlog every cycle: the
  * number is the first-pass lateness, a floor and not a ceiling. `overflow` and a lateness of 0 never go together.
  */
 import { shardOf } from '../../claim/shard.ts';
-import { DEFAULT_SHARD_COUNT, MAX_SHARDS, MIN_SHARDS, PLAN_BUDGET_FRACTION, PLAN_CYCLE_MS, PLAN_GAIN_TOLERANCE, WAVE_SAFETY_MS } from './constants.ts';
+import { DEFAULT_SHARD_COUNT, MAX_SHARDS, MIN_SHARDS, MIN_SHARDS_WHILE_OVERFLOW, PLAN_BUDGET_FRACTION, PLAN_CYCLE_MS, PLAN_GAIN_TOLERANCE, WAVE_SAFETY_MS } from './constants.ts';
 import { makespanMs, type PlannedBoard, type ScheduleModel } from './schedule.ts';
 
 export interface PlanInput {
@@ -27,6 +27,8 @@ export interface PlanInput {
   readonly maxShards?: number;
   readonly fraction?: number;
   readonly cycleMs?: number;
+  /** The fewest shards while the plan overflows (default `MIN_SHARDS_WHILE_OVERFLOW`, 4); 1 is the D15b answer, kept for the simulation's counterfactual. */
+  readonly minShardsWhileOverflow?: number;
 }
 
 export interface ShardPlan {
@@ -84,6 +86,9 @@ export function planShards(input: PlanInput): ShardPlan {
       break;
     }
   }
+  // D15c (backlog 245 a): a plan that cannot get through its boards in one run (a backlog) never goes below `MIN_SHARDS_WHILE_OVERFLOW` shards: the count is lifted to it (within `maxShards`)
+  // and the overflow is read at the count that is answered. A plan that fits its boards at the lifted count is no longer an overflow, and says so.
+  if (busiest(chosen) > Math.max(1, input.budgetMs - WAVE_SAFETY_MS)) chosen = Math.max(chosen, Math.min(input.minShardsWhileOverflow ?? MIN_SHARDS_WHILE_OVERFLOW, maxShards));
   const shardMs = all.get(chosen) as number[];
   // would the plan fit if the shared host permits were not a limit? then they are what stops more shards from helping
   let withoutHostLimit = Number.POSITIVE_INFINITY;

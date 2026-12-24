@@ -141,9 +141,11 @@ export const PLAN_BOARDS_SQL = `SELECT boards.id::text AS id, boards.ats AS ats,
  LIMIT $2::int`;
 
 export class PlanTooLargeError extends Error {
-  constructor(readonly limit: number) {
+  readonly limit: number;
+  constructor(limit: number) {
     super(`more than ${limit} boards are due within the look-ahead: the shard plan reads at most that many`);
     this.name = 'PlanTooLargeError';
+    this.limit = limit;
   }
 }
 

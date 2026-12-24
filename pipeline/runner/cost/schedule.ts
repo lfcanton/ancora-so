@@ -10,7 +10,7 @@
  *  - `serial` hosts (Workday: the request STARTS of a tenant are spaced): one board at a time per host.
  * The per-board costs are the estimates of `estimateBoardCost`; the model adds nothing to them and removes nothing. It is an estimate of a schedule, not a measurement of one.
  */
-import { MAX_BOARD_COST_FRACTION, PERMITS_PER_HOST, WAVE_SAFETY_MS, WAVE_TARGET_FRACTION } from './constants.ts';
+import { MAX_BOARD_COST_FRACTION, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, SKIP_AHEAD_WINDOW, WAVE_SAFETY_MS, WAVE_TARGET_FRACTION } from './constants.ts';
 import { defaultCostOf, DEFAULT_COSTS, type CostDefaults } from './estimate.ts';
 
 export interface PlannedBoard {
@@ -21,6 +21,8 @@ export interface PlannedBoard {
   readonly costMs: number;
   /** The class of the board in the due order (`CLASS_RANK`: 0 active, 1 watching and dormant, 2 candidate); absent is 0. Only the shard PLAN reads it (the claim order is given to a wave). */
   readonly rank?: number;
+  /** The board has never had a healthy fetch (D15c): with an index-then-detail ATS it is a NEVER-FETCHED board, safe to start with a slice of time. Absent is false. */
+  readonly neverHealthy?: boolean;
 }
 
 export interface ScheduleModel {
@@ -29,6 +31,13 @@ export interface ScheduleModel {
   readonly defaults?: CostDefaults;
   /** Treat a `shared` host as `private` (no permit limit, no dilation): the question "would the shared host permits be what limits this plan?" asks for it (`planShards`). */
   readonly ignoreSharedHosts?: boolean;
+}
+
+/** How much longer a request of this board takes on the model's hosts: more shards than the shared host's permits slow every request by `shardCount / permits` (1 for any other host). */
+export function dilationOf(board: PlannedBoard, model: ScheduleModel): number {
+  const hostModel = defaultCostOf(board.ats, model.defaults ?? DEFAULT_COSTS).hostModel;
+  if (hostModel !== 'shared' || model.ignoreSharedHosts === true) return 1;
+  return Math.max(1, Math.max(1, Math.floor(model.shardCount)) / PERMITS_PER_HOST);
 }
 
 /** When each board of a list starts and ends, in milliseconds from the start of the list, in the order of the list: the greedy list schedule of the model (see the file comment). */
@@ -84,43 +93,123 @@ export interface WaveInput extends ScheduleModel {
   readonly targetFraction?: number;
   /** The most boards of one wave (the claim's per-wave cap). */
   readonly maxBoards: number;
+  /** How many boards behind one that does not fit are looked at (default `SKIP_AHEAD_WINDOW`); 0 is the D15b rule (the longest PREFIX that fits). */
+  readonly skipAheadWindow?: number;
+  /** The least time a never-fetched index-then-detail board needs to be admitted at the price of what is left (default `MIN_USEFUL_SLICE_MS`); `Infinity` turns the admission off (the D15b rule). */
+  readonly minSliceMs?: number;
+  /** Which ATS are index-then-detail: the registry's flag, GIVEN by the caller (this module is closed and imports no adapter). Absent: none is, and no board is sliced (the D15b rule). */
+  readonly isIndexThenDetail?: (ats: string) => boolean;
 }
 
 export interface WavePlan {
-  /** The boards of the wave: the longest PREFIX of the order that fits (the claim takes the head of the due order, so a wave is always a prefix). */
+  /**
+   * The boards of the wave IN RUN ORDER: first the boards at their full price, in due order, then the SLICED boards (never-fetched index-then-detail boards admitted at the price of the time that
+   * is left), in due order. The claim takes the head of the due order, so the boards of a wave are not always a prefix: `claimCount` says how long a prefix covers them all.
+   */
   readonly admitted: readonly PlannedBoard[];
-  /** The estimated duration of the wave. */
+  /** The estimated duration of the wave (the makespan of `admitted`). */
   readonly estimatedMs: number;
   /** What a board's wave may take at most: the budget left minus the safety. */
   readonly limitMs: number;
+  /** The ids of the boards admitted as a slice (their price is below their estimate, or they ride in the idle time of the wave): they stop politely at `sliceEndMs`. */
+  readonly slicedIds: readonly number[];
+  /** The instant, in milliseconds from the start of the wave, at which a sliced board must have stopped (0 when no board is sliced). */
+  readonly sliceEndMs: number;
+  /** The length of the prefix of the ordered list the claim must take to cover every admitted board (the boards inside it that are not admitted are held, not run). 0 for an empty wave. */
+  readonly claimCount: number;
 }
 
 /**
- * The boards of the next wave, from the most overdue first. A board is admitted while the wave's estimated duration stays within `min(limit, max(target, the dearest board
- * admitted so far))`, where `limit` is the budget left minus the safety margin and `target` is 60 % of the budget left. So a wave of cheap boards takes 60 % of what is left,
- * and a single dear board (a Workday tenant that costs 11 minutes) is still admitted when it fits the limit, with the cheap ones beside it on the other workers. The estimate
- * of one board is capped at 90 % of the shard budget, so a board that costs more than the whole budget is admitted first in a fresh run and never blocks the order for good.
- * The head not fitting means nothing fits: the wave is empty and the boards stay due.
+ * The boards of the next wave, from the most overdue first. Three rules:
+ *
+ * 1. FIT (D15b). A board is admitted while the wave's estimated duration stays within `min(limit, max(target, the dearest board admitted so far))`, where `limit` is the budget left minus the safety
+ *    margin and `target` is 60 % of the budget left. So a wave of cheap boards takes 60 % of what is left, and a single dear board (a Workday tenant that costs 11 minutes) is still admitted when
+ *    it fits the limit. The estimate of one board is capped at 90 % of the shard budget, so a board that costs more than the whole budget is admitted first in a fresh run.
+ *
+ * 2. SKIP AHEAD (D15c, backlog 245 h). A board that does not fit no longer ends the wave: the next boards are looked at, up to `SKIP_AHEAD_WINDOW` of them (counted over the whole wave, from the first
+ *    board that did not fit; a never-fetched index-then-detail board, rule 3, is not counted: the peek, at most `SKIP_PEEK_FACTOR` times the claim's cap, bounds those), and the ones that fit are admitted.
+ *    WHICH BOARDS MAY BE OVERTAKEN: a board that does not fit is passed over by boards of ITS OWN CLASS only (`rank`: a dear ACTIVE board is
+ *    never overtaken by a candidate, a dear candidate may be by cheaper candidates), with one exception: a NEVER-FETCHED INDEX-THEN-DETAIL board (rule 3) that does not get admitted blocks nobody, because
+ *    whether it runs depends on the time left and not on a priority. The skipped board stays due and keeps its place: it is the head of the next run, which starts with the whole budget, where a
+ *    board capped at 90 % of it always fits, so no board starves. The scan stops at the first board of another class after an overtaking, and at `maxBoards` admitted boards.
+ *
+ * 3. SLICE (D15c, backlog 245). A NEVER-FETCHED index-then-detail board (`neverHealthy`, the registry's `indexThenDetail` flag: Greenhouse, Workday) that did not fit at its full price is admitted anyway
+ *    when at least `MIN_USEFUL_SLICE_MS` is left for it, at the price `min(its estimate, the time until `sliceEndMs`)`. Both adapters stop politely before their deadline and save what they fetched as
+ *    `details_deferred` (`seen_only`: never `healthy`, no close, no receipt), so a board that cannot finish still makes progress and converges over a few runs; it stays invisible until it completes.
+ *    A sliced board is placed AFTER every board at full price (the schedule starts it on the first worker that is free once those are placed), so it takes no worker slot from a board the same wave
+ *    could finish. `sliceEndMs` is where the slice ends: the END OF THE WAVE the full-price boards need (their makespan), so a slice never makes the wave longer than the work of the regular boards
+ *    and the next wave is not delayed by it; when the wave has NO full-price board it is the limit (the budget left minus the safety): the time that is left is all the slice has. The price is
+ *    `min(estimate, end - start)`, which is the time the board will really occupy its worker (it runs until it is done or until the end, never less when the work is there, never more), and the
+ *    board stops politely at the end (the runner gives the adapter that instant as its `timeLeftMs`). A wave that has regular boards and no idle worker time of `MIN_USEFUL_SLICE_MS` admits no
+ *    slice: those boards are HELD, and are offered again at the head of EVERY later wave of the run (`runShard`): the wave in which nothing else is left to claim gives them the time that is left.
+ *
+ * The head not fitting and nothing else fitting: the wave is empty and the boards stay due.
  */
 export function planWave(ordered: readonly PlannedBoard[], input: WaveInput): WavePlan {
   const safety = input.safetyMs ?? WAVE_SAFETY_MS;
   const fraction = input.targetFraction ?? WAVE_TARGET_FRACTION;
+  const window = input.skipAheadWindow ?? SKIP_AHEAD_WINDOW;
+  const minSliceMs = input.minSliceMs ?? MIN_USEFUL_SLICE_MS;
+  const itd = input.isIndexThenDetail ?? ((): boolean => false);
   const limitMs = Math.max(0, input.remainingMs - safety);
   const targetMs = fraction * Math.max(0, input.remainingMs);
   const capMs = MAX_BOARD_COST_FRACTION * input.budgetMs;
-  const admitted: PlannedBoard[] = [];
-  let dearest = 0;
+  const regular: PlannedBoard[] = [];
+  const sliceable: { readonly board: PlannedBoard; readonly index: number }[] = [];
   let estimatedMs = 0;
-  for (const board of ordered) {
-    if (admitted.length >= input.maxBoards) break;
+  let lastRegular = -1;
+  let classLimit: number | null = null; // after a board that is not a never-fetched index-then-detail one did not fit: only its own class may follow
+  let looked = 0; // boards looked at after the first one that did not fit
+  let skipping = false;
+  for (let index = 0; index < ordered.length; index += 1) {
+    if (regular.length >= input.maxBoards) break;
+    const board = ordered[index] as PlannedBoard;
+    const slicable = board.neverHealthy === true && itd(board.ats);
+    if (skipping) {
+      if (looked >= window) break;
+      if (!slicable) looked += 1; // a never-fetched index-then-detail board costs the window nothing: it may be passed over for want of time without hiding the boards behind it (a seed in blocks of one ATS)
+      if (classLimit !== null && (board.rank ?? 0) !== classLimit) break; // the order is by class: nothing of the class follows
+    }
     const capped: PlannedBoard = board.costMs > capMs ? { ...board, costMs: capMs } : board;
-    const next = [...admitted, capped];
-    const ms = makespanMs(next, input);
-    const bound = Math.min(limitMs, Math.max(targetMs, dearest, capped.costMs));
-    if (ms > bound) break;
-    admitted.push(capped);
-    dearest = Math.max(dearest, capped.costMs);
-    estimatedMs = ms;
+    const trial = [...regular, capped];
+    const trialSchedule = listSchedule(trial, input);
+    const ms = Math.round(trialSchedule.reduce((end, entry) => Math.max(end, entry.end), 0));
+    // The wave may take as long as its DEAR boards need: the END of the dearest board of the trial, not its cost. A dear board that starts a moment after the cheap ones in front of it (a Workday tenant of
+    // 11 minutes behind four cheap boards, which start first on the four workers) ends a moment after its cost, and under the old bound (`its cost`) it never fitted: it was passed over and held (D15c-2).
+    const dearEnd = trial.reduce((end, one, position) => (one.costMs > targetMs ? Math.max(end, (trialSchedule[position] as { end: number }).end) : end), 0);
+    const bound = Math.min(limitMs, Math.max(targetMs, dearEnd));
+    if (ms <= bound) {
+      regular.push(capped);
+      estimatedMs = ms;
+      lastRegular = index;
+      continue;
+    }
+    skipping = true;
+    if (slicable) sliceable.push({ board: capped, index });
+    else if (classLimit === null) classLimit = board.rank ?? 0;
   }
-  return { admitted, estimatedMs, limitMs };
+
+  // the slice: after the boards at full price, on the first worker that is free, until the end of their wave (or the limit when there is none)
+  const sliceEndMs = regular.length > 0 ? Math.min(limitMs, estimatedMs) : limitMs;
+  const sliced: PlannedBoard[] = [];
+  let lastSliced = -1;
+  for (const { board, index } of sliceable) {
+    const trial = [...regular, ...sliced];
+    if (trial.length >= input.maxBoards) break;
+    const schedule = listSchedule([...trial, { ...board, costMs: 0 }], input);
+    const start = (schedule.at(-1) as { start: number }).start;
+    const room = sliceEndMs - start;
+    if (!(room >= minSliceMs)) continue;
+    sliced.push({ ...board, costMs: Math.max(1, Math.min(board.costMs, Math.floor(room / dilationOf(board, input)))) });
+    lastSliced = Math.max(lastSliced, index);
+  }
+  const admitted = [...regular, ...sliced];
+  return {
+    admitted,
+    estimatedMs: sliced.length === 0 ? estimatedMs : makespanMs(admitted, input),
+    limitMs,
+    slicedIds: sliced.map((board) => board.id),
+    sliceEndMs: sliced.length === 0 ? 0 : sliceEndMs,
+    claimCount: admitted.length === 0 ? 0 : Math.max(lastRegular, lastSliced) + 1,
+  };
 }

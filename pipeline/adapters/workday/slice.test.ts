@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import type { FetchResult } from '../../core/adapter.ts';
 import { MAX_DETAILS_PER_RUN } from './adapter.ts';
-import { DETAIL_TIME_MARGIN_MS, detailSliceSize, noTimeForAnother, observedGapMs } from './slice.ts';
+import { DETAIL_TIME_MARGIN_MS, detailSliceSize, noTimeForAnother, observedGapMs, timeIsOver } from './slice.ts';
 import { generatedTenant, rig, type RigOptions } from './testing/support.ts';
 
 const MINUTE = 60_000;
@@ -38,7 +38,11 @@ describe('the pure sizing', () => {
     expect(noTimeForAnother(undefined, 2_000)).toBe(false);
     expect(noTimeForAnother(22_000, 2_000)).toBe(false);
     expect(noTimeForAnother(21_999, 2_000)).toBe(true);
-    expect(noTimeForAnother(0, 2_000)).toBe(false); // past the deadline: the dispatch deadline aborts, nothing is committed politely
+    expect(noTimeForAnother(0, 2_000)).toBe(true); // D15c-1: no time left is a STOP (the end of a slice), never "the deadline will abort"
+    expect(timeIsOver(0)).toBe(true);
+    expect(timeIsOver(1)).toBe(false);
+    expect(timeIsOver(2_000, 2_000)).toBe(true); // the gap wait comes after the check: a request that starts needs the gap to fit
+    expect(timeIsOver(undefined, 2_000)).toBe(false);
   });
 });
 

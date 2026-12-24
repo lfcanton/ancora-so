@@ -62,7 +62,7 @@ import type { AcquireOptions, BoardRef, FetchContext, FetchResult, PermitHandle 
 import { DEFAULT_POLICY, type FetchPolicy } from '../core/policy.ts';
 import { parseRetryAfter } from '../core/retryAfter.ts';
 import type { BreakerCheck, BreakerRecord, HostBreaker } from './breaker.ts';
-import { HostMismatchError, HostParkedError, isAbortError } from './errors.ts';
+import { HostMismatchError, HostParkedError, isAbortError, SliceEndedError } from './errors.ts';
 import type { Sleep } from './limiter.ts';
 import { crawlCapMs, crawlGapMs, jittered, USER_AGENT, type EtiquettePolicy } from './policy.ts';
 
@@ -289,6 +289,9 @@ export async function guardedFetch(
           read = await readCapped(real, limit, oversize);
         } catch (error) {
           if (ctx.signal.aborted) return ABORTED;
+          // A dispatch the runner refused because the slice is over (D15c-1) throws a `SliceEndedError` and leaves the board's signal live: THIS request ends as `aborted`, the host is not blamed (no breaker
+          // failure) and nothing is retried. A request that timed out on its own timer is never read this way.
+          if (error instanceof SliceEndedError) return ABORTED;
           verdict = 'failure';
           if (timeout.aborted || isTimeoutError(error)) return { t: 'transport', error: 'timeout', message: `no complete response within ${policy.requestTimeoutMs} ms` };
           return { t: 'transport', error: 'network', message: error instanceof Error ? error.message : String(error) };

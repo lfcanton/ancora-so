@@ -39,7 +39,7 @@ import { walkList, WORKDAY_PAGE_SIZE, type PageStep } from './paging.ts';
 import { listStamp, parseDetail, parseListPage, type ParseResult } from './parse.ts';
 import { externalIdOf, toRawPosting, WORKDAY_SOURCE } from './posting.ts';
 import { siteRobotsStop } from './robots.ts';
-import { detailSliceSize, noTimeForAnother, observedGapMs } from './slice.ts';
+import { detailSliceSize, noTimeForAnother, observedGapMs, timeIsOver } from './slice.ts';
 import { findTenant, SITE_PATTERN, TENANT_HOST_PATTERN, tenantOf } from './tenants.ts';
 
 /**
@@ -146,6 +146,9 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
       return { kind: 'end', result: { kind: 'http_error', status, retryAfterRaw, definitiveNotFound: definitive } };
     }
 
+    /** The result of a request that ended because the time is over (D15c-1), the board's own signal still live: a stop, not a failure. */
+    const stoppedForTime = (result: FetchResult): boolean => (result.kind === 'aborted' || result.kind === 'transport_error') && !ctx.signal.aborted && timeIsOver(ctx.timeLeftMs?.());
+
     // 1. Our own robots question about the site's path (the cxs path is asked by guardedFetch for each request).
     const stopped = await siteRobotsStop(ctx, board);
     if (stopped !== null) return stopped;
@@ -155,9 +158,11 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
     const listStartedAt = ctx.now().getTime();
     const walked = await walkList(
       async (offset): Promise<PageStep> => {
+        // D15c-1: no new list page starts when the time is over (the end of a slice included): the walk stops and the run is deferred, instead of running on to the shard budget.
+        if (timeIsOver(ctx.timeLeftMs?.(), MIN_REQUEST_GAP_MS)) return { kind: 'out_of_time' };
         const body = JSON.stringify({ appliedFacets: {}, limit: pageSize, offset, searchText: '' });
         const sent = await send(listUrl, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body }, 'list');
-        if (sent.kind === 'end') return { kind: 'end', result: sent.result };
+        if (sent.kind === 'end') return stoppedForTime(sent.result) ? { kind: 'out_of_time' } : { kind: 'end', result: sent.result };
         if (sent.kind === 'soft') return { kind: 'end', result: { kind: 'http_error', status: sent.status, retryAfterRaw: null, definitiveNotFound: false } };
         listStatus = sent.status;
         const parsed = parseListPage(sent.text);
@@ -167,6 +172,15 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
       { pageSize },
     );
     if (walked.kind === 'stopped') return walked.result;
+    if (walked.kind === 'out_of_time') {
+      // The slice ended inside the list walk: nothing was fetched that can be saved (a list that is not whole is not a list). The run says so as DEFERRED, not as a failed pagination: `details_deferred` keeps the
+      // failure count where it is, the board is looked at again after the short wait, and nothing is closed or hidden (`seen_only`, no receipt). `totalReported` is null: it is not known.
+      return {
+        kind: 'ok',
+        status: listStatus,
+        body: { kind: 'parsed', postings: [], unchanged: [], pagination: { pagesFetched: walked.pagesFetched, totalReported: null, complete: true, skippedByAdapter: 0 }, details: { required: 0, succeeded: 0, deferred: 1 } },
+      };
+    }
     if (walked.kind === 'partial') {
       // A PARTIAL run: nothing is returned (the classifier fails it before it reads a posting), and it can never close or hide one.
       return {
@@ -200,7 +214,13 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
         break;
       }
       const sent = await send(`${base}${item.externalPath}`, { method: 'GET', headers: { accept: 'application/json' } }, 'detail');
-      if (sent.kind === 'end') return sent.result;
+      if (sent.kind === 'end') {
+        if (stoppedForTime(sent.result)) {
+          outOfTime = true; // the request in flight at the end of the time timed out, or a retry was refused: a polite stop with what was fetched
+          break;
+        }
+        return sent.result;
+      }
       if (sent.kind === 'soft') break; // stop politely, report what we have; the classifier says details_failed
       const parsed = parseDetail(sent.text);
       if (parsed.kind !== 'ok') return fromProblem(sent.status, parsed);

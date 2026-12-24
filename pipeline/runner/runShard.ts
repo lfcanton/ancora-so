@@ -7,7 +7,7 @@
  *                 `DUE_ORDER`, the planner (`cost/schedule.ts`) takes the longest prefix whose estimated duration on the workers fits 60 % of the budget left (a dear board that fits the
  *                 budget left minus 30 s is still admitted), and `claimBoards` takes exactly that many, the most overdue first, so what is not claimed stays due and is FIRST in the next
  *                 run: the carry-over is the claim order itself. The wave's claim enters the LEASE LEDGER (D15a-1); the cluster recompute of the companies of ITS boards that carry a retry
- *                 mark comes FIRST. `maxBoards` (or the claim policy's default) stays a hard cap on every claim. A run stops when nothing is due, nothing fits, or the budget is spent.
+ *                 mark comes FIRST. D15c: a board that does not fit no longer ends the wave (the planner may pass over it: the boards of the claimed prefix that are not run are HELD until the final cleanup), and a never-fetched index-then-detail board is admitted with the time that is left as a SLICE (it stops politely and saves `details_deferred`); every wave offers the boards the run HOLDS first (D15c-2): a held board of a higher class that does not fit keeps every lower class out of the run, and a held never-fetched board gets its slice when nothing else is left, with no new claim. `maxBoards` (or the claim policy's default) stays the cap of the boards a wave RUNS. A run stops when nothing is due, nothing fits, or the budget is spent.
  *   3. POOL       per wave, a bounded worker pool (`options.workers`, default 4; the per-host permits already bound the load per host, so there is no second limiter) runs
  *                 `runBoard` per board. PER-BOARD ISOLATION: one board's throw is caught, recorded with its id and a short sanitized message, and never stops the shard.
  *   4. BUDGET     15 minutes (AC-P7) on the injected clock and `timeoutSignal`: when it is spent no new board starts (`dropped`: `shard_budget`), a running fetch is aborted
@@ -28,10 +28,11 @@ import { FIELD_RULES_VERSION } from '../rollout/version.ts';
 import { findGapBoards, sweepBoard } from './classification.ts';
 import { drainOwed, markedAmong, recomputeAndSettle } from './clusters.ts';
 import { MAX_LOCK_WAIT_MS } from './constants.ts';
-import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, WAVE_SAFETY_MS } from './cost/constants.ts';
+import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, MIN_USEFUL_SLICE_MS, SKIP_PEEK_FACTOR, WAVE_SAFETY_MS } from './cost/constants.ts';
 import { DEFAULT_COSTS, estimateBoardCost, NO_HISTORY, type CostHistory } from './cost/estimate.ts';
 import { loadCostHistory, peekDue, readCarryOver, type CarryOver, type PeekedBoard } from './cost/load.ts';
 import { makespanMs, planWave, type PlannedBoard } from './cost/schedule.ts';
+import { CLASS_RANK } from '../scheduling/selectDue.ts';
 import { createLeaseLedger } from './ledger.ts';
 import { makeRunnerOptions } from './options.ts';
 import { isConnectionError, pooledQuery } from './pool.ts';
@@ -67,6 +68,8 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
   const costs = deps.costs ?? DEFAULT_COSTS;
   const capMs = MAX_BOARD_COST_FRACTION * options.shardBudgetMs;
   const workers = options.workers;
+  /** The registry's own flag, from the adapters this run was given (never a list of names). */
+  const isIndexThenDetail = (ats: string): boolean => deps.adapters[ats]?.indexThenDetail === true;
   /** The estimate of one board's poll: the ATS history (or the default table) and, for a board that has never been healthy, never below the first-poll default; capped at 90 % of the budget. */
   const costOf = (ats: string, neverHealthy: boolean): number => Math.min(capMs, estimateBoardCost(history, ats, costs, { firstPoll: neverHealthy }));
   let history: CostHistory = NO_HISTORY;
@@ -160,26 +163,65 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     return null;
   };
 
+  /** The boards this run claimed and did not run (the plan passed them over), in due order: HELD, leased until the final cleanup. Every wave offers them again FIRST (D15c-2). */
+  const held: ClaimedBoard[] = [];
+  /** The app clock read before the claim that took each board: the base of its lease clock (`RunContext.leaseNow`). */
+  const claimBase = new Map<number, Date>();
+
+  /** What the planner decided for the next wave: how long a prefix of the due order the claim takes, which boards run (in run order) and which of those are a slice. */
+  interface WaveSize {
+    /** The boards the claim takes (its `maxBoards`); 0: no claim, the wave runs held boards only. */
+    readonly take: number;
+    /** The ids of the boards to run, in run order, held ones included; null: every claimed board runs (the planner was not used). */
+    readonly run: readonly number[] | null;
+    readonly slicedIds: readonly number[];
+    readonly sliceEndMs: number;
+    /** The price the plan gave each admitted board (a slice is priced below its estimate). */
+    readonly costs: ReadonlyMap<number, number>;
+    /** The boards of the claimed prefix that the plan passed over: HELD, not run. A board the claim returns that is in neither list (the claim read a different queue than the peek) runs. */
+    readonly passedOver: ReadonlySet<number>;
+  }
+  const everyBoard = (take: number): WaveSize => ({ take, run: null, slicedIds: [], sliceEndMs: 0, costs: new Map(), passedOver: new Set() });
+
   /**
-   * How many boards the next claim takes (D15b), or null when the run is done. The peek and the planner size the claim by TIME; a budget too small for any planning (below the safety
-   * margin: a test, never production) is the D15a claim of the cap, once. The FIRST wave always claims, even when the peek names nothing (the claim itself is what decides that
-   * nothing is due); a later wave claims only what the plan admits.
+   * How the next wave is sized (D15b, D15c), or null when the run is done. The planner sizes the wave by TIME over ONE list: the boards this run HOLDS (claimed earlier, passed over, still waiting) in front,
+   * then the peek of the next due boards (D15c-2). So a held board is tried again at the start of EVERY wave against the time then left, and while a held board of a HIGHER class does not fit, nothing of a lower
+   * class is admitted (`planWave`'s class rule): under permanent overload the candidates wait and the boards that show postings come first. The claim cannot take a board out of the middle of the due order, so it
+   * takes the prefix of the PEEK that covers every admitted board; the boards of it that are not admitted join the held ones (leased until the final cleanup, never run, never counted as claimed): they stay due,
+   * first in the next run. A budget too small for any planning (below the safety margin: a test, never production) is the D15a claim of the cap, once. The FIRST wave always claims, even when the peek names nothing
+   * (the claim itself is what decides that nothing is due).
    */
-  const sizeWave = async (waveIndex: number, cap: number): Promise<number | null> => {
-    if (cap <= 0) return waveIndex === 0 ? 0 : null;
+  const sizeWave = async (waveIndex: number, cap: number): Promise<WaveSize | null> => {
+    if (cap <= 0) return waveIndex === 0 ? everyBoard(0) : null;
     const remaining = budgetLeftMs();
-    if (remaining - WAVE_SAFETY_MS <= 0) return waveIndex === 0 ? cap : null;
+    if (remaining - WAVE_SAFETY_MS <= 0) return waveIndex === 0 ? everyBoard(cap) : null;
     if (waveIndex > 0 && remaining - WAVE_SAFETY_MS < MIN_BOARD_COST_MS) return null;
     let peeked: PeekedBoard[];
     try {
-      peeked = await peekDue(db, { now: await nowForReads(), shardCount: input.shardCount, shardIndex: input.shardIndex, limit: cap, schedulePolicy: deps.schedulePolicy });
+      peeked = await peekDue(db, { now: await nowForReads(), shardCount: input.shardCount, shardIndex: input.shardIndex, limit: cap * SKIP_PEEK_FACTOR, schedulePolicy: deps.schedulePolicy });
     } catch {
-      return waveIndex === 0 ? cap : null; // the planner is advisory: the first claim goes ahead at the cap, a later one waits for the next run
+      if (waveIndex === 0) return everyBoard(cap); // the planner is advisory: the first claim goes ahead at the cap, a later one waits for the next run
+      peeked = [];
     }
-    if (peeked.length === 0) return waveIndex === 0 ? cap : null;
-    const ordered: PlannedBoard[] = peeked.map((board) => ({ id: board.id, ats: board.ats, host: board.host, costMs: costOf(board.ats, board.neverHealthy) }));
-    const plan = planWave(ordered, { workers, shardCount: input.shardCount, defaults: costs, remainingMs: remaining, budgetMs: options.shardBudgetMs, maxBoards: cap });
-    return plan.admitted.length === 0 ? null : plan.admitted.length;
+    const waiting = held.filter((board) => !claimedIds.has(board.id));
+    if (peeked.length === 0 && waiting.length === 0) return waveIndex === 0 ? everyBoard(cap) : null;
+    const plannedOf = (board: { id: number; ats: string; host: string }, rank: number, neverHealthy: boolean): PlannedBoard => ({ id: board.id, ats: board.ats, host: board.host, costMs: costOf(board.ats, neverHealthy), rank, neverHealthy });
+    const ordered: PlannedBoard[] = [
+      ...waiting.map((board) => plannedOf(board, CLASS_RANK[board.state.tier as keyof typeof CLASS_RANK] ?? 0, board.state.lastHealthyFetchAt === null)),
+      ...peeked.map((board) => plannedOf(board, CLASS_RANK[board.tier as keyof typeof CLASS_RANK] ?? 0, board.neverHealthy)),
+    ];
+    const plan = planWave(ordered, { workers, shardCount: input.shardCount, defaults: costs, remainingMs: remaining, budgetMs: options.shardBudgetMs, maxBoards: cap, isIndexThenDetail });
+    if (plan.admitted.length === 0) return null;
+    const admitted = new Set(plan.admitted.map((board) => board.id));
+    const take = Math.max(0, plan.claimCount - waiting.length);
+    return {
+      take,
+      run: plan.admitted.map((board) => board.id),
+      slicedIds: plan.slicedIds,
+      sliceEndMs: plan.sliceEndMs,
+      costs: new Map(plan.admitted.map((board) => [board.id, board.costMs])),
+      passedOver: new Set(peeked.slice(0, take).map((board) => board.id).filter((id) => !admitted.has(id))),
+    };
   };
 
   try {
@@ -198,37 +240,53 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     const cap = input.maxBoards ?? claimPolicy.maxBoardsDefault;
     for (let waveIndex = 0; waveIndex < options.maxWaves; waveIndex += 1) {
       if (waveIndex > 0 && stopReason() !== null) break;
-      const take = await sizeWave(waveIndex, cap);
-      if (take === null) break;
+      const size = await sizeWave(waveIndex, cap);
+      if (size === null) break;
       // The app clock is read BEFORE the claim: the lease clock of every board of the wave is its claim reading plus the elapsed time since this instant.
       const beforeClaim = deps.clock();
-      const claimed = await (deps.claim ?? claimBoards)(deps.pool, {
-        runId: input.runId,
-        shardIndex: input.shardIndex,
-        maxBoards: take,
-        claimPolicy,
-        schedulePolicy: deps.schedulePolicy,
-        ...(deps.dbClock === undefined ? {} : { clock: deps.dbClock }),
-      });
-      if (claimed.length === 0) break;
+      const claimed =
+        size.take === 0 && size.run !== null
+          ? [] // a wave of held boards only: nothing to claim, they are leased already
+          : await (deps.claim ?? claimBoards)(deps.pool, {
+              runId: input.runId,
+              shardIndex: input.shardIndex,
+              maxBoards: size.take,
+              claimPolicy,
+              schedulePolicy: deps.schedulePolicy,
+              ...(deps.dbClock === undefined ? {} : { clock: deps.dbClock }),
+            });
+      if (claimed.length === 0 && size.run === null) break;
+      if (claimed.length === 0 && size.take > 0) break; // the claim found nothing due: the peek was stale
       ledger.add(claimed); // every token taken is returned by the final cleanup, whatever happens to the board below
-      // A board this run already claimed is never processed twice by it (a lease that ran out inside the run, a seam that replays a claim): it is left out of the wave and its fresh lease goes back with the others.
-      const fresh = claimed.filter((board) => !claimedIds.has(board.id));
+      for (const board of claimed) claimBase.set(board.id, beforeClaim);
+      // The boards of the plan run, in the plan's order (the boards at their full price first, the slices after); a claimed board the plan passed over is HELD (see `sizeWave`), and a held board that the
+      // plan admits runs from the held list. A claimed board that is in neither list runs too. A board this run already claimed is never processed twice by it (a lease that ran out inside the run, a seam
+      // that replays a claim): it is left out of the wave and its fresh lease goes back with the others.
+      const byId = new Map([...held, ...claimed].map((board) => [board.id, board]));
+      const planOrder = size.run ?? [];
+      const inPlan = new Set(planOrder);
+      const toRun = size.run === null ? claimed : [...planOrder.flatMap((id) => byId.get(id) ?? []), ...claimed.filter((board) => !inPlan.has(board.id) && !size.passedOver.has(board.id))];
+      const running = new Set(toRun.map((board) => board.id));
+      for (let index = held.length - 1; index >= 0; index -= 1) if (running.has((held[index] as ClaimedBoard).id)) held.splice(index, 1);
+      for (const board of claimed) if (!running.has(board.id) && !claimedIds.has(board.id)) held.push(board);
+      const fresh = toRun.filter((board) => !claimedIds.has(board.id));
       if (fresh.length === 0) break;
       for (const board of fresh) claimedIds.add(board.id);
       claimedAll.push(...fresh);
-      const run: RunContext = { runId: input.runId, shardIndex: input.shardIndex, shardCount: input.shardCount, signal, options, budgetEndsAt, ledger, leaseNow: (board) => new Date(board.claimedAt.getTime() + (deps.clock().getTime() - beforeClaim.getTime())) };
-
       await settleMarked(fresh);
 
       const poolStartedAt = deps.clock();
+      // A SLICE ends where the plan said (the end of the wave of the boards at their full price, or the limit when there are none), never later than the safety margin before the shard budget ends.
+      const sliceEnd = new Date(Math.min(poolStartedAt.getTime() + size.sliceEndMs, budgetEndsAt.getTime() - WAVE_SAFETY_MS));
+      const sliceEndsAt = new Map<number, Date>(fresh.filter((board) => size.slicedIds.includes(board.id)).map((board) => [board.id, sliceEnd]));
+      const run: RunContext = { runId: input.runId, shardIndex: input.shardIndex, shardCount: input.shardCount, signal, options, budgetEndsAt, ledger, leaseNow: (board) => new Date(board.claimedAt.getTime() + (deps.clock().getTime() - (claimBase.get(board.id) as Date).getTime())), sliceEndsAt };
       let cursor = 0;
       const worker = async (): Promise<void> => {
         for (;;) {
           const board = fresh[cursor];
           cursor += 1;
           if (board === undefined) return;
-          const reason = stopReason();
+          const reason = stopReason() ?? (sliceEndsAt.has(board.id) && (sliceEndsAt.get(board.id) as Date).getTime() - deps.clock().getTime() < MIN_USEFUL_SLICE_MS ? 'slice_ended' : null);
           if (reason !== null) {
             unstarted.push({ boardId: board.id, reason }); // its lease stays in the ledger: the final cleanup returns it by token
             continue;
@@ -243,7 +301,7 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
         }
       };
       await Promise.all(Array.from({ length: Math.min(workers, Math.max(1, fresh.length)) }, () => worker()));
-      const planned: PlannedBoard[] = fresh.map((board) => ({ id: board.id, ats: board.ats, host: board.host, costMs: costOf(board.ats, board.state.lastHealthyFetchAt === null) }));
+      const planned: PlannedBoard[] = fresh.map((board) => ({ id: board.id, ats: board.ats, host: board.host, costMs: size.costs.get(board.id) ?? costOf(board.ats, board.state.lastHealthyFetchAt === null) }));
       waves.push({ claimed: fresh.length, estimatedMs: makespanMs(planned, { workers, shardCount: input.shardCount, defaults: costs }), actualMs: Math.max(0, deps.clock().getTime() - poolStartedAt.getTime()) });
     }
 

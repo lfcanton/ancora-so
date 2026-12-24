@@ -13,6 +13,7 @@ import { CANDIDATE_LABELS_SQL, loadVersionTargets } from './versions.ts';
 import { DRAIN_SQL, MARK_SQL, MARKED_AMONG_SQL, REASON_SQL, SETTLE_SQL } from './clusters.ts';
 import type { BoardReport, SweepReport } from './types.ts';
 import { createLeaseLedger } from './ledger.ts';
+import { SliceEndedError } from '../etiquette/errors.ts';
 import { deadlineFetch, deadlineRobots, guardedRobotsFetch, newDispatchGuard, recordingPermits } from './deadline.ts';
 import { recomputeAndSettle } from './clusters.ts';
 import { REOPENED_LISTED_MAX } from './constants.ts';
@@ -342,6 +343,31 @@ describe('deadlineFetch and recordingPermits (D15a-2, D15a-7)', () => {
     now = T + 40_000; // exactly the budget: still fits
     await guarded('https://h.example/d');
     expect(sent).toHaveLength(3);
+  });
+  test('D15c-1: a SLICE end is a stop for every request: one that would START at or after it is not sent (and does NOT abort the board), one that starts before it gets a hard timeout of the time left to the end plus the 20 s margin', async () => {
+    let now = T;
+    const sent: string[] = [];
+    const requested: number[] = [];
+    const aborted = { count: 0 };
+    const guarded = deadlineFetch(async (url) => (sent.push(String(url)), new Response('ok')), {
+      clock: () => new Date(now),
+      limit: new Date(T + 30 * 60_000),
+      requestBudgetMs: 20_000,
+      timeoutSignal: (ms) => (requested.push(ms), new AbortController().signal),
+      abort: () => void (aborted.count += 1),
+      stop: { at: new Date(T + 400_000), clock: () => new Date(now), graceMs: 20_000 },
+    });
+    await guarded('https://h.example/a');
+    now = T + 399_000; // 1 s of the slice left: the request is allowed, and it may not run longer than 1 s + 20 s
+    await guarded('https://h.example/b');
+    expect(requested).toEqual([420_000, 21_000]);
+    now = T + 400_000; // exactly the end: a request starting NOW is a request after the end
+    await expect(guarded('https://h.example/c')).rejects.toBeInstanceOf(SliceEndedError);
+    now = T + 500_000;
+    await expect(guarded('https://h.example/d')).rejects.toBeInstanceOf(SliceEndedError);
+    expect(sent).toEqual(['https://h.example/a', 'https://h.example/b']);
+    expect(aborted.count).toBe(0); // the board is not aborted: it stops politely and keeps what it fetched
+    expect(guarded.refused()).toBe(2);
   });
   test('the caller\'s own signal is kept: aborting it aborts the request signal', async () => {
     const { guarded, sent } = rig(() => T);

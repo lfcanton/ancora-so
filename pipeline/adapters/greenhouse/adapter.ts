@@ -102,14 +102,21 @@ export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
     let outOfTime = false;
     for (const job of owed) {
       if (ctx.signal.aborted) return { kind: 'aborted' };
-      // Only while the commit can still be made: with NO time left at all the dispatch deadline (`deadlineFetch`) ends the poll as `aborted`, as in D15a.
+      // D15c-1: no time left (0 included: the end of a slice, the lease or the budget) is a STOP, never "the deadline will abort it": no new request starts, and what was fetched is returned as deferred.
       const left = ctx.timeLeftMs?.();
-      if (left !== undefined && left > 0 && left < DETAIL_TIME_MARGIN_MS) {
+      if (left !== undefined && left < DETAIL_TIME_MARGIN_MS) {
         outOfTime = true;
         break;
       }
       const detailResult = await guardedFetch(ctx, board, `${base}/jobs/${encodeURIComponent(String(job.id))}`, REQUEST_INIT, deps);
-      if (detailResult.kind !== 'response') return detailResult;
+      if (detailResult.kind !== 'response') {
+        // The request in flight at the end of the time (it timed out, or a retry was refused because the slice is over) is a polite stop too, with what was fetched. The board's own signal is live then.
+        if ((detailResult.kind === 'aborted' || detailResult.kind === 'transport_error') && !ctx.signal.aborted && ctx.timeLeftMs !== undefined && ctx.timeLeftMs() <= 0) {
+          outOfTime = true;
+          break;
+        }
+        return detailResult;
+      }
       const response = detailResult.response;
       const status = response.status;
       if (status >= 200 && status <= 299) {

@@ -1,0 +1,34 @@
+// Every `scripts/*.ts` CLI must LOAD under plain `node` (Node's type stripping), which is how `npm run ingest`, `purge`, `report`, `plan:shards` and `gold:*` start. Vitest and `tsc` accept
+// syntax Node refuses (parameter properties, enums, namespaces: `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`), so no other gate caught it (found by the S241 Checker). `erasableSyntaxOnly` in tsconfig.json now
+// makes `npm run typecheck` refuse it; this test is the second line: it spawns plain `node` on each entry point with an EMPTY environment and an argument no script knows, so each one exits with
+// its own one-line error (no database, no network, nothing written) and never with a syntax or module-loading error.
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// `snapshot.ts` is the one CLI that runs under `tsx` (`npm run snapshot`): it reaches `lib/` modules with extensionless imports, which plain node does not resolve. Not a type-stripping issue.
+const TSX_ONLY = new Set(['snapshot.ts']);
+const entries = readdirSync(path.join(root, 'scripts')).filter((name) => name.endsWith('.ts') && !TSX_ONLY.has(name)).sort();
+
+describe('scripts/*.ts entry points load with plain node', () => {
+  it('finds the CLIs this test is about', () => {
+    for (const name of ['ingest.ts', 'purge.ts', 'report.ts', 'plan-shards.ts', 'gold-candidates.ts']) expect(entries).toContain(name);
+  });
+
+  for (const name of entries) {
+    it(`${name} loads (no ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX, no module or syntax error)`, () => {
+      const result = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', path.join('scripts', name), '--load-test-unknown-flag'], {
+        cwd: root,
+        env: {} as NodeJS.ProcessEnv,
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      const stderr = result.stderr ?? '';
+      expect(result.error).toBeUndefined();
+      expect(stderr).not.toMatch(/ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX|SyntaxError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|Cannot find module/);
+    }, 90_000);
+  }
+});

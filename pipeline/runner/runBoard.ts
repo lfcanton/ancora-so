@@ -38,7 +38,7 @@ import type { CommittedResult } from '../commit/types.ts';
 import { FIELD_RULES_VERSION } from '../rollout/version.ts';
 import { classifyBoard } from './classification.ts';
 import { markInTransaction, recomputeMarked } from './clusters.ts';
-import { MAX_LOCK_WAIT_MS } from './constants.ts';
+import { MAX_LOCK_WAIT_MS, SLICE_GRACE_MS } from './constants.ts';
 import { deadlineFetch, deadlineRobots, recordingPermits } from './deadline.ts';
 import { anyPossiblyInScope, loadStoredTitles } from './inScope.ts';
 import { meteredFetch, newMeter, type FetchMeter } from './meter.ts';
@@ -143,8 +143,23 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
     const limit = new Date(board.lease.until.getTime() - options.commitMarginMs);
     const boardAbort = new AbortController();
     const deadlineTimer = deps.timeoutSignal(Math.max(1, limit.getTime() - run.leaseNow(board).getTime()));
-    const guarded = deadlineFetch(meteredFetch(deps.fetch, meter), { clock: () => run.leaseNow(board), limit, requestBudgetMs: options.requestBudgetMs, timeoutSignal: deps.timeoutSignal, abort: () => boardAbort.abort() });
-    const robots = deadlineRobots(deps.robots, { guard: deps.robotsObserver?.guard, left: () => limit.getTime() - run.leaseNow(board).getTime(), requestBudgetMs: options.requestBudgetMs, abort: () => boardAbort.abort() });
+    // D15c-1: the end of a slice stops EVERY request of the board (list pages, details, retries, robots), not only the ones the adapter counts: a request that would start after it is not sent.
+    const sliceEnd = run.sliceEndsAt?.get(board.id);
+    const guarded = deadlineFetch(meteredFetch(deps.fetch, meter), {
+      clock: () => run.leaseNow(board),
+      limit,
+      requestBudgetMs: options.requestBudgetMs,
+      timeoutSignal: deps.timeoutSignal,
+      abort: () => boardAbort.abort(),
+      ...(sliceEnd === undefined ? {} : { stop: { at: sliceEnd, clock: deps.clock, graceMs: SLICE_GRACE_MS } }),
+    });
+    const robots = deadlineRobots(deps.robots, {
+      guard: deps.robotsObserver?.guard,
+      left: () => limit.getTime() - run.leaseNow(board).getTime(),
+      ...(sliceEnd === undefined ? {} : { stopped: () => deps.clock().getTime() >= sliceEnd.getTime() }),
+      requestBudgetMs: options.requestBudgetMs,
+      abort: () => boardAbort.abort(),
+    });
     const permits = recordingPermits(deps.permits, parks, 'feed');
     const ctx = {
       pollId: board.pollId,
@@ -153,8 +168,11 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
       signal: AbortSignal.any([run.signal, boardAbort.signal, deadlineTimer]),
       permits,
       robots,
-      // D15b: the time this poll has left, on the lease's own clock and the shard's budget, whichever ends first. The adapters that fetch a slice of details size it from this.
-      timeLeftMs: (): number => Math.max(0, Math.min(limit.getTime() - run.leaseNow(board).getTime(), run.budgetEndsAt.getTime() - deps.clock().getTime())),
+      // D15b: the time this poll has left, on the lease's own clock and the shard's budget, whichever ends first (D15c: or the end of its slice, for a board admitted with the time that is left). The adapters that fetch a slice of details size it from this.
+      timeLeftMs: (): number => {
+        const sliceEnd = run.sliceEndsAt?.get(board.id);
+        return Math.max(0, Math.min(limit.getTime() - run.leaseNow(board).getTime(), run.budgetEndsAt.getTime() - deps.clock().getTime(), sliceEnd === undefined ? Number.POSITIVE_INFINITY : sliceEnd.getTime() - deps.clock().getTime()));
+      },
       ...(known === undefined ? {} : { known }),
     };
 

@@ -45,12 +45,16 @@ export interface ReadItem extends WorkdayListItem {
 export type PageStep =
   | { readonly kind: 'page'; readonly total: number; readonly items: readonly WorkdayListItem[]; readonly readAt: Date }
   /** Anything that ends the fetch (a terminal result, an HTTP error, a challenge, a malformed or changed body). */
-  | { readonly kind: 'end'; readonly result: FetchResult };
+  | { readonly kind: 'end'; readonly result: FetchResult }
+  /** D15c-1: there is no time left for another page (the end of a slice, the lease or the budget): the walk stops, and nothing it read is a result. */
+  | { readonly kind: 'out_of_time' };
 
 export type WalkOutcome =
   | { readonly kind: 'accepted'; readonly total: number; readonly items: readonly ReadItem[]; readonly pagesFetched: number; readonly walks: number }
   | { readonly kind: 'partial'; readonly reason: PartialReason; readonly total: number | null; readonly pagesFetched: number; readonly walks: number }
-  | { readonly kind: 'stopped'; readonly result: FetchResult; readonly pagesFetched: number };
+  | { readonly kind: 'stopped'; readonly result: FetchResult; readonly pagesFetched: number }
+  /** The walk ran out of time before it had the whole list: not a partial list (that is a failure), a list the run did not finish. The adapter defers everything. */
+  | { readonly kind: 'out_of_time'; readonly pagesFetched: number };
 
 export interface WalkOptions {
   readonly pageSize?: number;
@@ -70,6 +74,7 @@ export async function walkList(fetchPage: (offset: number) => Promise<PageStep>,
     for (let offset = 0; offset === 0 || offset < total; offset += pageSize) {
       if (pagesFetched >= maxPages) return { kind: 'partial', reason: 'page_limit', total: offset === 0 ? null : total, pagesFetched, walks: walk };
       const step = await fetchPage(offset);
+      if (step.kind === 'out_of_time') return { kind: 'out_of_time', pagesFetched };
       pagesFetched += 1;
       if (step.kind === 'end') return { kind: 'stopped', result: step.result, pagesFetched };
       if (offset === 0) {

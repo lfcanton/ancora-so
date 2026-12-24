@@ -25,6 +25,9 @@ export const MIN_FETCH_WINDOW_MS = 2 * MINUTE;
  */
 export const REQUEST_BUDGET_MS = 20_000;
 
+/** D15c-1: how long a request already in flight at the end of a slice may run on (the adapters' own polite-stop margin, `DETAIL_TIME_MARGIN_MS`: a test pins the equality). */
+export const SLICE_GRACE_MS = 20_000;
+
 /** The longest a post-commit lock wait (`lock_timeout`) may last, however much budget is left (D15a-8): a company lock, a table lock of a sweep batch. */
 export const MAX_LOCK_WAIT_MS = 5_000;
 

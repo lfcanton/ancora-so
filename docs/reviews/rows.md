@@ -6723,3 +6723,141 @@ S241-1 goes to the backlog. **For the Lead, separately:** the pre-existing D15b 
 **Built:** one shared helper `pipeline/core/checkout.ts` (`withClient`, `guardClient`, `attachPoolErrorHandler`, `watchClient`) used at every connection site that holds a client across statements (commit, claim, release, runner, permit store, snapshot, spend `transact`), pool and client handlers in the CLI scripts (`pool_errors=<n>` on stderr only when something was recorded; no summary key, no contract change), seven kill-a-backend test files (the Checker proved each fails with an uncaught exception when its own site loses its listener), `pinStatistics` for the two volume tests (243 d, 244 k). Full `test:db` 1,493 tests green.
 
 **Open:** backlog 246 (S241-1 a to h, grouped shoulds); **backlog 247 (a D15b defect found by the Checker, fixed first in row D15c): no `scripts/*.ts` CLI loads with plain `node`** because of a TypeScript parameter property at `pipeline/runner/cost/load.ts:144`; no gate caught it. Unproven: real Neon and its pooler, a TLS or network drop (not a server-side terminate), a kill during the `COMMIT` acknowledgement. No contract amendment.
+
+## Row D15c (Checker, 2026-12-24)
+
+Fresh FULL check of row D15c (slices for never-fetched index-then-detail boards, skip-ahead, the shard floor, the extended simulation, the `erasableSyntaxOnly` fix), uncommitted, by **Opus 5.5** (Codex has no quota). The Builder was Sonnet 5.5, the same family, so every probe below is my own. No network request. All probes ran in a scratch copy of the tree in my scratchpad (the repo's `node_modules` linked), against my own Postgres (the servers `npm run test:db` started, PIDs 47373, 58789 and 67135, each stopped by its own script, and one I started with `pg-local.mjs start`, PID 75556, stopped by its PID). Nothing was written in the repo except this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 250 files, 12,360 passed, 1 skipped, exit 0 (201 s, load 12 to 18) |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm run test:db` (full) | 62 files, 1,496 passed, 1 failed: `snapshot/scale.db.test.ts:165` (second-build heap delta 849 MB, bound 622), the known flake 238. Rerun alone twice: failed again, once the same heap bound, once the plan's execution time (3,961 ms, bound 2,000) at load 28. The same file on **HEAD (D15b code)**, same load: fails the same heap bound (832 MB, bound 604). It is the load-sensitive flake 238, not this row (the row's only snapshot change is the `Tally` field, same behaviour). Not counted. |
+| Every `scripts/*.ts` with plain `node` and an empty environment | 8 of 8 exit 1 with their own one-line error; `snapshot.ts` fails `ERR_MODULE_NOT_FOUND` under node and loads under `tsx` (`snapshot failed: DATABASE_URL is required`) |
+| The same 9 CLIs with plain `node` on a local scratch database (empty, then 500 active + 2,000 never-fetched Greenhouse boards) | all exit 0 with a real answer (`gold:merge` exit 1 "pass --records"); `ingest` on the empty database claims 0; `plan:shards` answers `{shardCount: 4, overflow: false}` empty and `{shardCount: 4, overflow: true, worstLatenessHours: 866, limitedBy: "budget"}` with the backlog |
+| Mutant: `constructor(readonly limit: number)` put back in `cost/load.ts` (scratch copy) | `tests/scripts-load.test.ts` 5 of 9 fail; `tsc` TS1294 "not allowed when 'erasableSyntaxOnly' is enabled" |
+| The simulation, my own driver over `testing/simulate.ts`, 2 sizes x 3 worlds x 8 variants (the Builder's 5 plus skip, slice and all WITHOUT the shard floor) | table below; identity and budget bound hold in all 48 |
+| Probes through `runShard` on Postgres (scratch copy): real data, active overtaken (also on HEAD), slice end with one slow request | below |
+
+### Real-data results
+
+- **Five recorded feeds (active, healthy) plus the recorded Greenhouse board as a never-fetched candidate, 4-minute budget, twice.** Run 1: waves `[{claimed 5, est 7 s, actual 12 s}, {claimed 1, est 198 s, actual 8 s}]`: the five actives first; the candidate is a SLICE in wave 2 (its 753 s, capped at 216 s, did not fit the 198 s limit; priced at the time left), completes its 7 jobs and is healthy. `carryOver {due 0, overdue8h 0}`, no lease held, identity holds, `visible_postings` shows it. Run 2 (2 h later): one wave of 6, all healthy. The Builder's `slice.db.test.ts` (400-job Greenhouse and 120-posting Workday at exactly the minimum slice, 1 s and 2 s a request) passes in the full suite: `details_deferred`, no receipt, invisible, run 2 asks only for the rest, run 3 converges.
+- **The simulation, reproduced.** D15b with the switches off gives exactly the D15b numbers: **4** (pessimistic), **524** (typical), **5,925** (exact, 10,000). With the rules, 10,000 candidates: pessimistic 1,826 completed / 2,024 started; typical 7,935; exact 7,994; at 5,000: 1,826 / 5,000 / 5,000. Active lateness max 4.0 to 4.04 h everywhere EXCEPT typical 5,000 `all`, 5.98 h (see D15c-2). Without the floor: pessimistic `all` 1,141, typical 5,820, exact 6,853. Of the 1,826 pessimistic completions only **212 are Greenhouse** (410 started, 198 still in progress on day 10); the rest are cheap ATS. The model is faithful where it matters: it imports `planWave`, `planShards`, `selectDueBoards`, `listSchedule` and `dilationOf`; the off switches are the real old rule (window 0, slice off, floor 1, peek = cap); held boards and the closing wave mirror `runShard`. It is optimistic in two places: a slice in the model uses its whole time with no 20 s adapter margin (`simulate.ts:305`), and it cannot show D15c-1.
+- **The minimum slice.** 3 minutes at the real 1 s a request: about 158 details of a Greenhouse board after the index and the 20 s margin (the Builder's test saves 100 to 400 of 400 per run, about 160). A 750-job board needs about 5 minimum slices. Progress persists: `runBoard` loads `known` (stored postings and revisions) for every index-then-detail board, and the adapter skips a job whose `updated_at` equals it, so a run continues, it does not restart. But a started board is due again in 15 minutes with a small overdue ratio, behind every never-scheduled candidate (D15c-3 a).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15c-1 | **must** | `runBoard.ts:157-160`; `greenhouse/adapter.ts:107`; `workday/slice.ts:34`; `workday/paging.ts` | **The slice end is not a stop.** `timeLeftMs` clamps the slice end at 0, and both adapters read 0 as "no time known, the deadline will abort" (`left > 0` in both polite-stop guards, from D15a, when 0 could only mean the lease or the budget). Once one request in a slice's last ~20 s takes longer than what is left (one timeout, or a 502 and its retry), `timeLeftMs` stays 0 and the board fetches on until the shard budget aborts it. Probe: 2 workers, a 400 s full-price board, a 750-job Greenhouse candidate sliced to end at 400 s, 1.5 s a request, ONE 502 after 19 s when 20.5 s were left: `timeLeftMs` reads 0 from 10:06:41, **497 requests after the slice end**, wave `actualMs` 1,147 s against a planned 400 s and a 900 s budget (the rig fires no budget timeout; in production the budget signal aborts the board at 900 s: nothing committed, the slice's work lost, every later wave of the run starved). The Workday list walk reads no time at all, so a tenant whose list is longer than its slice overruns it the same way (and then saves 0 details). This breaks the J117 guarantee "a candidate admitted with the time left must be stopped politely before the deadline" and the planner's own "a slice never makes the wave longer". The Builder's tests pass only because every request takes exactly 1 or 2 s. |
+| D15c-2 | **must** | `schedule.ts:185-186, 210`; `runShard.ts:201, 268` | **A held ACTIVE board is overtaken by candidates in the same run.** Skip-ahead passes a dear active board for cheaper actives (allowed), but the claim then takes the prefix, so the dear one is HELD: leased, invisible to every later peek, and only never-fetched index-then-detail boards get a closing wave. The later waves claim and run candidates while it waits for the next run. Probe through `runShard` (4 workers, 15 min): actives 1-4 (Lever), 5 (Workday, priced 660 s, the README's 11-minute tenant), 6-9 (Lever), candidates 21-22 (Lever). D15c fetches `[1,2,4,3,6,7,8,9,21,22]`: board 5 is never fetched, `carryOver.due 1`. The same probe on HEAD (D15b): `[1,3,2,4,5,8,6,7,9,21,22]`, board 5 runs in wave 2. The simulation shows the cost: typical 5,000 `all` holds two active boards (144 and 288) at run 105 and board 288 reaches **5.98 h**, the row's maximum active lateness; skip alone and slice alone hold none and stay at 4.01 h. The Builder attributed the 5.98 h to "the plan changes between runs". |
+| D15c-3 | should (grouped) | see the list | Nine items, none breaks a guarantee on a real input. |
+
+**D15c-3, the grouped should:**
+
+- a. **A started candidate waits behind the whole never-started queue** (departure 6). `details_deferred` sets `next_due_at` 15 min out; its overdue ratio is then small, so every never-scheduled candidate sorts first. Pessimistic world, day 10: 410 Greenhouse candidates started, 212 completed, 198 in progress and invisible. A Lead decision: finish what was started (rank a `details_deferred` candidate ahead of never-started ones) or accept it.
+- b. **`snapshot.ts` is excluded from the load test** (`tests/scripts-load.test.ts:13`). `npm run snapshot` is `tsx` (J120) and loads under `tsx`, so D17 hits no load defect today; but nothing guards it. Spawn it under `tsx` instead of leaving it out.
+- c. **Two comments say what the code does not do**: `constants.ts:126` ("a Workday tenant whose list alone does not fit is never admitted at all: it is aborted at the deadline"; the planner cannot know the list length, it is admitted and overruns, D15c-1) and the README D15c paragraph ("stops politely").
+- d. **`SKIP_PEEK_FACTOR` 4 was tuned on the simulation** ("the smallest factor that reached the cheap boards"), which the brief asked not to do. It is labelled UNMEASURED; say so as a tuned value.
+- e. **A never-fetched index-then-detail board of a higher class that is not admitted lets lower classes pass** (`cost.test.ts`, "whatever its class"). No real path creates a never-healthy active or watching board today (unverified): synthetic.
+- f. **A claimed board that is neither planned nor held** (the queue changed between peek and claim) runs unpriced after the slices, with no slice end. Needs the queue to change in that gap: synthetic.
+- g. **Held boards are not in the summary.** Up to 240 boards per wave are leased and not run; a killed run's held boards wait for lease expiry (30 min, inside the 2 h cycle, so no starvation, and shards are disjoint). Report a `held` count for D17.
+- h. **The simulation's slice uses its whole time** with no 20 s adapter margin (`simulate.ts:305`): about 11 % optimistic at the minimum slice.
+- i. **Pessimistic "thousands" is 1,826, mostly cheap boards** (212 Greenhouse). The honest limit the Builder names (one Greenhouse board at a time per shard by the shared permit, peek depth) matches what I see.
+
+### Checked and fine
+
+- **Item 6.** The parameter property and `Tally` are plain fields; `erasableSyntaxOnly` makes `tsc` refuse the next one (mutant), the spawn test fails on it (mutant: 5 of 9), and every `scripts/*.ts` that `npm` runs with `node` loads and runs with plain `node` on a real local database. `tsc` over `**/*.ts(x)` passes with the flag, so no other enum, namespace or parameter property remains.
+- **`planShards` floor.** Never below 4 while it overflows (within `maxShards`); the overflow is read at the answered count; the CLI answers 4 with `overflow: true` on a backlog. Table test present.
+- **Class order inside one wave.** A dear active at the head is never passed by a candidate in that wave (`classLimit`); a dear candidate does not block cheaper candidates; the window is bounded; `DUE_ORDER` and `dueSql.ts` untouched; the registry flag, not a list, decides index-then-detail, passed into the closed `cost/` module.
+- **Identity, one terminal state, one cleanup.** Held boards are not counted as claimed and are released by the one final statement; `slice_ended` is a `dropped` reason; the identity held in every probe and all 48 simulation runs. Held leases (30 min) cannot expire inside a 15-minute run, so no board is claimed twice; the closing wave uses each board's own claim reading for its lease clock.
+- **Partial never read as complete.** A slice that stops saves `seen_only`: no receipt, no close, `consecutive_failures` 0, invisible until a complete run (Builder's tests and my real-data run). A Workday slice that ends inside the list walk reports all owed details deferred, not complete.
+- **The D15b counterfactual is the real old behaviour** (reproduced 4 / 524 / 5,925), and the assertions compare against it, not against hard-coded numbers.
+
+### Verdict
+
+**BLOCKED** under J117: two musts.
+- **D15c-1:** a slice is not stopped at its end; one slow request near the end turns a polite stop into a run to the budget, with the work lost.
+- **D15c-2:** a dear active board that skip-ahead passes is held for the whole run while later waves run candidates (proved through `runShard` against D15b, and it is the 5.98 h in the Builder's own table).
+
+D15c-3 (a to i) goes to the backlog; a is a Lead decision.
+
+## Row D15c (Re-check, 2026-12-24)
+
+Short re-check after the one fix round, by **Opus 5.5**, the same Checker. Read-only on code. Every probe ran in a fresh scratch copy of the fixed tree (in my scratchpad), against the Postgres my own `npm run test:db` started (PID 70809, stopped by its own script). No network request.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `npm run typecheck` | exit 0, 0 warnings / exit 0 |
+| `npm test -- --maxWorkers=2` | 252 files, 12,368 passed, 1 skipped, exit 0 (load 18 to 20) |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm run test:db` (full) | 62 files, 1,501 passed, exit 0, no flake (663 s) |
+| `vitest run pipeline/adapters pipeline/etiquette` | 49 files, 3,772 passed |
+| My first-check probes, unchanged, plus a Greenhouse and two Workday probes that are really sliced | below |
+| `planWave` with several dear boards at the limit (1 and 8 shards, full and 600 s left) | below |
+| My simulation driver, 2 sizes x 3 worlds x 8 variants | below |
+
+### Results
+
+- **D15c-1 is fixed.** To get a real slice I put two adapter-less boards priced 400 s and 200 s in front, on 2 workers. The candidate then starts late in the plan and is sliced to end at 400 s.
+  - **Greenhouse** (750 jobs, 1.5 s a request, one 502 after 19 s when 20.5 s are left): **0 requests after the slice end**. Last response at 401 s; wave 401 s against 400 s planned. It saves 253 and defers 497. The board stays `candidate`, no healthy fetch, 0 failures, nothing closed or missed, 0 visible, next due in 15 min, lease released.
+  - **Workday, details** (727 postings, 2 s a request): 0 after the end. 37 list pages and 148 details; wave 370 s; deferred.
+  - **Workday, list cut short** (1,500 postings, 6 s a request): 0 after the end. 64 of 75 pages; wave 404 s; deferred, 0 saved, 0 failures.
+  - My first-check probe, unchanged: the new wave bound now admits that Greenhouse board at full price (estimate 755 s), so it is no longer sliced. It stops politely before the budget (882 s), deferred, 573 saved.
+  - The other first-check probes give the same results as before (real data: the five feeds plus the Greenhouse candidate, twice, all healthy, identity holds, no lease left).
+- **D15c-2 is fixed.** The dear-active probe fetches `[1,2,3,4,5,6,7,8,9,21,22]` in ONE wave. Board 5 runs in wave 1, `carryOver.due 0`. The cause, as the Builder reports: the old bound measured a dear board by its cost, not by when it ends, so a board that starts 2 s late never fit.
+- **The new wave bound** is the end of the dearest board in the trial schedule, capped by the limit. In every case the estimate stayed within the limit, and the real makespan equals the estimate:
+  - six 800 s boards: 4 admitted, 800 s;
+  - four cheap boards then four dear ones: all 8, 815 to 820 s;
+  - an 869 s board behind four 2 s boards: 812 s (capped at 90 %);
+  - 600 s left: no dear board is admitted.
+
+  So with right estimates it cannot overrun the budget or the lease.
+- **The deadline semantics.** Time left 0 (lease or budget) is now a polite stop.
+  - D15a-2 rewritten. The first test still asserts no request after the lease and nothing committed: a poll that outlives its lease is fenced as `stale_lease`. The second asserts a deferred commit inside the lease: `failed` / `details_deferred`, 0 failures, no healthy fetch, a partial set of postings.
+  - `deadlineFetch` refusing a request is still covered by its unit tests. The guarantee is tested as strongly as before.
+  - `SliceEndedError` gives a `neutral` breaker verdict: it does not blame the host, does not count as a failure, and is not retried. It is thrown only through a deadline fetch that carries a slice end, so only for a sliced (index-then-detail) board.
+  - Lever, Ashby, Recruitee and Personio never read `timeLeftMs`. All adapter and etiquette tests pass.
+  - `SLICE_GRACE_MS` can never fire before the guard's own 20 s request timeout. So a request in flight runs at most 20 s past the end (seen: +1 s and +4 s).
+- **Held boards first.** A held dear active board keeps the lower classes out for the rest of the run. It cannot starve them for good: it is capped at 90 % of the budget, and its overdue ratio grows each run until it heads the order, where it fits.
+- **The simulation** (completed / started, max active lateness):
+
+  | World | 10,000, all rules | 5,000, all rules | D15b row now (was) |
+  |---|---|---|---|
+  | pessimistic | 1,820 / 2,018, 4.04 h | 1,820 / 2,018, 4.04 h | 17 (4) |
+  | typical | 7,935 / 7,935, 4.01 h | 5,000 / 5,000, **4.01 h** (was 5.98) | 668 (524) |
+  | exact | 8,070 / 8,070, 4.01 h | 5,000 / 5,000, 4.01 h | 6,106 (5,925) |
+
+  Every row: identity holds, no shard run beyond the budget, no active commit past 8 h. Without the shard floor, pessimistic lateness is 5.82 h, the same as D15b.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15c-R1 | should (grouped) | see the list | Four items; none breaks a guarantee. |
+
+**D15c-R1:**
+- a. **The "D15b" simulation row is no longer the D15b code.** It now carries the new wave bound, so the numbers moved: 4 to 17, 524 to 668, 5,925 to 6,106. This is labelled in the test, and it makes the comparison conservative, not flattering. But keep the old bound behind the switch, or call the row "D15c, rules off".
+- b. **Workday at the minimum slice converges slowly.** Philips (727 postings, the only tenant): list 74 s, so a 3-minute slice leaves about 40 details, about 17 runs. A tenant over about 1,600 postings (80 pages at 2 s) never fits a minimum slice: the whole list is cut and nothing is saved. It can still converge only in a longer slice (a wave with no board at full price gets the time that is left). Not reachable for the current tenant list; when a big tenant is added, give Workday a minimum slice of its list time plus the margin. Together with D15c-3 a (a started board waits behind every never-started candidate).
+- c. **A Workday list cut short logs "1 detail(s) deferred (saved 0)"**, because the code puts `deferred: 1` as a marker. Operator text only: say "list not finished in the slice".
+- d. **Pre-existing since D15b, not this row:** a board whose cost is below 60 % of the budget but whose dilated time is above it (a 430 s Greenhouse board at 8 shards) never fits a wave, even at the head of a fresh run. Synthetic today (the plan stays at 4 shards for Greenhouse).
+
+### Verdict
+
+**ACCEPTED** under J117. Both musts are fixed and proved by my own probes: zero requests after a slice end for Greenhouse and Workday, and the dear active board runs in wave 1 with no candidate ahead of it. The D15a/D15b guarantees hold, and active lateness is back at 4.0 h in every world. Every gate is green. D15c-R1 (a to d) goes to the backlog.
+
+## Row D15c (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J131** after one full check by a fresh **Opus 5.5** (Codex had no quota; BLOCKED on two musts), one fix round to the same Sonnet builder, and a short re-check by the same Opus thread (ACCEPTED, no musts; every own probe re-run and passing, simulation reproduced).
+
+**Musts fixed:** D15c-1 a passed slice end did not stop a board (a slow 502 near the end let a 750-job Greenhouse board make 497 more requests; the wave planned for 400 s ran 1,147 s): now `deadlineFetch`/`deadlineRobots` refuse a request that would start after the slice end, a request in flight has a hard timeout of the time left plus 20 s, and a time left of 0 stops Greenhouse and Workday (list and details); D15c-2 a dear ACTIVE board skipped by skip-ahead was held while candidates ran (board 5 never fetched; active lateness 5.98 h): the wave bound is now the end of the dearest board in the trial schedule (the cause: it failed the old bound by 2 s) and a lower class never runs while a higher class is held.
+
+**Built:** admission of never-fetched index-then-detail boards with the time left (3-minute minimum slice), bounded skip-ahead, 4-shard floor under overflow, the extended simulation, and the CLI-load fix (item 6: `PlanTooLargeError` and `Tally` parameter properties, `erasableSyntaxOnly`, `tests/scripts-load.test.ts`). Simulation (assumed costs): candidates completed in 10 days 1,820 in the pessimistic world (D15b rules 17), 5,000 to 7,935 typical; active lateness 4.0 h everywhere. **Open:** backlog 248 (D15c-R1 a to d and D15c-3). All costs are assumptions until the first real run. Times: builder about 17:50 to 18:40 UTC, check and re-check about 18:45 to 20:10 UTC (approximate).
+
+**Amendments by the Lead:** C3 amendment br in `docs/contracts.md`; J131; backlog 245 closed except the unmeasured costs, 247 closed.

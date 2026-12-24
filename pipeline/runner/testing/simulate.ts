@@ -10,14 +10,22 @@
  * `activeEvery`, `active` (every 2 h). It does NOT model: failures and backoff, the 8 h unreachable rule, jitter, a board whose fetch takes a different time every run, real host
  * contention beyond the permit model of `makespanMs`, the commit and post-commit work beyond the per-board overhead of the cost table.
  *
+ * D15c RULES (`skipAhead`, `slice`, both off by default: the D15b behaviour, so every D15b assertion keeps its meaning): the real `planWave` decides, with its D15c switches. A never-fetched index-then-detail
+ * candidate (Greenhouse: the registry's flag) has WORK, its real first-poll cost (`actualOf`); a run gives it a stretch of time (its slice, or the time until the budget less the adapters' 20 s margin) and it stops
+ * politely there: the work it did is KEPT (`progress`), the board stays a candidate and is due again after `deferredDetailsRetryMs` (15 min, the policy's), and it completes (healthy) in the run in which its remaining work
+ * fits. Each continuation run repeats the index (`SLICE_RELIST_MS`, 2 s). A sliced board whose slice has less than the minimum left when its worker is free is not started (the runner's `slice_ended`). The boards of
+ * the claimed prefix that the plan skipped are HELD: not run, not claimed again by the run, still due.
+ *
  * LATENESS of an active board is how long it went without a healthy fetch before it got one: at each commit, the commit instant minus its previous healthy fetch, and at the end of the
  * horizon the age of whatever is still waiting. The visibility window is 8 h (AC-F2): above it the board's postings are hidden.
  */
 import { shardOf } from '../../claim/shard.ts';
-import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, WAVE_SAFETY_MS } from '../cost/constants.ts';
+import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, MIN_USEFUL_SLICE_MS, SKIP_PEEK_FACTOR, WAVE_SAFETY_MS } from '../cost/constants.ts';
 import { DEFAULT_COSTS, estimateBoardCost, NO_HISTORY } from '../cost/estimate.ts';
 import { planShards } from '../cost/plan.ts';
-import { listSchedule, planWave, type PlannedBoard } from '../cost/schedule.ts';
+import { dilationOf, listSchedule, planWave, type PlannedBoard } from '../cost/schedule.ts';
+import { isIndexThenDetail } from './indexThenDetail.ts';
+import { DEFAULT_POLICY } from '../../core/policy.ts';
 import { DEFAULT_SCHEDULE_POLICY, VISIBILITY_WINDOW_MS } from '../../scheduling/policy.ts';
 import { CLASS_RANK, overdueRatio, selectDueBoards, TIER_PRIORITY } from '../../scheduling/selectDue.ts';
 import type { DueCandidate } from '../../scheduling/types.ts';
@@ -55,7 +63,19 @@ export interface SimConfig {
   readonly order?: 'class' | 'ratio';
   /** What the PLANNER believes a poll costs, as a multiple of the default table (1: the table, which is the pessimistic edge of each adapter). The real cost is `actualFactor` times the planner's belief at scale 1. */
   readonly estimateScale?: number;
+  /** D15c rule 2: look past a board that does not fit (`planWave`'s `skipAheadWindow`). Default false: the longest PREFIX that fits (D15b). */
+  readonly skipAhead?: boolean;
+  /** D15c rule 1: admit a never-fetched index-then-detail board with the time that is left (`planWave`'s `minSliceMs`), and model its partial progress. Default false (D15b). */
+  readonly slice?: boolean;
+  /** D15c: the shard plan never answers fewer than 4 shards while it overflows (`planShards`). Default false here (the D15b plan: one shard with a backlog) so the D15b rows keep their meaning; the code's own default is true. */
+  readonly shardFloor?: boolean;
 }
+
+/** The index (and the overhead) a continuation run of a partly fetched Greenhouse board spends again before its next details: one request plus the processing overhead. UNMEASURED. */
+export const SLICE_RELIST_MS = 2_000;
+
+/** The time before its deadline at which an index-then-detail adapter stops asking for details (`DETAIL_TIME_MARGIN_MS` of the Workday slice, the same constant in the Greenhouse adapter). */
+const ADAPTER_MARGIN_MS = 20_000;
 
 export interface SimResult {
   /** The longest an original active board went without a healthy fetch, per simulated day (hours): it shows whether lateness is a level or a slope. */
@@ -80,6 +100,12 @@ export interface SimResult {
   readonly dropped: number;
   readonly aborted: number;
   readonly runs: number;
+  /** Candidates that became healthy (complete) by the end of the horizon. */
+  readonly candidatesCompleted: number;
+  /** Candidates that were fetched at all (complete, or with some details saved as `details_deferred`). */
+  readonly candidatesStarted: number;
+  /** Polite stops: a never-fetched index-then-detail board that saved what it fetched and stopped before its work was done (a terminal state of a claimed board, like committed). */
+  readonly partial: number;
 }
 
 interface Sim {
@@ -93,6 +119,8 @@ interface Sim {
   readonly created: number;
   readonly original: boolean;
   everActive: boolean;
+  /** The work of a never-fetched index-then-detail board that earlier runs already did, in milliseconds of its first-poll cost (D15c). */
+  progress: number;
 }
 
 /** The ATS of the `index`-th board of `total`: the mix, spread through the sequence (a golden-ratio sequence, so the ids are NOT blocks of one ATS: the real seed is a mix, and the claim order breaks ties by id). */
@@ -131,14 +159,14 @@ export function simulate(config: SimConfig): SimResult {
   for (let index = 0; index < config.actives; index += 1) {
     const ats = pickAts(ACTIVE_MIX, index, config.actives);
     const lastHealthy = -(index % 120) * MINUTE; // spread over the 2 h before the start
-    boards.push({ id: index + 1, ats, host: hostOf(ats, index + 1), tier: 'active', nextDue: lastHealthy + 2 * HOUR, lastFetch: lastHealthy, lastHealthy, created: -30 * 24 * HOUR, original: true, everActive: true });
+    boards.push({ id: index + 1, ats, host: hostOf(ats, index + 1), tier: 'active', nextDue: lastHealthy + 2 * HOUR, lastFetch: lastHealthy, lastHealthy, created: -30 * 24 * HOUR, original: true, everActive: true, progress: 0 });
   }
   let nextId = config.actives + 1;
   let released = 0;
   const release = (count: number, now: number): void => {
     for (let n = 0; n < count && released < config.candidates; n += 1, released += 1) {
       const ats = pickAts(CANDIDATE_MIX, released, config.candidates);
-      boards.push({ id: nextId, ats, host: hostOf(ats, nextId), tier: 'candidate', nextDue: null, lastFetch: null, lastHealthy: null, created: now, original: false, everActive: false });
+      boards.push({ id: nextId, ats, host: hostOf(ats, nextId), tier: 'candidate', nextDue: null, lastFetch: null, lastHealthy: null, created: now, original: false, everActive: false, progress: 0 });
       nextId += 1;
     }
   };
@@ -151,6 +179,7 @@ export function simulate(config: SimConfig): SimResult {
   let fetched = 0;
   let dropped = 0;
   let aborted = 0;
+  let partial = 0;
   let claimedTotal = 0;
   let maxShardRunMs = 0;
   const dayMax: number[] = Array.from({ length: Math.ceil(config.days) }, () => 0);
@@ -201,8 +230,9 @@ export function simulate(config: SimConfig): SimResult {
       const due = board.nextDue === null ? board.lastFetch === null : board.nextDue <= horizon;
       if (due) soon.push({ ...planned(board, estimateOf(board)), rank: CLASS_RANK[board.tier] });
     }
-    const shardCount = config.shards === 'planned' ? planShards({ boards: soon, budgetMs, workers }).shardCount : config.shards;
-    if (config.shards === 'planned' && planShards({ boards: soon, budgetMs, workers }).overflow) overflowRuns += 1;
+    const plan = config.shards === 'planned' ? planShards({ boards: soon, budgetMs, workers, ...(config.shardFloor === true ? {} : { minShardsWhileOverflow: 1 }) }) : null;
+    const shardCount = plan === null ? (config.shards as number) : plan.shardCount;
+    if (plan?.overflow === true) overflowRuns += 1;
     shardCounts.push(shardCount);
 
     const byShard: Sim[][] = Array.from({ length: shardCount }, () => []);
@@ -218,30 +248,91 @@ export function simulate(config: SimConfig): SimResult {
       const ordered = (config.order === 'ratio' ? ratioFirst(candidates, new Date(now)) : selectDueBoards(candidates, new Date(now), { maxBoards: candidates.length }, policy).selected).map((candidate) => byId.get(candidate.id) as Sim);
       let cursor = 0;
       let elapsed = 0;
+      const held: Sim[] = [];
+      const wasRun = new Set<number>();
       for (let wave = 0; wave < (config.mode === 'legacy' ? 1 : 50); wave += 1) {
-        let take: Sim[];
+        let take: Sim[] = [];
+        let advance = 0; // how many boards of the due order the claim takes (the prefix; the boards of it that are not run are HELD)
+        const sliced = new Set<number>();
+        let sliceEndMs = 0;
         if (config.mode === 'legacy') {
           take = ordered.slice(0, maxBoards);
+          advance = take.length;
         } else {
           const remaining = budgetMs - elapsed;
           if (remaining - WAVE_SAFETY_MS < MIN_BOARD_COST_MS) break;
-          const peek = ordered.slice(cursor, cursor + maxBoards);
-          if (peek.length === 0) break;
-          const plan = planWave(peek.map((board) => planned(board, estimateOf(board))), { workers, shardCount, remainingMs: remaining, budgetMs, maxBoards });
-          if (plan.admitted.length === 0) break;
-          take = peek.slice(0, plan.admitted.length);
+          const switches = {
+            isIndexThenDetail,
+            ...(config.skipAhead === true ? {} : { skipAheadWindow: 0 }),
+            ...(config.slice === true ? {} : { minSliceMs: Number.POSITIVE_INFINITY }),
+          };
+          const asPlanned = (board: Sim): PlannedBoard => ({ ...planned(board, estimateOf(board)), rank: CLASS_RANK[board.tier], neverHealthy: board.lastHealthy === null });
+          const peek = ordered.slice(cursor, cursor + (config.skipAhead === true ? maxBoards * SKIP_PEEK_FACTOR : maxBoards)); // D15b peeked the cap
+          // D15c-2: the boards this run HOLDS (claimed, passed over, still waiting) are offered FIRST, every wave: a held board of a higher class that does not fit keeps the lower classes out
+          const waiting = held.filter((board) => !wasRun.has(board.id));
+          const offered = [...waiting, ...peek];
+          const plan = offered.length === 0 ? null : planWave(offered.map(asPlanned), { workers, shardCount, remainingMs: remaining, budgetMs, maxBoards, ...switches });
+          if (plan === null || plan.admitted.length === 0) break;
+          take = plan.admitted.map((one) => byId.get(one.id) as Sim);
+          advance = Math.max(0, plan.claimCount - waiting.length);
+          for (const id of plan.slicedIds) sliced.add(id);
+          sliceEndMs = plan.sliceEndMs;
+          const running = new Set(take.map((board) => board.id));
+          for (const board of peek.slice(0, advance)) if (!running.has(board.id)) held.push(board); // the boards of the claimed prefix that the plan did not admit are HELD
+          for (const board of take) wasRun.add(board.id);
         }
-        const schedule = listSchedule(take.map((board) => planned(board, actualOf(board))), { workers, shardCount });
+        // THE REAL TIMES, board by board in the run order: a never-fetched index-then-detail board (D15c) has work and stops politely, the others take their real cost
+        const model = { workers, shardCount };
+        const actual: PlannedBoard[] = [];
+        const outcome = new Map<number, 'commit' | 'partial' | 'unstarted'>();
+        const done = new Map<number, number>(); // the work a board did in this run
+        for (const board of take) {
+          const itd = config.slice === true && board.lastHealthy === null && isIndexThenDetail(board.ats);
+          if (!itd) {
+            actual.push(planned(board, actualOf(board)));
+            continue;
+          }
+          const start = (listSchedule([...actual, planned(board, 0)], model).at(-1) as { start: number }).start;
+          const dilation = dilationOf(planned(board, 0), model);
+          const needed = Math.max(0, actualOf(board) - board.progress) + (board.progress > 0 ? SLICE_RELIST_MS : 0);
+          const until = (sliced.has(board.id) ? sliceEndMs : budgetMs - elapsed) - ADAPTER_MARGIN_MS; // a slice ends where the plan says, any other board at the budget; the adapters stop politely ADAPTER_MARGIN_MS before it (D15c-3 h)
+          if (sliced.has(board.id) && sliceEndMs - start < MIN_USEFUL_SLICE_MS) {
+            outcome.set(board.id, 'unstarted'); // the runner's `slice_ended`: not started, still due
+            actual.push(planned(board, 0));
+            continue;
+          }
+          const work = Math.max(0, Math.min(needed, (until - start) / dilation));
+          if (work <= 0 && needed > 0) {
+            outcome.set(board.id, 'unstarted'); // no time left for it at all: dropped, as the budget drops a board that has not started
+            actual.push(planned(board, 0));
+            continue;
+          }
+          done.set(board.id, work);
+          outcome.set(board.id, work >= needed ? 'commit' : 'partial');
+          actual.push(planned(board, work));
+        }
+        const schedule = listSchedule(actual, model);
         let waveEnd = 0;
         claimedTotal += take.length;
         take.forEach((board, index) => {
           const slot = schedule[index] as { start: number; end: number };
+          const kind = outcome.get(board.id);
+          if (kind === 'unstarted') {
+            dropped += 1;
+            return;
+          }
           waveEnd = Math.max(waveEnd, slot.end);
           if (elapsed + slot.start >= budgetMs) dropped += 1;
-          else if (elapsed + slot.end > budgetMs) aborted += 1; // still running at the budget: its signal aborts it there, nothing is committed
-          else commit(board, now + elapsed + slot.end);
+          else if (kind === undefined && elapsed + slot.end > budgetMs) aborted += 1; // still running at the budget: its signal aborts it there, nothing is committed
+          else if (kind === 'partial') {
+            const at = now + elapsed + slot.end;
+            partial += 1;
+            board.progress += (done.get(board.id) as number) - (board.progress > 0 ? SLICE_RELIST_MS : 0);
+            board.lastFetch = at;
+            board.nextDue = at + DEFAULT_POLICY.deferredDetailsRetryMs; // `details_deferred`: looked at again after a short wait, not a failure
+          } else commit(board, now + elapsed + slot.end);
         });
-        cursor += take.length;
+        cursor += advance;
         elapsed = Math.min(budgetMs, elapsed + waveEnd); // a fetch is aborted at the budget: the shard is never busy longer
         if (elapsed >= budgetMs) break;
       }
@@ -276,6 +367,9 @@ export function simulate(config: SimConfig): SimResult {
     dropped,
     aborted,
     runs: totalRuns,
+    candidatesCompleted: boards.filter((board) => !board.original && board.lastHealthy !== null).length,
+    candidatesStarted: boards.filter((board) => !board.original && board.lastFetch !== null).length,
+    partial,
   };
 }
 

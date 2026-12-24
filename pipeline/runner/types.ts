@@ -126,6 +126,11 @@ export interface RunContext {
    * left, which the 30 s commit margin covers (D15a re-check, D15a-2).
    */
   readonly leaseNow: (board: ClaimedBoard) => Date;
+  /**
+   * D15c: the boards this wave admitted as a SLICE (a never-fetched index-then-detail board started with the time that is left), each with the instant its slice ends on the injected clock.
+   * The adapter's `timeLeftMs` is capped by it, so the board stops politely (`details_deferred`) there. Absent or no entry: no slice, the lease and the shard budget decide as before.
+   */
+  readonly sliceEndsAt?: ReadonlyMap<number, Date>;
 }
 
 /** The leases a run still owes back. A token leaves the ledger only when its release is confirmed. */

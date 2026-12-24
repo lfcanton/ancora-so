@@ -153,7 +153,7 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
     await nothingCommitted();
   });
 
-  test('a deadline that falls MID-DETAILS stops at the next dispatch: the requests already sent are all inside the lease, the rest are never sent, nothing is committed', async () => {
+  test('a deadline that falls MID-DETAILS stops at the next dispatch: the requests already sent are all inside the lease, the rest are never sent, and what was fetched is saved as deferred (D15c-1: no time left is a STOP, no longer "the deadline will abort it")', async () => {
     await rig.addCompany(1);
     await rig.addBoard({ id: 1, feed: GREENHOUSE });
     Object.assign(rig.routes, GREENHOUSE.routes());
@@ -171,8 +171,30 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
     expect(sentAt.length).toBeGreaterThan(1);
     expect(sentAt.length).toBeLessThan(8); // the index and seven details would be eight
     for (const at of sentAt) expect(at + 20_000, 'a request was sent with less than its budget before the commit margin').toBeLessThanOrEqual(until - 30_000);
-    expect(summary).toMatchObject({ claimed: 1, committed: 0, staleLease: 0, dropped: [{ boardId: 1, reason: 'lease_deadline' }] });
+    // before D15c-1 the adapter read "no time left" as "the deadline will abort" and sent one more request, which the dispatch deadline refused (`dropped` / `lease_deadline`). Now it stops itself at 0 and returns
+    // what it has. In this test every request takes 90 s, so the last one (sent with 60 s of the lease left) ends AFTER the lease: the commit is fenced out (`stale_lease`), exactly as a poll that outlives its lease
+    // must be, and nothing is written. (A real request ends within its 20 s timeout, inside the lease: the next test.)
+    expect(summary).toMatchObject({ claimed: 1, committed: 0, staleLease: 1, dropped: [], failed: [] });
     await nothingCommitted();
+  });
+
+  test('the same board with requests that fit the time left: the deadline stops it politely and it commits what it fetched as deferred, inside its lease', async () => {
+    await rig.addCompany(1);
+    await rig.addBoard({ id: 1, feed: GREENHOUSE });
+    Object.assign(rig.routes, GREENHOUSE.routes());
+    const slow: typeof rig.fetcher = Object.assign(
+      async (input: string | URL, init?: RequestInit) => {
+        rig.clock.advance(40_000);
+        return rig.fetcher(input, init);
+      },
+      { calls: rig.fetcher.calls, inits: rig.fetcher.inits },
+    );
+    const summary = await rig.shard({}, rig.deps({ fetch: slow, claimPolicy: makeClaimPolicy({ leaseMs: 3 * MINUTE, minRemainingLeaseMs: MINUTE }) }));
+    expect(summary).toMatchObject({ claimed: 1, committed: 1, staleLease: 0, dropped: [], failed: [], outcomes: { failed: 1 } });
+    expect(await rig.rows(`SELECT outcome FROM fetches`)).toEqual([{ outcome: 'failed' }]);
+    expect(await rig.rows(`SELECT consecutive_failures, last_healthy_fetch_at FROM boards`)).toEqual([{ consecutive_failures: 0, last_healthy_fetch_at: null }]);
+    expect(((await rig.rows(`SELECT count(*)::int AS n FROM postings`))[0] as { n: number }).n).toBeLessThan(7);
+    expect(await leases()).toEqual([]);
   });
 
   test('a poll that finishes inside the lease is untouched by the deadline fetch (the happy path still commits)', async () => {

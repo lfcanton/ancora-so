@@ -210,7 +210,10 @@ export class SnapshotError extends Error {
 /** A sorted, bounded counter: counts by key, at most `cap` distinct keys (the rest is `other`), output keys in code point order. */
 export class Tally {
   private readonly map = new Map<string, number>();
-  constructor(private readonly cap = 64) {}
+  private readonly cap: number;
+  constructor(cap = 64) {
+    this.cap = cap;
+  }
   add(key: string, by = 1): void {
     if (this.map.has(key)) this.map.set(key, (this.map.get(key) ?? 0) + by);
     else if (this.map.size < this.cap) this.map.set(key, by);
