@@ -24,6 +24,10 @@
     "ingest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ingest.ts",
     "purge": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/purge.ts",
     "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report.ts",
+    "gold:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-check.ts",
+    "gold:candidates": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-candidates.ts",
+    "gold:contaminated": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-contaminated.ts",
+    "gold:merge": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-merge.ts",
     "snapshot": "tsx scripts/snapshot.ts",
     "test:db": "node scripts/test-db.mjs"
   },

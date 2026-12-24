@@ -1278,3 +1278,58 @@ describe('pipeline/report (D20) is pure where it says so and pg-free everywhere'
     expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); Date.now(); process.env.A;', ts.ScriptTarget.ES2022, true))).toEqual(expect.arrayContaining(['new Date()', 'Date.now', 'process.env']));
   });
 });
+
+describe('eval/gold (D11a) is pure where it says so', () => {
+  const GOLD = join(CORE, '../../eval/gold');
+  const PURE_FILES = ['check.ts', 'contaminated.ts', 'jsonl.ts', 'language.ts', 'merge.ts', 'sample.ts', 'schema.ts', 'split.ts'];
+  /** What a pure file of the gold set may import outside its own folder: zod, the two lists it reads and the classifier read-only. `node:crypto` only in `split.ts` (SHA-256). */
+  const OUTSIDE = [join(CORE, '../../lib/taxonomy.ts'), join(CORE, '../classifier/index.ts'), join(CORE, '../classifier/types.ts'), join(CORE, '../fields/types.ts')];
+  const goldProblem = (file: string, name: string): string | null => {
+    if (name === 'zod') return null;
+    if (name === 'node:crypto') return basename(file) === 'split.ts' ? null : 'node:crypto is split.ts only';
+    if (!name.startsWith('.')) return `${name} is not allowed in the pure gold files`;
+    const target = join(file, '..', name);
+    if (!relative(GOLD, target).startsWith('..')) return null;
+    return OUTSIDE.includes(target) ? null : `${name} leaves eval/gold`;
+  };
+
+  test('the scan covers the pure files of the row', () => {
+    const names = sourceFilesOf(GOLD).map((file) => relative(GOLD, file).split('\\').join('/'));
+    for (const name of PURE_FILES) expect(names, name).toContain(name);
+  });
+
+  test.each(PURE_FILES)('%s imports only what the row allows (no pg, no db/, no scripts/, no fs)', (name) => {
+    parse(join(GOLD, name)).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(goldProblem(join(GOLD, name), specifier.text), `${name}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(PURE_FILES)('%s reads no clock, randomness (Math.random included), environment, timer or network', (name) => {
+    expect(findImpurities(parse(join(GOLD, name)))).toEqual([]);
+  });
+
+  test.each(PURE_FILES)('no "design" in the code of %s (comments aside)', (name) => {
+    expect(codeTokens(join(GOLD, name)).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('the sampler is seeded by itself: `seededRandom` is the only source of randomness it has', () => {
+    const tokens = codeTokens(join(GOLD, 'sample.ts'));
+    expect(tokens).toContain('seededRandom');
+    expect(tokens).not.toContain('random()'); // `Math.random` would show as the property access below
+    expect(findImpurities(ts.createSourceFile('x.ts', 'Math.random(); new Date(); process.env.A;', ts.ScriptTarget.ES2022, true))).toEqual(expect.arrayContaining(['Math.random', 'new Date()', 'process.env']));
+  });
+
+  test('the detector would refuse pg, fs, a db file, a scripts file and node:crypto outside split.ts', () => {
+    expect(goldProblem(join(GOLD, 'check.ts'), 'pg')).toMatch(/not allowed/);
+    expect(goldProblem(join(GOLD, 'check.ts'), 'node:fs')).toMatch(/not allowed/);
+    expect(goldProblem(join(GOLD, 'check.ts'), 'node:crypto')).toMatch(/split\.ts only/);
+    expect(goldProblem(join(GOLD, 'split.ts'), 'node:crypto')).toBeNull();
+    expect(goldProblem(join(GOLD, 'schema.ts'), '../../db/schema/boards.ts')).toMatch(/leaves eval\/gold/);
+    expect(goldProblem(join(GOLD, 'sample.ts'), '../../scripts/purge.ts')).toMatch(/leaves eval\/gold/);
+    expect(goldProblem(join(GOLD, 'sample.ts'), '../../pipeline/classifier/index.ts')).toBeNull();
+    expect(goldProblem(join(GOLD, 'sample.ts'), '../../pipeline/classifier/rules/en.ts')).toMatch(/leaves eval\/gold/);
+  });
+});

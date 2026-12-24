@@ -1066,3 +1066,60 @@ describe('0012 model_spend_unattributed on a populated database (D12 fix round)'
     await client.end();
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// D11a: 0013 gold_excerpts (one new, empty, PRIVATE table; no existing table or row changes)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0013 gold_excerpts on an empty and a populated database (D11a)', () => {
+  const id13 = '0013_gold_excerpts';
+  const previous = '0012_model_spend_unattributed';
+
+  test('down: the table goes and every other table is byte for byte what it was; up again creates it empty', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id13);
+    await client.query(`INSERT INTO gold_excerpts (id, excerpt) VALUES ('g0001', 'a private excerpt')`);
+    const withRow = await tableDigests(client);
+    const without = new Map(withRow);
+    without.delete('gold_excerpts');
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id13]);
+    expect((await readActual(client)).tables.has('gold_excerpts')).toBe(false);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect(await tableDigests(client)).toEqual(without);
+
+    await migrateTo(client, id13);
+    expect((await client.query(`SELECT count(*)::int AS n FROM gold_excerpts`)).rows).toEqual([{ n: 0 }]);
+    await client.end();
+  });
+
+  test('up from empty: the table is exactly the schema (text key with an id shape check, a 2,000 character check) and references no table', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'gold_excerpts' ORDER BY ordinal_position`);
+    expect(columns.rows).toEqual([
+      { column_name: 'id', data_type: 'text', is_nullable: 'NO', column_default: null },
+      { column_name: 'excerpt', data_type: 'text', is_nullable: 'NO', column_default: null },
+      { column_name: 'created_at', data_type: 'timestamp with time zone', is_nullable: 'NO', column_default: 'now()' },
+    ]);
+    const constraints = await client.query(`SELECT contype, conname FROM pg_constraint WHERE conrelid = 'gold_excerpts'::regclass ORDER BY conname`);
+    expect(constraints.rows).toEqual([
+      { contype: 'c', conname: 'gold_excerpts_excerpt_check' },
+      { contype: 'c', conname: 'gold_excerpts_id_check' },
+      { contype: 'p', conname: 'gold_excerpts_pkey' },
+    ]); // no foreign key: the posting may be purged and the excerpt outlives it
+    const view = await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`);
+    expect(view.rows[0].def).not.toContain('gold_excerpts');
+    const up = readFileSync(new URL('./migrations/0013_gold_excerpts.sql', import.meta.url), 'utf8');
+    expect(up).toContain('CREATE TABLE "gold_excerpts"');
+    expect(up).toContain('PRIVATE BY DESIGN');
+    const down = readFileSync(new URL('./migrations/0013_gold_excerpts.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP TABLE "gold_excerpts"');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0013_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.gold_excerpts'].columns)).toEqual(['id', 'excerpt', 'created_at']);
+    await client.end();
+  });
+});

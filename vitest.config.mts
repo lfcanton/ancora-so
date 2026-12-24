@@ -14,6 +14,7 @@ export default defineConfig({
       'app/**/*.test.{ts,tsx}',
       'components/**/*.test.{ts,tsx}',
       'db/**/*.test.ts',
+      'eval/**/*.test.ts',
       'lib/**/*.test.{ts,tsx}',
       'pipeline/**/*.test.ts',
       'tests/**/*.test.{ts,tsx}',

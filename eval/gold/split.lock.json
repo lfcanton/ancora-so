@@ -1,0 +1,7 @@
+{
+  "constant": "1da03f8409c5c39dcca634769304aaca6d2c675b3559def98254420e7bcc6063",
+  "devBelow": 171,
+  "rule": "sha256(bytes(constant) || utf8(refKey))[0] < 171 ? dev : test; refKey = JSON.stringify([ats, board, externalId])",
+  "testDigest": null,
+  "testCount": null
+}

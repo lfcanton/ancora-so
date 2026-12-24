@@ -5,6 +5,7 @@ export * from './classifications.ts';
 export * from './companies.ts';
 export * from './companyClusterState.ts';
 export * from './geo.ts';
+export * from './goldExcerpts.ts';
 export * from './policy.ts';
 export * from './policyActivations.ts';
 export * from './postings.ts';

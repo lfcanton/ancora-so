@@ -5915,3 +5915,231 @@ Housekeeping after the run:
 **Evidence (Checker, own SQL):** 26 report numbers equal to hand-written SQL on the five recorded feeds plus fixtures, with rows 1 s either side of each window edge; read-only (no row or sequence change, no lock left, pooled connections clean); input byte-identical under four session time zones across six clocks around the 2026 Madrid changes; a locked table fails only its own sections; the CLI guard refused every non-local case without echoing a password; no URL, title or hash in the output; `status()` of D12 behaves as before. Not measured and not claimed: any run against a real database, real counters (D16), Actions minutes, the freshness sample.
 
 **Amendments by the Lead:** C7 "Weekly report as built" (amendment bn) in `docs/contracts.md`; J126; backlog 242. Docs not yet amended: architecture §3, §4.6 and §6 (backlog 242 f).
+
+## Row D11a (Checker, 2026-12-24)
+
+Fresh full check of row D11a (tooling only, uncommitted) by **Opus 5.5**, replacing Codex (no quota). This is the same family as the Sonnet builder, so I reproduced every probe myself instead of trusting the report. My probes ran from the scratchpad, against my own local Postgres (PID 52597, started and stopped by me) and through the real CLI processes. Spec: `docs/briefs/row-d11a.md`. Code was read-only and I committed nothing.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 (`tsc` lists 18 files under `eval/`) |
+| `npm test -- --maxWorkers=2` | exit 0: 11,466 passed, 1 skipped |
+| `npm run check:stories` | exit 0: 50 of 50 components have a story |
+| `npm run test:db` (full) | exit 0: 50 of 50 files, 1,399 of 1,399 tests (no flake this run; it used my Postgres) |
+| `npm run gold:check` (real files) | exit 0: `dev 0/200, test 0/100, test set not frozen` |
+| `npx drizzle-kit check` | "Everything's fine" |
+| `jq` diff of `0012_snapshot.json` against `0013_snapshot.json` | `prevId` of 0013 is the `id` of 0012. Equal once `gold_excerpts` is removed. The journal `when` grows. |
+| Scratch probes (Vitest, scratchpad, real CLI processes through `node scripts/gold-*.ts`) | real corpus, split, freeze and tampers, merge, excerpts, language hint, `--out` guard, fresh-path contamination (below) |
+
+### Real-data results
+
+I built a scratch database with the five recorded feeds through the fixture `realCorpus.db.test.ts` uses (939 rows), then ran the real `gold:candidates` process against it.
+
+- **Stats only** (`--source recorded-corpus`, seed 1, size 300): exit 0, no file written.
+  - 631 eligible: 21 `in_scope`, 5 `uncertain`, 605 `out_of_scope`.
+  - 200 selected, all dev. By ATS: ashby 34, greenhouse 29, lever 81, recruitee 56. By language hint: en 190, de 5, nl 5.
+  - Skipped: 308 contaminated rows pinned to test, 431 over capacity. Shortfall 100.
+  - **This does not match the Builder's report** (greenhouse 30, recruitee 55, en 187, de 6, nl 5, fr 2). The eligible hints today are en 597, de 5, nl 29 and no fr, so the report quotes an earlier `language.ts`. The row report must quote today's numbers.
+- **Determinism:** two `--out` runs gave byte-identical files (200 lines, 91,407 bytes). Other seeds and sizes:
+  - seed 2: nl 10;
+  - seed 42, size 50: 50 selected, all 26 positives in;
+  - seed 2³²−1, size 1000: shortfall 800;
+  - size 0: empty;
+  - seed 2³²: refused.
+- **30 candidates read by eye:** no ref is a URL, and every title is exactly a `postings.title_raw`. No field is longer than 150 characters; the longest `locations` total is 80 characters.
+  - But **192 of the 200 refs are `title-N`**, and **every board is the fixture's `<ats>-board`**: no ref points to a real posting (D11a-4).
+  - Dutch Recruitee titles are hinted `en` (`Belastingadviseur`, `Open sollicitatie algemeen`, `Manager Tax en Legal`) (D11a-5).
+- **The fresh path (D11a-1):**
+  - `--source fresh` on the same recorded database: exit 0, 200 dev and **100 test**, `contaminatedTestSplit` 0. `gold:check` on those files: **0 problems**.
+  - A later live fetch of the same real boards (real slug, same external ids, `--source fresh`): 10 of 25 drawn are test. 8 of those 25 are the same postings already in the contaminated dev draw under the fixture ref, and `existingRef` skipped 0.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D11a-1 | **must** | `scripts/gold-candidates.ts:62`, `eval/gold/sample.ts:136`, `eval/gold/check.ts` (no recorded-corpus check) | **Contamination is a per-run flag, not a property of the posting, so recorded postings reach `test` on a real run.** `source` and `contaminated` come only from `--source`. Nothing in the sampler, the schema or `gold:check` knows which postings the rules were written against. The recorded feeds are real public boards (`docs/briefs/row-d7-samples/detail-6180005004.sample.json` is Figma's Greenhouse, the Lever list is Palantir's). The first fresh fetch for the held-out set will see the long-open ones again, with the same external id, under `source: fresh`. About a third pin to `test`, and `gold:check` passes. The recorded refs also carry the fixture's fake slug, so `existingRefs` never matches the same posting again: it can sit in dev (contaminated) and in test (fresh) at once. Probe: 100 test records from the recorded corpus, 0 problems. Fix: a contamination list built from the recorded samples in the repo, read by the sampler (force `contaminated`, so the skip applies) and by `gold:check` (refuse in test, whatever `source` says). The list holds `(ats, externalId)` for the full postings and `(ats, normalized title, location)` for the titles-only pairs. Better still, also give the recorded refs their real board slug. |
+| D11a-2 | **must** | `eval/gold/schema.ts:54,63-64`, `eval/gold/merge.ts:94` | **A labeller who has read the private excerpt can put it into a public file through `gold:merge`, and `gold:check` passes.** The 200-character rule covers `notes` only. `label.facts` is a record with no limit on keys, and each value may be a string of 100 characters or an array of 20 such strings, so one key holds 2,000. `tags` holds 20 × 40 and `industry` 80. None is checked for description-like text. `prelabels` are written verbatim whether or not anyone agrees. Probe: ONE labeller sent `facts` (20 × 100 characters of description text), `tags` and `industry`. Merge accepted it with 0 rejected and wrote 2,177 characters of it into the output records, and `gold:check` found 0 problems. Labelling facts from the excerpt is exactly what AC-Q3b asks for, and J37 says "no copied or generated description". Fix: close the fact keys to the J37/J49 list with short typed values, cap the total free text per label (prelabels included), and run the description-like check over every free-text field of `label` and `prelabels`, not only `notes`. |
+| D11a-3 | should | `eval/gold/check.ts:88`, `split.lock.json` | **The test set is protected only after `--freeze`, and a freeze can be undone by editing the lock.** Before the freeze, any test record can be removed silently (probe: exit 0). After it: setting `testDigest`/`testCount` back to `null` and deleting a test record passes (exit 0, "not frozen"). Changing `SPLIT_CONSTANT` or `DEV_BELOW` in both `split.ts` and the lock passes too. **Each is detectable by git review only.** Every tamper against a frozen lock fails, see "Checked and fine". Suggest: D11b refuses to report test metrics while the lock is not frozen; a CI step fails when the lock's `testDigest` goes from set to `null`, or the constant changes, against the merge base. Optionally the lock could keep the sorted test-ref hashes (additions allowed, removals refused) from the first test record on. |
+| D11a-4 | should | `pipeline/rollout/testing/realPostings.ts` (`title-${n}`), `eval/gold/realCorpus.db.test.ts:32` (`${ats}-board`) | **Recorded-corpus refs point to no posting, and nothing marks them.** The only loader of the recorded feeds uses fake slugs, and 192 of 200 candidates have a synthetic `title-N` id (described as "Sample title N.", so they have no real excerpt either). A record reads as a real pointer. Mark them (a `refKind: 'synthetic'`, or a source such as `recorded-titles`) or load the full postings with their real slug. This is also part of the fix for D11a-1. Keep titles-only rows for dev only. |
+| D11a-5 | should | `eval/gold/language.ts`, `schema.ts:115`, `eval/LABELING.md` | **The language hint is a weak guess, stored as a fact.** The Recruitee feed is Dutch (194 eligible rows), and the hint reads only 29 rows of the whole corpus as `nl`. Other misses: `Designer de produto` is `en`, `UX Designer para Brasil` is `es`, `Responsable design` is `es`, `Produktdesigner` is `en`. So the per-language minimum guarantees only what the hint sees. The header is honest about this, but the public field is named `language`, the stats key is `byLanguage`, and LABELING does not ask anyone to correct it. Rename it to `languageHint`, or add a LABELING step ("correct `language`"), and say in C6 that D11b reports no per-language number from it. |
+| D11a-6 | should | `scripts/gold-candidates.ts:115`, `eval/gold/excerpts.ts` | **Ids can be reused, and excerpts are keyed by id.** `firstId` is the highest id in the set plus one. Remove the highest record and the next run gives its id to another posting (probe: `g0003` moved from "Account Manager" to "Service Designer"). Two candidate runs before either moves in also share ids. `gold_excerpts` is an upsert by id, so an old excerpt would silently attach to the new record until it is overwritten. Keep a `nextId` counter in the lock file, or take the maximum from `gold_excerpts` as well. |
+| D11a-7 | should | `eval/gold/merge.ts:94` | **Merge wipes a human's label on a record that is not `reviewed`.** The label is recomputed from the pre-labels alone. Probe: a human set `role: research`, then a re-merge with one labeller left `null`. It never sets a label without agreement, so it is safe, but it loses human work. Keep non-null fields that no pre-label produced, or say in LABELING that a human edit must set `reviewed`. |
+| D11a-8 | should (grouped: synthetic inputs and wording) | various | (a) `overCapacity` double-counts. A row shifted out in the language rounds is counted again in the fill loop (`sample.ts:183,193`): probe 110 for 55 rows. The real-corpus number is not affected. (b) The `--out` guard compares against `--gold-dir`, not the repo's `eval/gold`, and is case-sensitive on case-insensitive APFS. `--out eval/gold/DEV.jsonl` passes the guard, as does `--gold-dir /tmp --out eval/gold/dev.jsonl`. Both need an explicit `--out`. (c) `by: "agent"` and `"agent "` count as two labellers: trim and lower-case them. (d) "The order of the input files changes nothing" holds only when each labeller is in one file: a later line of the same `by` wins. (e) Duplicates of one ref are ordered by title, then by input order (a unique key in the DB makes this moot). (f) The cut is on a code point, as specified, so it can split a ZWJ sequence or a flag; a lone surrogate is stored as U+FFFD. (g) With `ALLOW_REMOTE_DB=1` the CLI connects to a remote host. That is the purge guard, by spec. A DNS error prints the host, never the password. (h) A 3-2 split among five labellers is `disagree` (conservative, fine; document it). |
+
+### The Builder's departures
+
+1. **The `not_stated` sentinel:** sound. `null` stays "not labelled yet", and `not_stated`/`none` are real answers. Merge treats `not_stated` as a value, so two agreeing labellers set it (probe g0005). D11b must score a label `not_stated` as matching a rules `null`, and leave `null` labels out of every denominator. `remoteRegion: not_stated` also covers "not remote", which is fine because the rules give `null` for both.
+2. **The language hint:** D11a-5.
+3. **`locations`:** public feed strings, included in the URL scan and not in `refKey`. Nothing leaks and the ref does not change.
+4. **The freeze:** D11a-3. With a frozen lock, an EMPTY `test.jsonl` fails `test_ref_missing` ("0 of 4"), and a deleted one fails the same way. A deleted lock fails `lock_invalid`. A second `--freeze` is refused. Undoing a freeze is detectable by git review only.
+5. **The id-shape check** on `gold_excerpts`: right, and the same pattern as the schema (`g0000` passes both, which is harmless).
+6. **The sampler's skips:** skipping by hash is independent of content, so it thins at random and does not bias dev. The third of the recorded corpus pinned to test is lost for good, which is right: keeping it for dev would be a reassignment. `existingRefs` and capacity are right when records exist (capacity per split from the files, existing refs skipped, ids continue). The 431 over capacity is real; the counter can double-count (D11a-8a).
+7. **`title-N` refs:** not marked (D11a-4).
+8. **`research`:** consistent. `en.ts:14-21` includes UX and user research; bare `Researcher` and `Research` are ambiguous (39-40); market and clinical/data research are excluded (48, 58).
+
+### Checked and fine
+
+- **The split.**
+  - Over 100,000 synthetic refs, 66.92 % are dev.
+  - The sampler gives the same bytes for reversed and reordered input, and different bytes for another seed.
+  - Contaminated rows pinned to test are skipped and counted: 62 of 62. None reappears in dev, and none is reassigned.
+- **Freeze and tampers (real CLI, temp dir).** Each of these fails against a frozen lock, with its own code:
+  - a split changed, in place or by moving the record;
+  - a test record deleted, added or replaced;
+  - a test ref edited;
+  - the constant, `devBelow` or `testDigest` edited;
+  - a contaminated record, or a recorded-corpus record, in test;
+  - an empty or deleted test file, or a deleted lock;
+  - dev 201 or test 101;
+  - a duplicate id across files;
+  - a URL in a title or in notes;
+  - notes of 201 characters;
+  - an unknown role (`design`).
+
+  A CRLF test file passes, which is correct: the content is the same.
+- **Merge (real CLI).**
+  - One labeller sets nothing.
+  - Two who agree set the field.
+  - Two who disagree leave it `null` and listed in `needsHuman`.
+  - A 2-1 split sets the pair's value.
+  - A later labeller re-evaluates (g0001 and g0004 set).
+  - A re-merge gives byte-identical output, with `changedRecords` 0.
+  - A `null` label is ignored, and `not_stated` agrees.
+  - An out-of-list role (`design`) is a rejected line.
+  - `reviewed` is never set, and a reviewed label is kept.
+  - Without `--out`, nothing is written.
+  - Eleven labellers fail loudly (the record limit is 10).
+- **Lists imported, never retyped:** `ROLES`, `LANGUAGES`, `SENIORITIES`, `WORK_MODES`, `REMOTE_REGIONS`, `TRACKS`.
+- **Excerpts (real Postgres).**
+  - 1,999 `a` plus an emoji: 2,000 code points (2,003 bytes).
+  - 2,500 emoji become 2,000 code points, with no lone surrogate.
+  - NUL characters are dropped.
+  - A raw 2,001-code-point insert is refused by the `char_length` check (23514).
+  - 1,000 ids (500 unique) load in **1 statement**.
+  - A bad id is refused before any SQL is sent.
+  - The private-by-design comment is in the migration, the schema, `excerpts.ts` and `db/README.md`.
+- **Migration 0013:** `db/migrations.db.test.ts` (empty, populated, down/up, constraints, no FK, not in `visible_postings`) passes in the full run. `populated.ts` registers 0012 and 0013 coherently. The snapshot and journal chain is consistent.
+- **The candidates CLI** writes nothing without `--out` (real process; the directory listing is unchanged). It refuses `*.neon.tech` without echoing the password. It never writes to `dev.jsonl` or `test.jsonl` by itself.
+- **Known flake, backlog 238** (`pipeline/snapshot/scale.db.test.ts:165`): it passed in my full run. The threshold looks fragile. It asserts that the second build's peak heap is below the first build's plus 100 MB, sampled from `heapUsed` with no forced GC (`--expose-gc` / `global.gc()` before each baseline). So it measures when the garbage collector last ran, which load shifts. Force a GC before each baseline, or compare retained heap after a GC rather than the peak. Not a D11a defect.
+- **The neutrality scan** covers the seven pure files (no clock, environment, `Math.random`, fs or pg). `eval/` is in lint, typecheck and both Vitest includes.
+
+### Verdict
+
+**BLOCKED** on two musts:
+
+- **D11a-1:** contamination comes from a per-run `--source` flag, so recorded postings fetched again as fresh reach `test` and `gold:check` passes.
+- **D11a-2:** the unbounded, unchecked `facts`/`tags`/`industry` fields let `gold:merge` write excerpt text into a public file.
+
+Both fixes are small and local: a contamination list read by the sampler and the check, and closed, capped free-text fields checked over the label and the pre-labels. D11a-3 to D11a-8 are shoulds and open no new round. I left no live process of my own and no scratch file in the repo.
+
+## Row D11a (Re-check, 2026-12-24)
+
+Short re-check after the single fix round (`docs/briefs/fix-row-d11a.md`). **Opus 5.5**, the same Checker as the first pass, in place of Codex (no quota). I was read-only on code and committed nothing. Every probe below is my own, run from the scratchpad against my own local Postgres (PID 81579, started and stopped by me) and through the real CLI processes.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | exit 0: 11,498 passed, 1 skipped |
+| `npm run check:stories` | exit 0: 50 of 50 |
+| `npm run gold:check` | exit 0: `dev 0/200, test 0/100, test set not frozen` |
+| `npm run gold:contaminated -- --check` | exit 0 |
+| `gold:contaminated --out <tmp>` (regenerate) | 605 entries (25 `id:`, 580 `title:`), **byte-identical** to the committed file. No URL, slug or company in it. |
+| `npm run test:db` (full) | exit 0: 50 of 50 files, 1,400 of 1,400 tests (no flake this run; the D20 volume test passed) |
+| Scratch probes (Vitest in the scratchpad, two scratch databases loaded with the recorded feeds, real `gold:*` processes) | see below |
+
+### Stats of the final code (recorded corpus, seed 1, size 300)
+
+939 rows, 418 eligible: 15 `in_scope`, 5 `uncertain`, 398 `out_of_scope`.
+
+200 selected, all dev and all `refKind: synthetic`:
+- By ATS: ashby 50, greenhouse 51, lever 58, recruitee 41.
+- By hint: en 193, de 2, nl 5.
+
+Skipped:
+- 308 contaminated rows pinned to test;
+- **213 `duplicatePosting`** (the title-key dedupe);
+- 218 over capacity, which is exactly 418 − 200: the double count is fixed.
+
+Shortfall 100. Two runs give the same bytes, `refKind` always equals `refKindOf(ref)`, and no record has a `language` key left.
+
+### D11a-1: closed
+
+- **The Builder's probe** (`--source fresh`, real slugs, fixture ids): 939 rows, 25 flagged, 914 `syntheticFresh`, 3 test-pinned skipped, 22 selected, all dev. My counts differ from the Builder's 6 and 18 only because the split depends on the slug I chose.
+- **A harder probe the Builder did not run: a later live fetch.** I used real slugs, and the 914 title-only samples came back with **real-looking new ids**, so only the `title:` key can catch them. Through the real CLI with `--source fresh --size 1000`, **all 939 were flagged**: 0 in test, 0 not contaminated.
+- **Every recorded posting tried as a hand-made fresh `test` record.** That is 303 test-pinned under the real slug and new ids, and **0 pass** `gold:check`.
+- **The 25 `id:` keys** with a never-recorded title: 25 of 25 fail (`listed_in_test`, `contamination_flag_false`).
+- **A `title:` key match** fails, including with case, padding, doubled spaces, NFD and a trailing space.
+- **A frozen temp copy** with a listed title swapped into test fails.
+- **A deleted `contaminated.json`** fails `contaminated_list_invalid`.
+- **An emptied list** (`entries: []`) passes `gold:check`. The byte-for-byte regeneration test in `npm test` and `gold:contaminated --check` are the guard, which is acceptable.
+- **One posting under the fake slug and the real slug** is `duplicate_posting`.
+
+### D11a-2: closed within the bounds the Lead set
+
+- **The 2,177-character probe:** merge rejects the line with id and fields only (`facts`, `tags`). Nothing is written, and the text is in neither stdout nor stderr. `gold:check` fails it as a label and as a pre-label, without echoing it.
+- **Rejected at merge and at check:**
+  - 12 facts × 80;
+  - 7 facts × 80 (627 characters serialised);
+  - 13 tags;
+  - an 81-character string;
+  - `example.com/x`;
+  - a label of 685 characters;
+  - a line of 4,898 characters.
+- **An 80-character string passes**, as specified.
+- **Residuals inside those bounds** go to D11a-11: about 600 characters per pre-label and about 3,400 per record across six labellers, and the URL pattern's TLD list.
+
+### D11a-4, 5, 7, 8: done
+
+- **D11a-4:** `refKind` is consistent everywhere. A synthetic ref is refused in test, never offered as fresh, and LABELING says it points to no posting.
+- **D11a-5:** `languageHint` is renamed in the schema, sampler, stats (`byLanguageHint`) and LABELING. One stale comment remains: `eval/gold/language.ts:5` still says "correct `language`".
+- **D11a-7:** a human-set `role: research` survives two agreeing labellers and a later one. It is listed in `needsHuman` and never overwritten.
+- **Labeller names:** `"Agent"` and `" agent "` are one labeller.
+- **The `--out` guard** refuses:
+  - a symlink to `eval/gold/dev.jsonl`;
+  - a symlinked directory plus `dev.jsonl`;
+  - `eval/gold/DEV.jsonl`;
+  - `Test.JSONL` anywhere.
+
+  The repo's `dev.jsonl` and `test.jsonl` are still empty.
+
+### D20 `volume.db.test.ts` "a repeat with the same clock gives the same input"
+
+**What differs is the `growth` section.** `BIGGEST_SQL` (`pipeline/report/load.ts:296`) reads `pg_class.reltuples` and `pg_total_relation_size`, and `DATABASE_SIZE_SQL` reads `pg_database_size`. These are live catalog and file sizes, not MVCC data, so the repeatable-read snapshot does not freeze them.
+
+The test bulk-inserts and runs `ANALYZE` (line 81). Autovacuum's insert-triggered vacuum (`autovacuum_vacuum_insert_threshold` 1000) can then land between the two loads. Under load the gap between the loads widens, which is why it fails only in the full run.
+
+I reproduced it: 100,000 rows, then `ANALYZE`, then `VACUUM`. The table grew 6,864,896 → 6,873,088 bytes and the database grew 14,754,319 → 14,762,511: the new visibility-map fork, 8 KiB.
+
+**The report is not at fault.** The figures are documented as estimates and are true at the moment they are read, so it is no D20 must. **The test is fragile (a should):** compare the two loads without `growth`, or run `VACUUM ANALYZE` (or turn autovacuum off for the test tables) before the first load. A 30 s `statement_timeout` turning a section into `error: 57014` under heavy load is a second, less likely cause that the same change does not cover; it is unverified.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D11a-9 | should | `eval/gold/contaminated.ts:21` (`titleKey`), `sample.ts` (`duplicatePosting`), `check.ts` (`duplicate_posting`) | **The `title:` key treats every posting with the same title on the same ATS as one posting.** It never lets a contaminated posting into test: it only errs towards "contaminated" and "duplicate". But it shapes the set:<br>(a) **Only one record per (ATS, normalised title) in the whole gold set.** Two companies' `Senior Product Designer` on Ashby is `duplicate_posting`, so the most common positive titles get one record each, with one work mode and one region. On the recorded corpus it removed 213 rows, and the positives fell from 26 to 20 (location variants of one title).<br>(b) **Recorded titles block whole classes of fresh postings from test.** `Product Designer` is listed for Lever and Ashby, and `Account Executive` for Ashby, so no fresh posting with that title on any company's board of that ATS can ever be held out.<br>Suggest: for dedupe, key the title together with the board's company, or with title plus location. Keep the global `title:` key for contamination only if the founder accepts (b). Say in C6 and LABELING which titles this excludes. |
+| D11a-10 | should | `pipeline/report/volume.db.test.ts:185` | Fragile D20 test (above). The report is not at fault. |
+| D11a-11 | should (grouped: synthetic, or inside the Lead's bounds) | various | (a) **Residual room for copied text.** One pre-label can still carry about 600 characters of copied text (probe: a fact array of 12 × 40 passes merge and check). Six distinct labellers reach about 3,400 characters per record under the 4,000 line cap. Closing the fact keys to the J37/J49 list would shrink this. (b) **The URL pattern's TLD list misses European domains:** `careers.example.co.uk/jobs` and `jobs.example.ch/123` pass. Match any `label.label/path` shape. (c) **Title edits escape the `title:` key.** A trailing full stop, or a space before a comma, makes a different key, so a title-only sample whose title changed slightly on refetch escapes the list. The `id:` key still covers the 25 full postings. (d) A dangling symlink whose target is named `test.jsonl` is not resolved by the guard: the write follows it, and failed here only because the target directory was missing. (e) The stale comment at `language.ts:5`. (f) An emptied `contaminated.json` passes `gold:check`; the byte-for-byte test catches it. |
+
+### Verdict
+
+**ACCEPTED.** Both musts are closed on real data:
+- No recorded posting reaches `test`: not by flag, not under a real slug, not with new ids.
+- No copied text over the bounds reaches a public file, and neither CLI echoes it.
+
+D11a-9 to D11a-11 are shoulds and open no new round. D11a-9 deserves the Lead's attention, because it decides which titles the held-out set can hold. I left no live process of my own and no scratch file in the repo.
+
+## Row D11a (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J127, tooling only**, after one full check by a fresh **Opus 5.5** (Codex failed at start on its usage limit; BLOCKED on two musts), one fix round to the same Sonnet builder, and a short re-check by the same Opus thread (ACCEPTED, no musts; the Checker reproduced every probe on its own PostgreSQL).
+
+**Musts fixed:** D11a-1 a recorded posting could reach the held-out `test` split (contamination came only from a CLI flag; now `eval/gold/contaminated.json`, 605 keys generated from the recorded samples, read by the sampler and by `gold:check`; the Checker simulated a later live fetch under real slugs and no recorded posting reached `test`, all 303 recorded postings pinned to test fail `gold:check` if added by hand); D11a-2 description text could reach public files (every label string bounded, pre-labels under the same bounds, merge rejects a violating line without echoing it, 2,177-character probe rejected). Taken with them: synthetic refs (`refKind`), `languageHint` rename, merge never overwrites a non-null label, labeller names trimmed, `--out` guard.
+
+**What exists:** `eval/` (schema, pinned 2/3 : 1/3 split by hash, sampler, merge, `gold:check` with `--freeze`, contamination list, `LABELING.md`), migration 0013 `gold_excerpts` (private table, 2,000 characters), CLIs `gold:candidates`, `gold:merge`, `gold:check`, `gold:contaminated`. **What does not:** no record, no label, no excerpt, no metric; `dev.jsonl` and `test.jsonl` are empty and the lock is unfrozen. On the recorded corpus the sampler can offer 200 dev candidates, all synthetic refs; the held-out 100 need fresh postings; languages with no rows (ES, IT, PL, SV, PT) need fresh ones too. Unverified: precision and recall of anything (D11b).
+
+**Amendments by the Lead:** C6 "Gold set tooling as built" (amendment bo); J127; backlog 243. Times (thread list): builder 11:05 to 11:35 UTC, Opus check and re-check about 11:35 to 12:30 UTC (approximate).

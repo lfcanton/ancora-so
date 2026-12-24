@@ -44,6 +44,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0011_purge_indexes': {},
   // 0012 adds model_spend.unattributed_usd (default 0 everywhere); the digest of the rows before it has no such key.
   '0012_model_spend_unattributed': { model_spend: ['unattributed_usd'] },
+  // 0013 only adds one table (`gold_excerpts`, D11a): no column of an existing table and no existing row changes.
+  '0013_gold_excerpts': {},
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -185,6 +187,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0010_company_cluster_state': (client) => populate['0009_classification_negatives'](client),
   // 0011 only added three indexes: the same rows again, so the next migration is shown to keep every row (the ledger row of the base data included).
   '0011_purge_indexes': (client) => populate['0010_company_cluster_state'](client),
+  // 0012 added one column with a default: the same rows again (the ledger row included), so the next migration is shown to keep every row.
+  '0012_model_spend_unattributed': (client) => populate['0011_purge_indexes'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -504,5 +508,22 @@ export const verify: Record<string, Verify> = {
     await client.query(`INSERT INTO model_spend (provider_period) VALUES ('2027-01')`);
     expect((await client.query(`SELECT unattributed_usd::text AS u FROM model_spend WHERE provider_period = '2027-01'`)).rows).toEqual([{ u: '0.000000' }]);
     await client.query(`DELETE FROM model_spend WHERE provider_period = '2027-01'`);
+  },
+  '0013_gold_excerpts': async ({ client, before, after }) => {
+    // 0013 only adds one table: every table that existed is byte-for-byte what it was, and the new one starts empty (a labeller fills it with `saveExcerpt`).
+    expect([...after.keys()].sort()).toEqual([...before.keys(), 'gold_excerpts'].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    expect((await client.query(`SELECT count(*)::int AS n FROM gold_excerpts`)).rows).toEqual([{ n: 0 }]);
+    // The rules of the new table are enforced from now on: the id shape, the 2,000-character limit, NOT NULL, the key.
+    const insert = (id: string, excerpt: string | null) => client.query(`INSERT INTO gold_excerpts (id, excerpt) VALUES ($1, $2)`, [id, excerpt]);
+    await expect(insert('x0001', 'text')).rejects.toMatchObject({ code: '23514', constraint: 'gold_excerpts_id_check' });
+    await expect(insert('g001', 'text')).rejects.toMatchObject({ code: '23514', constraint: 'gold_excerpts_id_check' });
+    await expect(insert('g0001', 'a'.repeat(2001))).rejects.toMatchObject({ code: '23514', constraint: 'gold_excerpts_excerpt_check' });
+    await expect(insert('g0001', null)).rejects.toMatchObject({ code: '23502' });
+    await insert('g0001', 'a'.repeat(2000));
+    await expect(insert('g0001', 'again')).rejects.toMatchObject({ code: '23505' });
+    await client.query(`DELETE FROM gold_excerpts`);
   },
 };
