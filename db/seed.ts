@@ -12,13 +12,29 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The five sources whose terms were read in S3a–e (docs/research.md §2.1a). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio'] as const;
+/** The six sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workable in S3f (§2.1d, D26a). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workable'] as const;
+
+const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
+
+/**
+ * A source whose terms check has a date and a note of its own (the five of §2.1a keep the default note and no date). Workable (S3f, J134, row D26a): Unclear, low risk, eligible; the
+ * summary switch stays OFF until the adapter row is accepted (J102). The date is the day the terms, robots.txt and the live check were done.
+ */
+export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: string; readonly notes: string }>> = {
+  workable: {
+    termsCheckedAt: '2026-12-24T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false until the adapter row D26a is accepted. Terms verdict: Unclear, low risk, eligible (docs/research.md §2.1d "Workable (S3f)", J134): no clause on scraping in the customer or job-board terms; ' +
+      'the help center lists the public endpoints. robots.txt of apply.workable.com: Content-Signal ai-train=no, ai-input=yes (search=yes), empty Disallow, no Crawl-delay; whether a summary counts as ai-input is unverified. ' +
+      'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; ats_terms.allow_summary only switches the summary text, so the whole source is switched off by taking its boards to tier gone or out of the registry.',
+  },
+};
 
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102); Workable's also carries the date of its terms check and its own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));
@@ -32,9 +48,10 @@ export async function seedReferenceData(client: Queryable): Promise<{ roles: num
   }
   let sources = 0;
   for (const ats of SEEDED_SOURCES) {
+    const own = SEEDED_TERMS[ats];
     const result = await client.query(
-      `INSERT INTO ats_terms (ats, allow_summary, notes) VALUES ($1, false, $2) ON CONFLICT DO NOTHING`,
-      [ats, 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.'],
+      `INSERT INTO ats_terms (ats, allow_summary, terms_checked_at, notes) VALUES ($1, false, $2::timestamptz, $3) ON CONFLICT DO NOTHING`,
+      [ats, own?.termsCheckedAt ?? null, own?.notes ?? DEFAULT_TERMS_NOTES],
     );
     sources += result.rowCount ?? 0;
   }

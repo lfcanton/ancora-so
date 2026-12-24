@@ -16,3 +16,6 @@ export * as personio from './personio/index.ts';
 // Workday (D26d): the names that are its own, plus the whole module as a namespace (its `parseListPage`, `toRawPosting`, `isDefinitiveNotFound`, `locationsOf` ... share names with the others').
 export { createWorkdayAdapter, MIN_REQUEST_GAP_MS as WORKDAY_MIN_REQUEST_GAP_MS, TENANTS as WORKDAY_TENANTS, WORKDAY_SOURCE } from './workday/index.ts';
 export * as workday from './workday/index.ts';
+// Workable (D26a): the names that are its own, plus the whole module as a namespace (its `parseList`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { createWorkableAdapter, MAX_DETAILS_PER_RUN as WORKABLE_MAX_DETAILS_PER_RUN, WORKABLE_HOST, WORKABLE_MAX_RESPONSE_BYTES, WORKABLE_SOURCE } from './workable/index.ts';
+export * as workable from './workable/index.ts';

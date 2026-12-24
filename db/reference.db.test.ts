@@ -43,12 +43,28 @@ describe('seed', () => {
   test('every seeded source has allow_summary = false; nothing is seeded true (J102)', async () => {
     const rows = await client.query<{ ats: string; allow_summary: boolean; terms_checked_at: string | null }>(`SELECT ats, allow_summary, terms_checked_at FROM ats_terms ORDER BY ats`);
     expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
-    expect(rows.rows.every((row) => row.allow_summary === false && row.terms_checked_at === null)).toBe(true);
+    expect(rows.rows.every((row) => row.allow_summary === false)).toBe(true);
+    // the five sources of S3a-e carry no date; Workable (D26a, S3f) carries the day its terms, robots.txt and live check were done
+    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workable').sort());
+  });
+
+  test('Workable (D26a, S3f, J134): seeded off, with its terms date, its verdict and its robots note; nothing else is guessed', async () => {
+    const row = (await client.query<{ allow_summary: boolean; terms_checked_at: Date; notes: string }>(`SELECT allow_summary, terms_checked_at, notes FROM ats_terms WHERE ats = 'workable'`)).rows[0];
+    expect(row.allow_summary).toBe(false);
+    expect(row.terms_checked_at.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    for (const part of ['J102', 'D26a', 'Unclear, low risk, eligible', '§2.1d', 'J134', 'ai-train=no', 'ai-input=yes', 'companies.blocked']) expect(row.notes, part).toContain(part);
+  });
+
+  test('seeding Workable again never overwrites a row someone changed (the same insert-missing rule as the five)', async () => {
+    await client.query(`UPDATE ats_terms SET allow_summary = true, notes = 'checked again', terms_checked_at = '2027-01-05T00:00:00Z' WHERE ats = 'workable'`);
+    expect((await seedReferenceData(client)).sources).toBe(0);
+    expect((await client.query(`SELECT allow_summary, notes, terms_checked_at FROM ats_terms WHERE ats = 'workable'`)).rows[0]).toMatchObject({ allow_summary: true, notes: 'checked again' });
+    await client.query(`UPDATE ats_terms SET allow_summary = false, terms_checked_at = '2026-12-24T00:00:00Z' WHERE ats = 'workable'`);
   });
 
   test('a source defaults to no summary, and switching it off or on never touches its postings', async () => {
-    await client.query(`INSERT INTO ats_terms (ats) VALUES ('workable')`);
-    expect((await client.query(`SELECT allow_summary FROM ats_terms WHERE ats = 'workable'`)).rows[0].allow_summary).toBe(false);
+    await client.query(`INSERT INTO ats_terms (ats) VALUES ('newsource')`);
+    expect((await client.query(`SELECT allow_summary FROM ats_terms WHERE ats = 'newsource'`)).rows[0].allow_summary).toBe(false);
 
     await client.query(`INSERT INTO companies (id, name, canonical_domain) VALUES (900, 'W', 'w.example')`);
     await client.query(`INSERT INTO boards (id, company_id, ats, slug, host) VALUES (900, 900, 'lever', 'w', 'api.lever.co')`);

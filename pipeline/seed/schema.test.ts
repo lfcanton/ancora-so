@@ -191,16 +191,18 @@ describe('ats, slug and host come from the adapters', () => {
     expect(byAts.get('recruitee')?.slugPattern).toBe(adapters.recruitee.SLUG_PATTERN);
     expect(byAts.get('personio')?.slugPattern).toBe(adapters.personio.SLUG_PATTERN);
     expect(byAts.get('workday')?.slugPattern).toBe(adapters.workday.SITE_PATTERN);
+    expect(byAts.get('workable')?.slugPattern).toBe(adapters.workable.SLUG_PATTERN);
     expect(byAts.get('greenhouse')?.hostsFor('x')).toEqual([adapters.GREENHOUSE_HOST]);
     expect(byAts.get('lever')?.hostsFor('x')).toEqual(adapters.LEVER_HOSTS);
     expect(byAts.get('ashby')?.hostsFor('x')).toEqual([adapters.ASHBY_HOST]);
     expect(byAts.get('recruitee')?.hostsFor('x')).toEqual([adapters.recruiteeHost('x')]);
     expect(byAts.get('personio')?.hostsFor('x')).toEqual(adapters.PERSONIO_DOMAINS.map((domain) => adapters.personioHost('x', domain)));
+    expect(byAts.get('workable')?.hostsFor('airhelp')).toEqual([adapters.WORKABLE_HOST]);
     expect(byAts.get('workday')?.hostsFor('jobs-and-careers')).toEqual(adapters.WORKDAY_TENANTS.filter((tenant) => tenant.site === 'jobs-and-careers').map((tenant) => tenant.host));
   });
 
   test('an ATS with no adapter in the registry is refused, whatever its name', () => {
-    for (const ats of ['teamtailor', 'workable', 'linkedin', 'Greenhouse', '', 7]) expect(codesOf(file(company({}, [board({ ats })])))).toContain('unknown_ats');
+    for (const ats of ['teamtailor', 'smartrecruiters', 'linkedin', 'Greenhouse', 'Workable', '', 7]) expect(codesOf(file(company({}, [board({ ats })])))).toContain('unknown_ats');
   });
 
   const slugs: [string, string, boolean][] = [
@@ -221,6 +223,14 @@ describe('ats, slug and host come from the adapters', () => {
     ['personio', 'socialhub', true],
     ['personio', 'social.hub', false],
     ['personio', 'socialhub-', false],
+    ['workable', 'airhelp', true],
+    ['workable', 'a_b-c', true],
+    ['workable', 'a'.repeat(64), true],
+    ['workable', 'a'.repeat(65), false],
+    ['workable', 'AirHelp', false],
+    ['workable', '-airhelp', false],
+    ['workable', 'air.help', false],
+    ['workable', 'air/help', false],
   ];
   test.each(slugs)('the %s slug %j is %s', (ats, slug, accepted) => {
     const extra: Json = ats === 'lever' ? { host: 'api.lever.co' } : ats === 'personio' ? { host: `${slug}.jobs.personio.de` } : {};
@@ -240,6 +250,11 @@ describe('ats, slug and host come from the adapters', () => {
     expect(codesOf(file(company({}, [board({ ats: 'lever', host: 'jobs.lever.co' })])))).toEqual(['bad_host']);
     expect(codesOf(file(company({}, [board({ ats: 'personio', host: 'other.jobs.personio.de' })])))).toEqual(['bad_host']);
     expect(codesOf(file(company({}, [board({ ats: 'personio', host: 'acme.jobs.personio.de' })])))).toEqual([]);
+  });
+  test('a Workable board needs no host (the one host is derived) and refuses any other', () => {
+    expect(codesOf(file(company({}, [board({ ats: 'workable', slug: 'airhelp' })])))).toEqual([]);
+    expect(codesOf(file(company({}, [board({ ats: 'workable', slug: 'airhelp', host: 'apply.workable.com' })])))).toEqual([]);
+    for (const host of ['www.workable.com', 'airhelp.workable.com', 'Apply.Workable.com', 'apply.workable.com:443']) expect(codesOf(file(company({}, [board({ ats: 'workable', slug: 'airhelp', host })])))).toContain('bad_host');
   });
   test('a host that is not the adapter\'s is refused, however it is spelled', () => {
     for (const host of ['evil.example.com', 'boards.greenhouse.io', 'BOARDS-API.GREENHOUSE.IO', 'boards-api.greenhouse.io.', 'boards-api.greenhouse.io:443', 7]) {

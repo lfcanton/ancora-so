@@ -7088,3 +7088,163 @@ A full, fresh check by **Opus 5.5**, standing in for Codex, which has no quota. 
 **Accepted by the Lead under J117 and J133** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 about 22:40 to 23:15 UTC, check about 23:20 to 00:00 UTC (approximate).
 
 **Built:** `pipeline/freshness/` (seeded stratified sample of 50 from `visible_postings`, per-ATS method table `METHOD_BY_ATS`: Greenhouse and Workday `single_job`, Lever, Ashby, Recruitee and Personio `board_list`; closed only on the adapters' own definitive evidence, `unverifiable` never counted; headline `open/(open+closed)` over verified with a verified floor; runner on a fetch parameter through `guardedFetch` and the robots gate with a 10 min budget; JSON result, Markdown, and a 10-line human checklist), `scripts/freshness.ts` / `npm run freshness` (dry by default, `--live` is workflow-only, local-only DB guard), the minimal optional `freshness` feed into `pipeline/report/` (`--freshness <file>`; stale, other-week or malformed files read `unavailable`), exported URL builders in six adapters (no behaviour change). Full `test:db` 1,572 tests green. **Not built:** the live run (D17, keys), a single-job endpoint for Lever, Ashby, Recruitee or Personio (none recorded; none guessed), the human checklist reader. Contract amendment bs (AC-F5 method). **Open:** backlog 250.
+
+## Row D26a (Checker, 2026-12-24)
+
+Full check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, so this is the same family and the check was adversarial). Every probe was rerun from scratch. No network request was made. Scratch work stayed outside the repo (a copy of the tree plus probe scripts in the session scratchpad). Postgres ran only as servers this check started, each stopped by its own PID.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | 0 problems |
+| `npm run typecheck` | clean |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm test -- --maxWorkers=2` | 13,292 passed, 1 skipped, 0 failed (271 files) |
+| `npm run test:db` (full) | 67 of 67 files, 1,602 tests passed, no flake (own Postgres PID 99450, stopped by the script) |
+| Real captures through the adapter (`node`, fake fetch built from `row-d26a-samples/` and their headers) | see below |
+| About 70 adversarial probes through `rig().poll()` (real `guardedFetch` and `classifyFetch`) | see findings |
+| Runner probe (`runShard` and `claimBoards`, real registry) on my own Postgres (PIDs 7727 and 8756, each stopped by PID) | the real Workable capture next to the five other real feeds in one shard; 300-job convergence; a list with `published_on` null; a redirect; a stale title |
+| Mutation runs in the scratch copy: 20 unit mutations, 3 db mutations | see "Checked and fine" |
+
+### Real-data results
+
+- The fixtures are byte-identical to the captures (`cmp` on all 8 files).
+- **List, 6 rows.** They become exactly 2 postings. `42280F3F66` has 1 row. `7522F59670` has 5 rows that become 1 posting with 5 places (Warsaw, Kraków, Gdańsk, Barcelona, Berlin), none hidden and none repeated. So 4 of the 6 rows fold into an earlier row.
+- **`RawPosting` against the raw JSON, field by field:**
+  - `externalId`, `url` and `applyUrl` match the list exactly.
+  - `titleRaw` is verbatim.
+  - `locationRaw` is `Barcelona, Catalonia, Spain`. The real location parser reads it as ES, and it reads PL for the three Polish entries and DE for `Berlin, Germany`.
+  - `workplaceRaw` is `on_site`, which classifies as `onsite` at 0.95.
+  - `employmentTypeRaw` is `Full-time` for one job. For the other it falls back to the detail's `full`, which the vocabulary does not know, so it reads as Not stated. That is safe.
+  - `departmentRaw` is `Management`.
+  - `postedAt` is `2026-09-29T00:00:00Z` with precision `day`.
+  - `requisitionId` is null (`code` is null or `""`).
+  - `salary` is null.
+  - `descriptionText` is description, then requirements, with the empty benefits dropped: 5,666 characters.
+  - `revision` is `2026-09-29`.
+  - The classifier says `healthy`, count 2.
+- **Requests.** Exactly 3: the list and 2 details. Each sends only `accept` and the User-Agent, with no cookie.
+- **Real 404s.** The list 404 with its real headers is `not_found_definitive`. With the `x-*` headers removed, a trailing `\n`, a BOM, an upper-case `x-sv` or the detail's body, it is `not_found_unconfirmed`. The real detail 404 gives `failed / details_failed` with required 2, succeeded 1, and closes nothing.
+- **Through the runner** (my probe, real registry, one shard with Greenhouse, Lever, Ashby, Recruitee, Personio and Workable): 6 boards claimed and 6 committed, none failed. Workable stored 2 postings with 3 requests.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D26a-1 | **must** | `pipeline/adapters/workable/adapter.ts:92`, `:132` | **Same-host redirects are followed.** Both `guardedFetch` calls leave `redirect` at the default `follow`. A 3xx on `apply.workable.com` is therefore followed to any path. Probes: (a) a list 301 to `/airhelp/` sends a request to a third path, outside the two documented routes. (b) A list 302 to `/api/v1/widget/accounts/someoneelse` is read as **healthy**, and that other account's job is stored as airhelp's posting. This was reproduced through the runner: the fetch row is healthy and `postings` has the foreign job. The `finalUrl` check covers only the 404 path. Workday sets `redirect: 'none'` for this reason (D26d-2). The Builder's own test (`workable.test.ts:264`) shows the redirect being followed. |
+| D26a-2 | **must** | `adapter.ts:116`, `posting.ts:87` | **The revision is the list's `published_on` alone, so changes the list itself shows are never stored.** I confirmed the Builder's premise: `loadKnownPostings` loads only `ats_revision IS NOT NULL` (`commit/knownPostings.ts:26`), so the brief's `revision: null` would refetch every detail on every poll. The departure from the brief is justified, but the stamp is incomplete. Probes through the runner: a title change plus a place change under the same `published_on` cost one request and were presence-only. The old title and the old place stay stored and **visible**, which breaks principle 1. The Builder's test `endToEnd.db.test.ts:298` asserts this staleness as a "known limit". The same applies to department, employment type and a removed city. Workday solved this exact case with a content stamp over the list fields (`workday/parse.ts:219` `listStamp`). A second effect of the same mechanism: a board whose `published_on` is null **never converges** once it has more than 100 jobs. I reproduced it with 150 jobs, in the adapter and through the runner: 101 requests every 15 minutes, `failed / details_deferred` forever, never visible. With 100 jobs or fewer, every detail is refetched on every poll. That case is synthetic (null was never seen), but a never-null content stamp fixes it together with the main defect. Fix: a versioned, never-null stamp over `published_on`, `title`, `url`, `application_url`, the merged places, `department`, `employment_type` and `code`. Then update the cost-row comment, and turn the 298 test into a refetch test. |
+| D26a-3 | should | J134 (c), `db/seed.ts` note | **The off switch J134 (c) asks for does not exist.** J134 (c) says a per-source and per-company off switch for Workable "is part of D26a". The brief reduced this to a report. What exists today: per company, `companies.blocked` hides the company but fetching goes on, and moving its boards to tier `gone` stops fetching. Per source there is nothing but an `UPDATE` of every board or a registry change. `ats_terms.allow_summary` switches only the summary. The Lead should either amend J134 (c) in `decisions.md` or open a small row, for example a source-level `enabled` check in `claimBoards`. Under J117 this is not a code must, because the row's spec never asked for the switch. |
+| D26a-4 | should (grouped) | see below | Minor, or synthetic input only. |
+
+**D26a-4:**
+- a. **`x-sv` judged acceptable as origin evidence.** Shape-only checking is fine. A forger would need to answer over TLS for `apply.workable.com`, and Cloudflare's own error pages carry no `x-sv`. What remains is Workable's own stack: a moved route would probably answer every board with the same `Not Found` and the same headers. Every board would then go `gone` after two observations 24 h apart. No header can tell those cases apart. The risk is fleet-wide and shared with the other adapters: backlog item for a per-source "many boards not found at once" guard.
+- b. One listed job whose detail fails permanently (a 404 while the job stays in the list) keeps the whole board `failed / details_failed` on every poll, so after 8 h the whole board hides. This is the brief's choice, the same as Greenhouse. Backlog.
+- c. A `listed:false` job is never stored, so it is never in `known`, and its detail is fetched again on every poll.
+- d. There is no minimum gap between requests. The host model is `shared` with 4 permits per host across shards, so up to 4 concurrent requests can reach `apply.workable.com`. The rate limit is unverified (secondary sources say Workable sends 429 quickly). Measure on the first live run.
+- e. A list `published_on` of `9999-12-31` is accepted as the posted day (a day in the future). Synthetic.
+- f. The detail's `type: 'full'` is not in the employment vocabulary, so it reads as Not stated. Nothing false is shown; add `full` later.
+- g. `adapter.ts:33` imports `../workday/slice.ts`. It is now shared by two adapters, so it belongs in `adapters/common/`.
+- h. The test name at `workable.test.ts:62` says "never follows a redirect itself", which only holds at the `fetch` level. Removing the adapter's host precondition (my mutation M14) is not caught, because `guardedFetch`'s `HostMismatchError` throws first. That is safe in depth, but the test does not isolate the adapter's own check.
+
+### Checked and fine
+
+- **Hosts and paths, apart from D26a-1.** Only `apply.workable.com` with the two routes; never `www.workable.com`. A cross-host 3xx is not followed (`unexpected_status`). The slug and the shortcode go through `encodeURIComponent` (`../x?y` becomes `..%2Fx%3Fy`; mutation caught). The ats, host and slug preconditions throw before any request (19 cases).
+- **Grouping.** A 5-row group of one shortcode is 1 posting. Rows that disagree on title, url, application_url or published_on (null against a value included) are `schema_changed` with the shortcode named. Hidden places are dropped and repeats removed; an all-hidden job has no place. Mutations caught.
+- **Bad bodies.** HTML 200, a challenge page under 200, truncated JSON, an array root, `jobs: null`, `locations: null`, a row without a shortcode, a bad or ISO `published_on`, 0001-01-01 and 2026-02-29 are each `failed` (malformed or schema_changed). None of them can read as a healthy empty board, as `not_found`, or close anything.
+- **Statuses.** 403 (a challenge too) is `unexpected_status`, 410 is `not_found_unconfirmed`, 429 is `rate_limited`, and 503 is retried and then `server_error`.
+- **Empty boards.** `{"jobs":[]}` is healthy for a new board and `suspect_drop_to_zero` with `lastJobCount` 40, so the classifier's own rule decides.
+- **Details.** A 404, 403 or 500 is `details_failed` and commits nothing visible. 429 and 503 with `Retry-After` are `http_error` (mutation "continue on failure" caught). A mismatching shortcode is `schema_changed`.
+- **Description, lesson 8.** All three parts absent or null is `schema_changed` (mutation caught). `""` is a confirmed empty description. Text only in requirements is used. NUL-only text is `schema_changed`. A 300 KB description is cut to 100,000 characters.
+- **`listed:false`.** `draft`, `Published` (another case) and `isInternal: true` all give `listed:false` and count 0. They are never inserted, and a stored job that turns draft takes a miss and then closes (Builder db test). Mutations caught.
+- **First-run convergence.** 300 jobs in the adapter: 100, then 100, then 100, then 1 request with 300 unchanged. Through the real runner with design titles: runs 1 and 2 are `failed`, `seen_only`, with no receipt and 0 visible by my own `visible_postings` SQL, and the next slice comes 15 minutes later. Run 3 is healthy with the receipt advanced; nothing was closed, no failure was counted, and repeats cost 1 request. With 60 s left, 40 details are fetched; with 0 s, none; with a shrinking budget, the run stops politely. Mutations removing the cap and the slice stop are caught; reporting `deferred: 0` is caught by the db test.
+- **Dates.** A day, never an instant. The year range 1970 to 9999 holds (mutation caught).
+- **Cap.** 8 MiB: exactly at the cap reads as malformed, one byte over is `body_too_large` for both list and detail (mutation caught). The size is a reasonable call next to Lever's 6.2 MB.
+- **Cookies.** None stored and none sent (Builder test plus my header dump).
+- **`ats_terms`.** `allow_summary` is false, with the terms date and the note, and the seed is idempotent and never overwrites. My mutation `allow_summary = true` fails 2 tests in `reference.db.test.ts`. The seed importer accepts a Workable board.
+- **Cost row.** 103 s first poll (robots, list, 100 details at 1 s, plus overhead), 7 s repeat, re-stamp equal to the first poll, host model `shared`. This fits the D15b model and is pinned to the adapter's constants. 100 details plus the 20 s margin fit `MIN_USEFUL_SLICE_MS`.
+- **Shared code.** The registry, the cost table, `neutral.test.ts` (floor 58, Workable files present), the seed and the four edited tests are fine. The other six adapters pass unchanged, and they ran next to Workable in one shard.
+- **`cleanTitle` on the 2 real titles** leaves them unchanged. As the brief says, 2 titles are too small a corpus.
+- **Mutations.** Of 20 unit mutations, 18 were caught. M14 (host precondition) survives because of the guard (D26a-4 h). M20 is equivalent (`known` never holds null). All 3 db mutations I ran were relevant except the `knownPostings` one, which does not touch Workable.
+
+### Verdict
+
+**BLOCKED** under J117, on two musts:
+- **D26a-1:** follow no redirect (`redirect: 'none'` on both requests, as Workday does).
+- **D26a-2:** a never-null content stamp over the list fields, not `published_on` alone.
+
+There are two shoulds: D26a-3 (the J134 c off switch) and D26a-4 (grouped). Every gate is green, including the full db suite (67 of 67). No Postgres of mine is running, and the repo holds no scratch file. My only write is this section.
+
+## Row D26a (Re-check, 2026-12-24)
+
+Short re-check by the same **Opus 5.5** thread, after the one fix round (`docs/briefs/fix-row-d26a.md`). It is read-only, with no network. Every probe of the first check was rerun. Scratch work stayed outside the repo. Postgres ran only as servers I started, stopped by their PIDs: 28632, through `npm run test:db`, and 32261, my probe server.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `typecheck` / `check:stories` | 0 problems / clean / 50 of 50 components have a story |
+| `npm test -- --maxWorkers=2` | 13,341 passed, 1 skipped, 0 failed (271 files) |
+| `npm run test:db` (full) | 67 of 67 files, 1,606 tests, no flake (`scale.db.test.ts` passed in the full run, so no lone rerun was needed) |
+| My adversarial probes (`rig().poll()`), the 150-job null `published_on` probe, a new stamp probe | see below |
+| Runner probe (`runShard`, real registry) on my own Postgres, plus `endToEnd.db.test.ts` again | 35 of 35 passed; numbers below |
+| 9 mutations of the new guards in a scratch copy | 9 of 9 caught |
+
+### D26a-1: fixed
+
+- `redirect: 'none'` is set on both requests: the list at `adapter.ts:95` and the detail at `adapter.ts:135`.
+- A 3xx on a detail returns `http_error` at once (`adapter.ts:153`). It does not take the `details_failed` break.
+- My probes, with the real `guardedFetch` and classifier, all end in one request and `failed / unexpected_status`, with no second request and no definitive not-found:
+  - the list 301 to `/airhelp/`;
+  - the list 302 to another account's list;
+  - the list 302 to a path whose 404 carries the origin headers;
+  - the list 302 to another host;
+  - the detail 302.
+- Through the real runner, each of the three redirect cases writes one `failed` fetch row (302, 301, 302) and stores **no posting**. My own SQL on `visible_postings` returns nothing.
+- Without the option, the new tests fail: removing it from the list fails 5 tests, from the detail 2. Removing the detail's 3xx branch fails 3.
+
+### D26a-2: fixed
+
+- **Construction** (`parse.ts:204-220`). `k1:` plus the length of the JSON in base 36, plus a 64-bit FNV-1a of the JSON. It covers `shortcode`, `title`, `url`, `application_url`, `published_on` (`''` when null), the merged non-hidden places sorted, and `employment_type`, `department` and `code` (`''` when blank).
+  - It is never null: `nullrev` was 0 on all 150 rows.
+  - It has a version prefix.
+  - It is 24 characters even for a 1 MB title, far under the 256-character check of migration 0005.
+  - Reusing Workday's `fnv1a64` is fine: the stamp is only compared with the stored stamp of the same posting, as in Workday.
+- **What the stamp covers** (my probe, one field at a time):
+  - It moves for: title, url, application_url, `published_on` (to another day and to null), employment_type, department and code.
+  - It does not move for: `telecommuting`, `created_at`, `industry`, the row's own `city` (none of them is mapped), a hidden place, a swap of rows, or a swap of places.
+  - That is exactly the list it claims. A description-only edit staying unseen is written down in `parse.ts:204`, `posting.ts:15` and `adapter.ts:10`, with backlog 244a.
+- **"Smallest" instead of "first non-empty".** For employment_type, department and code, the pick no longer depends on the row order (rows `Zeta,Alpha` and `Alpha,Zeta` give the same department and stamp). The sample does not change: one job has a single row, the other is blank on all three. This is the right call, because otherwise a reordered list would move the stamp and refetch for nothing.
+- **Probes through the runner:**
+  - A title change and a place change under the same `published_on` cost exactly one detail. The stored and visible row now reads `Staff Product Designer`, `Paris, France`, and the next poll is 1 request.
+  - With `published_on` null on 150 jobs: run 1 makes 101 requests, `failed / details_deferred`, 0 visible. Run 2 makes 51 requests, healthy, and the receipt advances. Runs 3 and 4 make 1 request each.
+  - Visible rows were 0 until the first healthy receipt and 3 after it, read by my own SQL. The other 147 rows collapse into clusters of the same company and cleaned title; I did not dig further (unverified, and not Workable code).
+- **Mutations** of the new guards, all caught:
+  - title dropped from the stamp (3 failures);
+  - places dropped (8);
+  - places unsorted (2);
+  - department dropped (2);
+  - first instead of smallest (2);
+  - the stamp replaced by `published_on` (31).
+
+### No regression
+
+- `workday/parse.ts` changes only `function` to `export function` on `fnv1a64`, and the Workday tests pass unchanged.
+- `known` loading (`commit/knownPostings.ts`) is untouched.
+- First-run convergence is unchanged: `seen_only`, invisible until the first healthy receipt (`endToEnd.db.test.ts` and my runner probe).
+- The cost row still gives 103 s first, 7 s repeat and 103 s re-stamp. Only its comment changed, to the content stamp. The other six adapters' tests pass.
+
+### New findings
+
+- **D26a-5, should.** Places are sorted inside the stamp, so a reorder alone does not refetch. A list that only reorders its places therefore keeps the stored `location_raw` (the first place) in the old order. Both places are still real places of the job, so nothing false is shown.
+- **Lead action.** The backlog lines this row relies on (244a, and the D26a-3 and D26a-4 items) are not in `docs/backlog.md` yet; adding them is the Lead's job.
+
+### Verdict
+
+**ACCEPTED** under J117. D26a-1 and D26a-2 are fixed, reproduced on real-data paths and through the runner, and the guards are proven by mutation. No new must. The shoulds are D26a-3, D26a-4 and the new D26a-5. Every gate is green, including the full db suite (67 of 67). No Postgres of mine is running, and the repo holds no scratch file. My only write is this section.
+
+## Row D26a (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J135** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with two musts (D26a-1 redirects followed, D26a-2 revision from `published_on` alone), ONE fix round, short re-check ACCEPTED with no new must. Builder Sonnet 5.5 about 23:50 to 00:30 UTC, check about 00:35 to 01:15, fix and re-check to about 02:00 (approximate).
+
+**Built:** `pipeline/adapters/workable/` (list `apply.workable.com/api/v1/widget/accounts/{slug}`, one posting per shortcode with merged locations, one sequential detail per new or changed posting, index-then-detail with `known`, a never-null list content stamp as `ats_revision`, first-run convergence at 100 details per run in `seen_only`, no redirect followed, list 404 definitive only with origin evidence, detail 404 weak), the registry entry, the cost row, the `workable` `ats_terms` row (`allow_summary` false), the cap constant 8 MiB. Full `test:db` 1,606 tests green. **Not built:** a per-source off switch (backlog 251), a real board's size and pagination, any live call. Contract amendment bt. **Open:** backlog 251.

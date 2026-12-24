@@ -224,7 +224,7 @@ export function parseDetail(text: string): ParseResult<WorkdayDetail> {
  */
 export const LIST_STAMP_VERSION = 'w1';
 
-function fnv1a64(text: string): string {
+export function fnv1a64(text: string): string {
   let high = 0xcbf29ce4;
   let low = 0x84222325;
   for (let index = 0; index < text.length; index += 1) {

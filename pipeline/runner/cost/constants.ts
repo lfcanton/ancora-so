@@ -83,6 +83,16 @@ const WORKDAY_DETAILS_PER_RUN = 300;
 const WORKDAY_REPEAT_PAGES = 2 * 37;
 const WORKDAY_REPEAT_DETAILS = 5;
 
+/**
+ * Workable (`adapters/workable/adapter.ts`, D26a): the list is ONE request and every owed detail is ONE request, in series, with the Workday-style cap of `MAX_DETAILS_PER_RUN` (100) per run
+ * (a pinned test ties this number to the adapter's). First poll, the WORST the adapter can do: robots.txt + list + 100 details = 102 requests at the assumed 1 s each. Repeat poll: the list + about
+ * 5 new details. RE-STAMP (`restampPollMs`): the revision is a content stamp of the list entry, so a mass change of the list (a republish, a rename) owes every job a detail again, and the run is still capped at 100: the same cost as the first poll.
+ * The shared host `apply.workable.com` serves every board, like Greenhouse's.
+ */
+const WORKABLE_DETAILS_PER_RUN = 100;
+const WORKABLE_FIRST_REQUESTS = 1 + 1 + WORKABLE_DETAILS_PER_RUN;
+const WORKABLE_REPEAT_REQUESTS = 1 + 5;
+
 const feed = (requests: number): number => requests * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
 
 export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Object.freeze({
@@ -97,6 +107,7 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
     restampPollMs: (1 + WORKDAY_MAX_LIST_PAGES + WORKDAY_DETAILS_PER_RUN) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
     hostModel: 'serial',
   },
+  workable: { firstPollMs: feed(WORKABLE_FIRST_REQUESTS), repeatPollMs: feed(WORKABLE_REPEAT_REQUESTS), restampPollMs: feed(WORKABLE_FIRST_REQUESTS), hostModel: 'shared' },
 });
 
 /** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */

@@ -8,6 +8,7 @@ import { shardOf } from '../../claim/shard.ts';
 import { ASSUMED_REQUEST_MS, DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, MIN_SHARDS_WHILE_OVERFLOW, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, PROCESSING_OVERHEAD_MS, SKIP_AHEAD_WINDOW, WORKDAY_GAP_MS } from './constants.ts';
 import { isIndexThenDetail } from '../testing/indexThenDetail.ts';
 import { DETAIL_TIME_MARGIN_MS } from '../../adapters/workday/slice.ts';
+import { ASSUMED_DETAIL_REQUEST_MS as WORKABLE_DETAIL_MS, MAX_DETAILS_PER_RUN as WORKABLE_MAX_DETAILS } from '../../adapters/workable/adapter.ts';
 import { DETAIL_TIME_MARGIN_MS as GREENHOUSE_MARGIN_MS } from '../../adapters/greenhouse/adapter.ts';
 import { SLICE_GRACE_MS } from '../constants.ts';
 import { DEFAULT_COSTS, defaultCostOf, estimateBoardCost, NO_HISTORY, summariseDurations, type CostHistory } from './estimate.ts';
@@ -42,6 +43,16 @@ describe('the default table is derived, not guessed', () => {
     expect((1 + 2 * Math.ceil(727 / WORKDAY_PAGE_SIZE) + MAX_DETAILS_PER_RUN) * MIN_REQUEST_GAP_MS + 1_000).toBeLessThan(worst);
     // repeat poll of a converged 727-posting tenant: two walks of 37 pages and about 5 new details
     expect(DEFAULT_COST_TABLE.workday?.repeatPollMs).toBe((2 * 37 + 5) * MIN_REQUEST_GAP_MS + 1_000);
+  });
+
+  test('Workable prices its first poll at the adapter\'s own worst case (D26a): robots + list + 100 details at the assumed 1 s each; a re-stamp costs the same; a repeat is the list and about 5 details', () => {
+    expect(WORKABLE_MAX_DETAILS).toBe(100);
+    expect(WORKABLE_DETAIL_MS).toBe(ASSUMED_REQUEST_MS);
+    const worst = (1 + 1 + WORKABLE_MAX_DETAILS) * WORKABLE_DETAIL_MS + PROCESSING_OVERHEAD_MS;
+    expect(DEFAULT_COST_TABLE.workable).toEqual({ firstPollMs: worst, repeatPollMs: (1 + 5) * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS, restampPollMs: worst, hostModel: 'shared' });
+    expect(worst).toBe(103_000);
+    // the cap is what the planner's minimum slice always holds: a never-fetched Workable board is never cut by the slice end
+    expect(Math.floor((MIN_USEFUL_SLICE_MS - DETAIL_TIME_MARGIN_MS) / WORKABLE_DETAIL_MS)).toBeGreaterThanOrEqual(WORKABLE_MAX_DETAILS);
   });
 
   test('the host permits per host are the etiquette policy\'s', () => {
