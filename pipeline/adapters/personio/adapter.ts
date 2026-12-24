@@ -48,6 +48,9 @@ export const PERSONIO_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 const REQUEST_INIT: RequestInit = { headers: { accept: 'application/xml, text/xml' } };
 
+/** The board's feed URL (the host is per company). Exported so the freshness sample (row D22) asks the very URL the adapter asks. */
+export const personioBoardUrl = (host: string): string => `https://${host}/xml`;
+
 function assertBoard(board: BoardRef): void {
   if (board.ats !== PERSONIO_SOURCE) throw new TypeError(`the Personio adapter was given a board of ats "${board.ats}"`);
   if (!SLUG_PATTERN.test(board.slug)) throw new TypeError('the Personio adapter was given a board slug that is not a lower-case DNS label (1 to 63 letters, digits or "-", not starting or ending with "-")');
@@ -59,7 +62,7 @@ function assertBoard(board: BoardRef): void {
 export function createPersonioAdapter(deps: GuardDeps): Adapter {
   async function fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     assertBoard(board);
-    const url = `https://${board.host}/xml`;
+    const url = personioBoardUrl(board.host);
 
     const result = await guardedFetch(ctx, board, url, REQUEST_INIT, deps, { maxResponseBytes: PERSONIO_MAX_RESPONSE_BYTES });
     if (result.kind !== 'response') return result;

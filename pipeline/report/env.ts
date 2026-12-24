@@ -11,6 +11,8 @@ export interface ReportEnv {
   readonly now: Date | null;
   readonly monthlyCostEur: number | null;
   readonly json: boolean;
+  /** `--freshness <file>` (row D22): the JSON result of `npm run freshness`; null when none is given. */
+  readonly freshnessFile: string | null;
 }
 
 type Source = Readonly<Record<string, string | undefined>>;
@@ -40,10 +42,18 @@ export function parseReportEnv(source: Source, args: readonly string[] = []): Re
   }
 
   let json = false;
-  for (const arg of args) {
+  let freshnessFile: string | null = null;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
     if (arg === '--json') json = true;
-    else throw new RangeError('the only argument is --json');
+    else if (arg === '--freshness') {
+      const value = args[index + 1];
+      if (value === undefined || value === '' || value.startsWith('--')) throw new RangeError('--freshness needs a file path');
+      if (freshnessFile !== null) throw new RangeError('--freshness is given twice');
+      freshnessFile = value;
+      index += 1;
+    } else throw new RangeError('the arguments are --json and --freshness <file>');
   }
 
-  return { databaseUrl: databaseUrl.trim(), allowRemote: allow === '1', now, monthlyCostEur, json };
+  return { databaseUrl: databaseUrl.trim(), allowRemote: allow === '1', now, monthlyCostEur, json, freshnessFile };
 }

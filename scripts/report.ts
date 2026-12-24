@@ -9,12 +9,15 @@
 //
 //   DATABASE_URL=postgres://… npm run report            (Markdown)
 //   DATABASE_URL=postgres://… npm run report -- --json  (JSON)
+//   DATABASE_URL=postgres://… npm run report -- --freshness freshness.json   (adds the freshness sample of `npm run freshness`, row D22: a stale, malformed or unreadable file reads
+//                                                                             "unavailable" with its reason, never a figure)
 
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { connectionErrorLine, resetConnectionErrorStats, watchClient } from '../pipeline/core/checkout.ts';
-import { generateReport, parseReportEnv, renderMarkdown, type WeeklyReport } from '../pipeline/report/index.ts';
+import { generateReport, parseReportEnv, renderMarkdown, type FreshnessInput, type WeeklyReport } from '../pipeline/report/index.ts';
 import { checkHost } from './ingest.ts';
 
 export interface ReportIo {
@@ -22,7 +25,12 @@ export interface ReportIo {
   readonly stderr?: { write(text: string): unknown };
   /** The clock of the report when `REPORT_NOW` is absent; the process passes nothing (the system clock). */
   readonly now?: () => Date;
+  /** Reads the `--freshness` file; the process passes nothing (`fs.readFile`). A test passes a fake. */
+  readonly readFile?: (file: string) => Promise<string>;
 }
+
+/** A freshness result is a few kilobytes (50 postings, no text): a file past this is not one. */
+export const FRESHNESS_FILE_MAX_CHARS = 1_048_576;
 
 /** Builds one report from an environment and the arguments. Returns the exit code; prints the report. Never throws: a run that could not start is exit code 1 with one line on stderr. */
 export async function report(env: Readonly<Record<string, string | undefined>>, args: readonly string[] = [], io: ReportIo = {}): Promise<{ code: number; report: WeeklyReport | null }> {
@@ -37,7 +45,17 @@ export async function report(env: Readonly<Record<string, string | undefined>>, 
     // A backend killed while idle would otherwise emit an unhandled `error`; the next query surfaces it, and the listener records it (the `pool_errors` line).
     watchClient(client);
     await client.connect();
-    const built = await generateReport(client, { now: config.now ?? (io.now ?? (() => new Date()))(), monthlyCostEur: config.monthlyCostEur });
+    let freshness: FreshnessInput | undefined;
+    if (config.freshnessFile !== null) {
+      // A file that cannot be read, is too big or is not JSON is "unreadable": the report says the sample is unavailable, and never stops (the other sections do not depend on it).
+      try {
+        const raw = await (io.readFile ?? ((file: string) => readFile(file, 'utf8')))(config.freshnessFile);
+        freshness = raw.length > FRESHNESS_FILE_MAX_CHARS ? { state: 'unreadable' } : { state: 'given', value: JSON.parse(raw) };
+      } catch {
+        freshness = { state: 'unreadable' };
+      }
+    }
+    const built = await generateReport(client, { now: config.now ?? (io.now ?? (() => new Date()))(), monthlyCostEur: config.monthlyCostEur, ...(freshness === undefined ? {} : { freshness }) });
     stdout.write(config.json ? `${JSON.stringify(built)}\n` : renderMarkdown(built));
     return { code: 0, report: built };
   } catch (error) {

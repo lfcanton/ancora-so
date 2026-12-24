@@ -42,6 +42,9 @@ export const ASHBY_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 const REQUEST_INIT: RequestInit = { headers: { accept: 'application/json' } };
 
+/** The board's feed URL. Exported so the freshness sample (row D22) asks the very URL the adapter asks. */
+export const ashbyBoardUrl = (host: string, slug: string): string => `https://${host}/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`;
+
 function assertBoard(board: BoardRef): void {
   if (board.ats !== ASHBY_SOURCE) throw new TypeError(`the Ashby adapter was given a board of ats "${board.ats}"`);
   if (board.host !== ASHBY_HOST) throw new TypeError(`the Ashby adapter was given the host "${board.host}", not ${ASHBY_HOST}`);
@@ -51,7 +54,7 @@ function assertBoard(board: BoardRef): void {
 export function createAshbyAdapter(deps: GuardDeps): Adapter {
   async function fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     assertBoard(board);
-    const url = `https://${board.host}/posting-api/job-board/${encodeURIComponent(board.slug)}?includeCompensation=true`;
+    const url = ashbyBoardUrl(board.host, board.slug);
 
     const result = await guardedFetch(ctx, board, url, REQUEST_INIT, deps, { maxResponseBytes: ASHBY_MAX_RESPONSE_BYTES });
     if (result.kind !== 'response') return result;

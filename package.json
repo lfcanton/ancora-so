@@ -25,6 +25,7 @@
     "purge": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/purge.ts",
     "seed:boards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/import-seed.ts",
     "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report.ts",
+    "freshness": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/freshness.ts",
     "plan:shards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/plan-shards.ts",
     "gold:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-check.ts",
     "gold:candidates": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-candidates.ts",

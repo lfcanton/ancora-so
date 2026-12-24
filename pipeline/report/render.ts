@@ -2,6 +2,7 @@
  * Markdown of the weekly report (row D20, AC-M4): `renderMarkdown(report)` is a pure function of the report. Plain English, short tables; every `unavailable` slot says why and every
  * failed section says `error: <code>`. Dates are UTC. No URL, no hash, no title: the report holds none.
  */
+import { freshnessLines } from '../freshness/render.ts';
 import type { Delta, Metric, MoneyReport, OutcomeCounts, Slot, WeeklyReport } from './types.ts';
 
 const group = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -158,6 +159,9 @@ export function renderMarkdown(report: WeeklyReport): string {
       `Postings reopened: unavailable (${p.reopened.reason}).`,
     );
   }
+
+  // (b2) Freshness sample (row D22): a section only when a sample of this week was given; otherwise the "Not available yet" list below says why there is none.
+  if (report.freshness.state === 'ok') out.push('', '## Freshness sample (AC-F5)', '', ...freshnessLines(report.freshness.value.result, 2));
 
   // (c) Money
   out.push('', '## Money', '');

@@ -45,6 +45,9 @@ export const LEVER_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 const REQUEST_INIT: RequestInit = { headers: { accept: 'application/json' } };
 
+/** The board's feed URL. Exported so the freshness sample (row D22) asks the very URL the adapter asks. */
+export const leverBoardUrl = (host: string, slug: string): string => `https://${host}/v0/postings/${encodeURIComponent(slug)}?mode=json`;
+
 function assertBoard(board: BoardRef): void {
   if (board.ats !== LEVER_SOURCE) throw new TypeError(`the Lever adapter was given a board of ats "${board.ats}"`);
   if (!LEVER_HOSTS.includes(board.host)) throw new TypeError(`the Lever adapter was given the host "${board.host}", not ${LEVER_HOST} or ${LEVER_EU_HOST}`);
@@ -54,7 +57,7 @@ function assertBoard(board: BoardRef): void {
 export function createLeverAdapter(deps: GuardDeps): Adapter {
   async function fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     assertBoard(board);
-    const url = `https://${board.host}/v0/postings/${encodeURIComponent(board.slug)}?mode=json`;
+    const url = leverBoardUrl(board.host, board.slug);
 
     const result = await guardedFetch(ctx, board, url, REQUEST_INIT, deps, { maxResponseBytes: LEVER_MAX_RESPONSE_BYTES });
     if (result.kind !== 'response') return result;

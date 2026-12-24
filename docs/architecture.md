@@ -216,7 +216,7 @@ It runs once at discovery and then monthly. Each company needs two polite reques
   - an empty 200 from a 10-job board for 4 h, after which nothing closes;
   - a 1-job board returning 0 once.
 - **AC-F4** A posting seen again after `missing` or `closed` returns to `open` with the same id, and the reopening is logged.
-- **AC-F5** Each week a script samples 50 visible postings and verifies each one **through the ATS's own single-job API**, or, where there is none, a headless browser check with per-ATS "closed" patterns. A separate human checklist spot-checks 10. The target is at least 98% open.
+- **AC-F5** Each week a script samples 50 visible postings and verifies each one **through the ATS's own single-job API**, or, where no single-job endpoint is recorded, one fresh read of the board's own public list (`board_list`, weaker; no headless browser, no HTML scraping, J109; C7 amendment bs). A separate human checklist spot-checks 10. The target is at least 98% open.
 - **AC-F6** A recheck request is handled by the next scheduled run that covers its board (at most about 3 h). The page promises "within a few hours", never a time we can't guarantee.
 - **AC-F7** If the snapshot is older than 6 h, the results page shows a "Data delayed, last update {time}" banner. Postings past the 8 h cutoff are filtered out at request time against the current clock. The banner is a distinct state from "no roles match".
 

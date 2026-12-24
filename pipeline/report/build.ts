@@ -6,6 +6,9 @@
  * division by zero; a section whose query failed is `error: <code>` and the other sections still render; a question whose section failed is `unchecked` in the "needs a human" list,
  * never read as "fine".
  */
+import { MAX_SAMPLE_AGE_MS } from '../freshness/types.ts';
+import { summarise } from '../freshness/summary.ts';
+import { parseFreshnessResult } from '../freshness/validate.ts';
 import { DAY_MS, DB_SIZE_LIMIT_BYTES, HOUR_MS, REPORT_VERSION, TIERS } from './constants.ts';
 import type {
   BoardsRaw,
@@ -15,6 +18,8 @@ import type {
   DayFetchRow,
   EngagementRaw,
   EngagementReport,
+  FreshnessInput,
+  FreshnessReport,
   FetchesRaw,
   FetchesReport,
   Loaded,
@@ -361,9 +366,30 @@ export const UNAVAILABLE: readonly UnavailableItem[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
+// (f) The freshness sample (row D22)
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** The sample is this week's when it was taken inside the report's week and is not older than 8 days: anything else is stale, never shown as this week's. */
+function buildFreshness(input: FreshnessInput | undefined, window: ReportInput['window']): Slot<FreshnessReport> {
+  if (input === undefined) return na(UNAVAILABLE.find((item) => item.id === 'freshness_sample')?.reason ?? 'no freshness sample was given');
+  if (input.state === 'unreadable') return na(FRESHNESS_MALFORMED);
+  const parsed = parseFreshnessResult(input.value);
+  if (!parsed.ok) return na(FRESHNESS_MALFORMED);
+  const takenMs = Date.parse(parsed.value.generatedAt);
+  const inWeek = takenMs >= Date.parse(window.start) && takenMs <= Date.parse(window.end);
+  const young = Date.parse(window.now) - takenMs <= MAX_SAMPLE_AGE_MS;
+  if (!inWeek || !young) return na(FRESHNESS_STALE);
+  return ok({ result: parsed.value, summary: summarise(parsed.value) });
+}
+
+export const FRESHNESS_MALFORMED = 'malformed freshness file';
+export const FRESHNESS_STALE = 'stale sample';
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
 
 export function buildReport(input: ReportInput): WeeklyReport {
   const nowMs = Date.parse(input.window.now);
+  const freshness = buildFreshness(input.freshness, input.window);
   const withoutHuman = {
     version: REPORT_VERSION,
     window: input.window,
@@ -374,7 +400,9 @@ export function buildReport(input: ReportInput): WeeklyReport {
     money: section(input.money, buildMoney),
     retention: section(input.retention, buildRetention),
     policy: section(input.policy, buildPolicy),
-    unavailable: UNAVAILABLE,
+    freshness,
+    // A freshness sample that was given and is this week's leaves the list (it has its own section); one that was given and is unusable says why in the list.
+    unavailable: freshness.state === 'ok' ? UNAVAILABLE.filter((item) => item.id !== 'freshness_sample') : input.freshness === undefined ? UNAVAILABLE : UNAVAILABLE.map((item) => (item.id === 'freshness_sample' ? { ...item, reason: freshness.reason } : item)),
   };
   return { ...withoutHuman, needsHuman: needsHuman(withoutHuman) };
 }

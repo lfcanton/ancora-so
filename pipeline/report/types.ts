@@ -1,5 +1,5 @@
 /**
- * Types of the weekly report (row D20, AC-M4, AC-P5, architecture §6). Pure: no import, no I/O.
+ * Types of the weekly report (row D20, AC-M4, AC-P5, architecture §6). Pure: no import but types, no I/O.
  *
  * Two shapes: the INPUT (what the query layer read from Postgres in one read-only transaction, section by section, each section either its data or an error code) and the REPORT (what
  * the pure builder derives from it). Nothing in either carries a URL, a title, a hash of a person or a filter, or an id of a person: counts, ages, labels, and the identifiers an
@@ -7,6 +7,9 @@
  *
  * A value the data cannot give is a typed `unavailable` slot with its reason, never a zero (principle 1).
  */
+
+import type { FreshnessResult } from '../freshness/types.ts';
+import type { FreshnessSummary } from '../freshness/summary.ts';
 
 export type Unavailable = { readonly state: 'unavailable'; readonly reason: string };
 export type Slot<T> = { readonly state: 'ok'; readonly value: T } | Unavailable;
@@ -187,8 +190,16 @@ export interface PolicyRaw {
   readonly activations: { readonly current: readonly ActivationRow[]; readonly previousCount: number };
 }
 
+/**
+ * The freshness sample (row D22) as the CLI read it from `--freshness <file>`: the parsed JSON, not yet trusted (the builder validates it), or `unreadable` when the file could not be read or is
+ * not JSON. A report built without one (the field absent) says the sample is unavailable, as before.
+ */
+export type FreshnessInput = { readonly state: 'given'; readonly value: unknown } | { readonly state: 'unreadable' };
+
 export interface ReportInput {
   readonly window: ReportWindow;
+  /** Optional (row D22): the freshness sample of the week. */
+  readonly freshness?: FreshnessInput;
   /** The monthly running cost in EUR, given by the caller (never guessed); null leaves the cost per view `unavailable`. */
   readonly monthlyCostEur: number | null;
   readonly engagement: Loaded<EngagementRaw>;
@@ -354,6 +365,12 @@ export interface UnavailableItem {
   readonly reason: string;
 }
 
+/** The validated freshness sample and its figures (row D22, AC-F5). */
+export interface FreshnessReport {
+  readonly result: FreshnessResult;
+  readonly summary: FreshnessSummary;
+}
+
 export interface WeeklyReport {
   readonly version: number;
   readonly window: ReportWindow;
@@ -365,6 +382,8 @@ export interface WeeklyReport {
   readonly money: Section<MoneyReport>;
   readonly retention: Section<RetentionReport>;
   readonly policy: Section<PolicyReport>;
+  /** The automated freshness sample (AC-F5): the validated result of this week with its figures, or why there is none (absent, stale, malformed). */
+  readonly freshness: Slot<FreshnessReport>;
   /** Figures that need an account or a network, or a row that is not built yet: each with the reason and the row that supplies it. */
   readonly unavailable: readonly UnavailableItem[];
 }

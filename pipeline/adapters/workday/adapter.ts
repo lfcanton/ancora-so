@@ -65,6 +65,10 @@ export interface WorkdayAdapterOptions {
 
 type Ok = Extract<FetchResult, { kind: 'ok' }>;
 
+/** The site's CXS base and the detail URL of one posting (`externalPath` is checked by the caller). Exported so the freshness sample (row D22) asks the very URL the adapter asks. */
+export const workdayBase = (host: string, slug: string): string => `https://${host}/wday/cxs/${tenantOf(host)}/${slug}`;
+export const workdayDetailUrl = (host: string, slug: string, externalPath: string): string => `${workdayBase(host, slug)}${externalPath}`;
+
 function assertBoard(board: BoardRef): void {
   if (board.ats !== WORKDAY_SOURCE) throw new TypeError(`the Workday adapter was given a board of ats "${board.ats}"`);
   if (!TENANT_HOST_PATTERN.test(board.host)) throw new TypeError('the Workday adapter was given a host that is not {tenant}.wd{N}.myworkdayjobs.com');
@@ -104,7 +108,7 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
 
   async function fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     assertBoard(board);
-    const base = `https://${board.host}/wday/cxs/${tenantOf(board.host)}/${board.slug}`;
+    const base = workdayBase(board.host, board.slug);
     const listUrl = `${base}/jobs`;
 
     /** A challenge: park the host for the hold NOW (this run's other boards of the host stop too) and report it. The classifier asks the runner to park it again. */

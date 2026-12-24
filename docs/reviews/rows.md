@@ -6966,3 +6966,125 @@ A full, fresh check by **Opus 5.5**, standing in for Codex, which has no quota. 
 **Built:** `seed/boards.json` (schema v1) and a strict pure validator `pipeline/seed/schema.ts`, the importer `pipeline/seed/importSeed.ts` and `npm run seed:boards` (plain `node`, local-only guard, `--dry-run`, `--max-new` default 50, one transaction per company, add-only, candidates with `next_due_at` NULL and `discovered_via = 'seed'`, merge by `canonical_domain`), registry `slugPattern` and `hostsFor` taken from the adapters (identity-tested). Starter seed: two companies from recorded samples (Ramp on Ashby, aaff on Recruitee); four recorded boards left out because no sample states a domain. Full `test:db` 1,535 tests green. **Not built:** the curated production board list (a research row after the founder's go), recheck priority (scheduler has none: D16's seam is written in the Checker's section), a started candidate's precedence (backlog 248 a), the Workday `ats_terms` row. No contract amendment.
 
 **Open:** backlog 249 (D18-1 to 4 and Builder items).
+
+## Row D22 (Checker, 2026-12-24)
+
+A full, fresh check by **Opus 5.5**, standing in for Codex, which has no quota. The Builder was Sonnet 5.5, which is the same family, so I reproduced every probe myself. I only read the code. My probes ran in a temporary `.db.test.ts` (deleted afterwards) on scratch databases of the repo's local PostgreSQL, which `test:db` started and stopped under my own PIDs (53804, 54343, 55751, 59462, 59562, 59625). The guard-removal runs used a scratch copy of the repo outside it (deleted). No network request was made: the CLI never ran with `--live`, and every remote `DATABASE_URL` case was refused before it connected. `.env.local` and Neon were never touched, and `docs/playbook.md` was not judged.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | 50 of 50 have a story |
+| `npm test -- --maxWorkers=2` | 12,871 passed, 1 skipped |
+| `npm run test:db` (full) | **66 of 66 files, 1,572 tests passed**, no flake this run |
+| probe P1 (real data): `loadSample` ×3 over the five recorded feeds run through the real runner, then `cloneVisible(4)`, then hiding rows by hand | see below |
+| probe P2: `runFreshnessSample` on fakes built from the recorded samples, six scenarios, calls counted per host, `digestEverything` (count plus md5 of `xmin/ctid`, every table) before and after each | see below |
+| probe P3: plain `node scripts/freshness.ts` (dry) ×3; `checkHost` on 8 URLs; `freshness()` with a `*.neon.tech` URL and `--live`; plain `node scripts/report.ts --freshness <file>` with 11 files | see below |
+| guard removal: 24 mutations in a scratch copy run against the unit suite of `pipeline/freshness`, `pipeline/report` and `tests/scripts-load`, plus 3 mutations against the db tests | 27 of 27 caught |
+
+### Real-data results
+
+- **Population.** 24 visible postings: greenhouse 6, ashby 6, recruitee 6, lever 4, personio 2. Seed `probe-seed` twice gave byte-identical rows. `other-seed` gave the same 24 because fewer than 50 means all are sampled. Every sampled id is in my own `SELECT … FROM visible_postings` under `jb.as_of`. Each row has the re-check keys only: no title, no description.
+- **120 visible (`cloneVisible 4`).** Sizes greenhouse 30, ashby 30, recruitee 30, lever 20, personio 10. My own largest-remainder quotas with a floor of one are ashby 13, greenhouse 13, recruitee 12, lever 8, personio 4. The sampler drew exactly those, 50 in all, every one in the view. The same seed gave the same 50; another seed gave a different 50.
+- **Hidden by hand**, in one transaction:
+  - a sampled greenhouse posting set to `closed`;
+  - the lever board's `last_healthy_fetch_at` set 9 h back;
+  - the ashby company set to `blocked`.
+
+  None of them, and no posting of those boards, was drawn again. The 50 drawn were all in the view (69 visible).
+- **All open (recorded feeds):** 24 of 24 open, 100 %, met. There were 10 check requests (6 greenhouse details, then 1 each for lever, ashby, recruitee and personio) plus 5 robots.txt, so 15 network requests. No URL was asked twice, and the database digest did not change.
+- **Failures on every host:**
+
+  | Host | Fake answer | Verdicts | Calls |
+  |---|---|---|---|
+  | greenhouse | 429 `Retry-After: 120` on one detail | rate_limited 1, host_unavailable 2 | 4 checks (3 open, then the 429); the 2 after it made no request |
+  | ashby | 403 `cf-mitigated` | challenge 6 | 1 |
+  | recruitee | 301 to another path | redirect 6 | 1; the target was never asked |
+  | personio | timeout | timeout 2 | 1 |
+  | lever | robots `Disallow: /` | robots_blocked 4 | robots.txt only, 0 checks |
+
+  Nothing was closed. The headline was `unavailable: too few verified (3 of 24)`.
+- **Closures and suspect lists:**
+
+  | Host | Fake answer | Verdicts |
+  |---|---|---|
+  | greenhouse | the recorded 404 "Job not found" | closed |
+  | greenhouse | an HTML 404 | not_found_unconfirmed |
+  | lever | the list without one id | closed |
+  | ashby | a body cut at 60 % | malformed 6 |
+  | recruitee | 200 `{"offers":[]}` | empty_list 6 |
+  | personio | XML served as `text/html` | content_type 2 |
+
+  Each board got one request. The headline was unavailable (9 of 24).
+- **Two closures only:** 22 of 24. The headline printed `91.6 %` (91.67 cut, not rounded), not met, and both closed postings are listed with their board, ATS id and ages.
+- **5xx:** 503 with `Retry-After` on greenhouse gave server_error on 1 and host_unavailable on 5, after 1 request. 500 on lever gave server_error. Nothing was retried.
+- **Budget:** with every check hanging and the budget signal fired, all 24 ended `budget` after 2 calls, and no request started afterwards.
+- **Dry CLI (plain node):** exit 2, stderr exactly `dry mode: pass --live (workflow only)`, a plan with no URL ("10 requests would be made (6 single_job, 4 board_list)"), identical across two runs, digest unchanged.
+- **Database guard (`checkHost`):** `localhost`, `127.0.0.1` and `[::1]` are accepted. These are refused:
+  - a socket path outside `.pgdata`;
+  - `ep-x….neon.tech`;
+  - `localhost.evil.com`;
+  - an empty URL;
+  - `not a url`.
+
+  `--live` with the Neon URL gave exit 1 and the local-only line, and the fake fetch was never called.
+- **Report feed** (plain `node scripts/report.ts`, REPORT_NOW one hour after the sample):
+
+  | File | Result |
+  |---|---|
+  | fresh | the section with `91.6 % … not met` |
+  | hand-edited `headline: 100 %` and `open: 999` | ignored: the figures are recomputed from the postings |
+  | 9 days old | `unavailable (stale sample)` |
+  | 1 s outside the 7-day window | `unavailable (stale sample)` |
+  | 1 s inside it | shown |
+  | next week | `unavailable (stale sample)` |
+  | malformed JSON | `unavailable (malformed freshness file)` |
+  | `schema: 2` | `unavailable (malformed freshness file)` |
+  | empty file | `unavailable (malformed freshness file)` |
+  | missing file | `unavailable (malformed freshness file)` |
+
+  Every run exited 0 with nothing on stderr. Without `--freshness` the Markdown has no section and keeps the old "the sampler is row D22" line. No existing golden changed (`git status`: only the new `busy-freshness.golden.md`).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D22-1 | should | `pipeline/freshness/run.ts:97`, README | The permit store is in memory, so the sample does not see parks the pipeline has stored in `host_permits`: a 429 `Retry-After` or a Workday challenge hold set by an ingest shard. The sample would ask a host that told us to wait. It also cannot see a shard running at the same time, which the README already says. This is not a must: every request still goes through `guardedFetch`, the robots gate and a permit, and the run itself honours a park it receives (probe: no request after the 429). Fix, without breaking "no write": read the live parks of the sampled hosts in the same read-only snapshot and seed the memory store with them. D17 should also schedule the job outside shard windows. |
+| D22-2 | should | `pipeline/freshness/checklist.ts`, `url.ts` | On real data the checklist's apply links carry the job title in their path for Recruitee (`/o/jurist-corporate-finance-familiebedrijfsoverdrachten/c/new`), and Workday's path holds it too. The brief asks for the public apply link, so by its own rule this is not a leak, but the "no title" file does show title words. The founder should know. The fix would be to accept it as part of the link, or to print the board's own posting page for these two ATSs. |
+| D22-3 | should (grouped) | see below | Minor, or synthetic input only. |
+
+**D22-3:**
+- a. A Workday detail 200 with `jobReqId` null reads `open` with no identity check (`methods.ts:197`). The detail shape is unrecorded (the fixtures are synthetic), so this only matters once a real capture exists.
+- b. A `--freshness` file that cannot be read (missing, too big) is reported as "malformed freshness file" (`build.ts:375`). The word is wrong but nothing false is shown; "unreadable" would be truer.
+- c. "This week" means the report's rolling 7-day window (`build.ts:379`), not the ISO week. A sample from the previous ISO week taken 6 days back is shown (probe). With the default window the 8-day rule never fires; it only bites with a pinned `weekStart`. This is a defensible reading, but the README should say it.
+- d. `validate.ts` does not check that the method matches the ATS. A hand-written file with a Workday `closed` or a Greenhouse `board_list` is accepted. Only a hand-edited file can hit this.
+- e. The test name at `sampling.db.test.ts:225` says "pinned by the ids", but it only compares two runs. The pin is in `shuffle.test.ts:9`. Cosmetic.
+
+### Checked and fine
+
+- **Sampling from the view only.** Membership comes only from `visible_postings`, and the second statement joins by the view's ids. Removing the view (mutation) fails the db tests. The transaction is read only, and dropping `READ ONLY` fails them too. The query uses UTC and `jb.as_of` = the sample's clock.
+- **Determinism and stratification.** The shuffle is pinned (`shuffle.test.ts`). The quotas match my own independent computation on 120 postings. The floor of one per source is tested (mutation caught).
+- **Closure evidence is the adapter's own, per ATS.** Greenhouse uses `greenhouse/notFound.ts` (404 plus JSON plus `"Job not found"`); an HTML or other-shape 404 is `not_found_unconfirmed` (probe and mutation). Workday uses its own `notFound.ts`, which is always false (D26d-4), so it can never be `closed`. Both the code and the README say so, and say the detail path is unverified live. That is honest. The four list sources use their adapter's parser and `notFound.ts` only for `board_gone`, which is unverifiable and never closed.
+- **"Closed" from a list.** A list says closed only when the answer is a 200 with the right type, is parsed by the adapter's parser, is not empty and is not suspect by the classifier's own `suspectReason`, which compares listed counts exactly as the classifier does (`classifyFetch.ts:279`). These list ATSs report no pagination total. A redirect, a 429, a 5xx, a challenge, robots, a content type, truncation and the byte cap all end `unverifiable` before any closure test.
+- **No invented endpoint.** Lever, Ashby, Recruitee and Personio use `board_list` with the adapter's own URL, now exported. All six adapter diffs only extract an existing URL template into an exported function, with the same string. There is no behaviour change, and the existing adapter tests pass.
+- **Headline.** It is `open/(open+closed)` over the verified postings; an unverifiable posting is in neither term (mutation caught). The floor is 40 of 50, or 80 % rounded up below 50 (when fewer than 50 are visible the sample is every visible posting, which is fair). The target test is in whole numbers, so 49 of 50 is met and 39 of 40 is not. The percentage is cut, never rounded up (the rounding mutation is caught).
+- **Requests.** One per `single_job` posting, one per board for `board_list`, one robots.txt per host. There is no retry (`maxRetries 0`; the mutation is caught) and no redirect is followed. A 429 or a 503 with `Retry-After` parks the host for the rest of the run. Nothing starts after the budget. The `checkRequests` and `networkRequests` counts equal the fake's calls.
+- **Writes.** None, on every probe and in the dry CLI (full `xmin` digest).
+- **Output.** The result file has no URL, title or description. The checklist is https only, with no query, fragment or credentials, and refuses LinkedIn (mutations caught). Ten lines, a footer that computes nothing, and nothing reads it back.
+- **CLI.** Without `--live` it makes no request, and the mutation that removes this is caught by `run.db.test.ts`. The guard is shared with `ingest`, `purge` and `report`. The plain-`node` load test covers `freshness.ts`.
+- **Report feed.** Optional and validated. Stale or other-week files are `unavailable`, and so are malformed and schema-2 files; it never crashes. No existing golden or behaviour changed without a file.
+- **The `neutral.test.ts` allowlist** admits exactly the four pure freshness files, and `pipeline/freshness/neutral.test.ts` scans them.
+- **The Builder's departures** (budget per posting and per board, the 80 % floor, truncation, `not_found_unconfirmed` for Workday, in-memory permits and robots cache, skipping postings without a link, the allowlist) are each within the brief's intent or say plainly what they cost. The in-memory permits get D22-1.
+
+### Verdict
+
+**ACCEPTED** under J117, with no must. Three shoulds: D22-1 (stored parks unseen by the in-memory permits), D22-2 (title words in Recruitee and Workday apply links) and D22-3 (grouped). Every gate is green, the full db suite included (66 of 66). All 27 guard removals were caught. No Postgres of mine is running, and the repo has no scratch file (`git status` shows the Builder's files only).
+
+## Row D22 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J133** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 about 22:40 to 23:15 UTC, check about 23:20 to 00:00 UTC (approximate).
+
+**Built:** `pipeline/freshness/` (seeded stratified sample of 50 from `visible_postings`, per-ATS method table `METHOD_BY_ATS`: Greenhouse and Workday `single_job`, Lever, Ashby, Recruitee and Personio `board_list`; closed only on the adapters' own definitive evidence, `unverifiable` never counted; headline `open/(open+closed)` over verified with a verified floor; runner on a fetch parameter through `guardedFetch` and the robots gate with a 10 min budget; JSON result, Markdown, and a 10-line human checklist), `scripts/freshness.ts` / `npm run freshness` (dry by default, `--live` is workflow-only, local-only DB guard), the minimal optional `freshness` feed into `pipeline/report/` (`--freshness <file>`; stale, other-week or malformed files read `unavailable`), exported URL builders in six adapters (no behaviour change). Full `test:db` 1,572 tests green. **Not built:** the live run (D17, keys), a single-job endpoint for Lever, Ashby, Recruitee or Personio (none recorded; none guessed), the human checklist reader. Contract amendment bs (AC-F5 method). **Open:** backlog 250.

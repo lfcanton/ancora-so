@@ -1,4 +1,4 @@
-// Every `scripts/*.ts` CLI must LOAD under plain `node` (Node's type stripping), which is how `npm run ingest`, `purge`, `report`, `plan:shards` and `gold:*` start. Vitest and `tsc` accept
+// Every `scripts/*.ts` CLI must LOAD under plain `node` (Node's type stripping), which is how `npm run ingest`, `purge`, `report`, `freshness`, `plan:shards` and `gold:*` start. Vitest and `tsc` accept
 // syntax Node refuses (parameter properties, enums, namespaces: `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`), so no other gate caught it (found by the S241 Checker). `erasableSyntaxOnly` in tsconfig.json now
 // makes `npm run typecheck` refuse it; this test is the second line: it spawns plain `node` on each entry point with an EMPTY environment and an argument no script knows, so each one exits with
 // its own one-line error (no database, no network, nothing written) and never with a syntax or module-loading error.
@@ -15,7 +15,7 @@ const entries = readdirSync(path.join(root, 'scripts')).filter((name) => name.en
 
 describe('scripts/*.ts entry points load with plain node', () => {
   it('finds the CLIs this test is about', () => {
-    for (const name of ['ingest.ts', 'purge.ts', 'report.ts', 'plan-shards.ts', 'gold-candidates.ts', 'import-seed.ts']) expect(entries).toContain(name);
+    for (const name of ['ingest.ts', 'purge.ts', 'report.ts', 'freshness.ts', 'plan-shards.ts', 'gold-candidates.ts', 'import-seed.ts']) expect(entries).toContain(name);
   });
 
   for (const name of entries) {

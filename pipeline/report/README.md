@@ -1,6 +1,6 @@
 # Weekly report (row D20, AC-M4, AC-P5, architecture §6)
 
-`npm run report` prints the weekly report of the pipeline as Markdown (`-- --json` for the JSON). It reads one database in one read-only transaction and writes nothing.
+`npm run report` prints the weekly report of the pipeline as Markdown (`-- --json` for the JSON). It reads one database in one read-only transaction and writes nothing. `-- --freshness <file>` adds the freshness sample of `npm run freshness` (row D22, `pipeline/freshness/`): the file is validated, a sample from another week or older than 8 days reads `unavailable: stale sample`, a file that is not a result reads `unavailable: malformed freshness file`, and no figure is ever taken from either.
 
 | File | What it is |
 |---|---|
@@ -13,4 +13,4 @@
 
 Rules: a number is a table figure or `unavailable: <why>`, never a zero made up; a ratio with no denominator is unavailable; a failed section says `error: <SQLSTATE>` and the others render; a question whose section failed is `unchecked`, never "fine". No URL, title, hash or id of a person is printed (counts, ages, and the board id and attempt id an operator needs to act). The money figures are the spend guard's own (`statusFromRows`, the statement of `status`), and the growth figures the purge's own (`pipeline/retention/growth.ts`).
 
-What feeds the `unavailable` slots: D16 (drained counters), D17 (Actions minutes, disabled workflows, rows purged, the delivery), D14b (snapshot publish), D22 (freshness sample), backlog 147 (coverage).
+What feeds the `unavailable` slots: D16 (drained counters), D17 (Actions minutes, disabled workflows, rows purged, the delivery, and the weekly `--freshness` file), D14b (snapshot publish), backlog 147 (coverage). The freshness slot is fed by D22 and stays `unavailable` until a file is passed.

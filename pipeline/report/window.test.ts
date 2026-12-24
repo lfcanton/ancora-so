@@ -55,7 +55,7 @@ describe('computeWindow', () => {
 describe('parseReportEnv', () => {
   const url = 'postgres://u:hunter2@localhost:5432/db';
   test('a minimal environment', () => {
-    expect(parseReportEnv({ DATABASE_URL: url })).toEqual({ databaseUrl: url, allowRemote: false, now: null, monthlyCostEur: null, json: false });
+    expect(parseReportEnv({ DATABASE_URL: url })).toEqual({ databaseUrl: url, allowRemote: false, now: null, monthlyCostEur: null, json: false, freshnessFile: null });
   });
   test('every option', () => {
     expect(parseReportEnv({ DATABASE_URL: ` ${url} `, ALLOW_REMOTE_DB: '1', REPORT_NOW: '2026-12-28T06:00:00Z', REPORT_MONTHLY_COST_EUR: '3.5' }, ['--json'])).toEqual({
@@ -64,6 +64,7 @@ describe('parseReportEnv', () => {
       now: new Date('2026-12-28T06:00:00.000Z'),
       monthlyCostEur: 3.5,
       json: true,
+      freshnessFile: null,
     });
     expect(parseReportEnv({ DATABASE_URL: url, REPORT_NOW: '2026-12-28T08:00:00+02:00' }).now?.toISOString()).toBe('2026-12-28T06:00:00.000Z');
     expect(parseReportEnv({ DATABASE_URL: url, REPORT_NOW: '', REPORT_MONTHLY_COST_EUR: '' }).now).toBeNull();
@@ -88,6 +89,12 @@ describe('parseReportEnv', () => {
     expect(thrown).not.toContain('hunter2');
   });
   test('an unknown argument is refused', () => {
-    expect(() => parseReportEnv({ DATABASE_URL: url }, ['--markdown'])).toThrow('the only argument is --json');
+    expect(() => parseReportEnv({ DATABASE_URL: url }, ['--markdown'])).toThrow('the arguments are --json and --freshness <file>');
+  });
+  test('--freshness takes one file path (row D22): given once, with a value that is not another flag', () => {
+    expect(parseReportEnv({ DATABASE_URL: url }, ['--freshness', 'freshness.json', '--json'])).toMatchObject({ freshnessFile: 'freshness.json', json: true });
+    for (const args of [['--freshness'], ['--freshness', '--json'], ['--freshness', ''], ['--freshness', 'a.json', '--freshness', 'b.json']]) {
+      expect(() => parseReportEnv({ DATABASE_URL: url }, args)).toThrow(/--freshness/);
+    }
   });
 });

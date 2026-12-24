@@ -1289,10 +1289,13 @@ describe('pipeline/report (D20) is pure where it says so and pg-free everywhere'
   const names = own.map((file) => relative(REPORT, file).split('\\').join('/'));
   /** What the query layer may import beyond its own folder: the four files that hold the statements and constants it reuses. */
   const QUERY_IMPORTS = [join(CORE, '../clustering/types.ts'), join(CORE, '../retention/growth.ts'), join(CORE, '../spend/period.ts'), join(CORE, '../spend/status.ts')];
+  /** Row D22: the four PURE files of `pipeline/freshness` the report's builder and renderer read the freshness sample through (validate it, summarise it, print it); each is scanned for purity by `pipeline/freshness/neutral.test.ts`. */
+  const FRESHNESS_IMPORTS = ['types.ts', 'validate.ts', 'summary.ts', 'render.ts'].map((name) => join(CORE, '../freshness', name));
   const reportProblem = (file: string, name: string): string | null => {
     if (!name.startsWith('.')) return `${name} is not allowed in pipeline/report`;
     const target = join(file, '..', name);
     if (!relative(REPORT, target).startsWith('..')) return null;
+    if (FRESHNESS_IMPORTS.includes(target)) return null;
     if (QUERY_FILES.includes(basename(file)) && QUERY_IMPORTS.includes(target)) return null;
     return `${name} leaves pipeline/report`;
   };
@@ -1324,7 +1327,7 @@ describe('pipeline/report (D20) is pure where it says so and pg-free everywhere'
       parse(join(REPORT, name)).forEachChild((node) => {
         if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
           const target = join(REPORT, name, '..', node.moduleSpecifier.text);
-          expect(relative(REPORT, target).startsWith('..'), `${name} imports ${node.moduleSpecifier.text}`).toBe(false);
+          expect(relative(REPORT, target).startsWith('..') && !FRESHNESS_IMPORTS.includes(target), `${name} imports ${node.moduleSpecifier.text}`).toBe(false);
           for (const query of QUERY_FILES) expect(target, `${name} imports ${query}`).not.toBe(join(REPORT, query));
         }
       });

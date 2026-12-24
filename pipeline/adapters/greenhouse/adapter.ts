@@ -40,6 +40,10 @@ export const SLUG_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 const REQUEST_INIT: RequestInit = { headers: { accept: 'application/json' } };
 
+/** The Job Board API URL of a board (`.../jobs` is its index) and of one job's detail. Exported so the freshness sample (row D22) asks the very URL the adapter asks. */
+export const greenhouseBoardBase = (slug: string): string => `https://${GREENHOUSE_HOST}/v1/boards/${encodeURIComponent(slug)}`;
+export const greenhouseJobUrl = (slug: string, jobId: string): string => `${greenhouseBoardBase(slug)}/jobs/${encodeURIComponent(jobId)}`;
+
 /**
  * D15b (backlog 244e): the time kept clear of the deadline before another detail is asked for: one request budget (the guard's 20 s timeout). A first poll of a very large board
  * (hundreds of details, one at a time) that would run past the lease or the shard budget stops POLITELY here and defers the rest to the next run (`details.deferred`: the commit saves
@@ -64,8 +68,7 @@ const bodyOf = (status: number, body: BodyOutcome): Ok => ({ kind: 'ok', status,
 export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
   async function fetchBoard(board: BoardRef, ctx: FetchContext): Promise<FetchResult> {
     assertBoard(board);
-    const base = `https://${GREENHOUSE_HOST}/v1/boards/${encodeURIComponent(board.slug)}`;
-    const indexUrl = `${base}/jobs`;
+    const indexUrl = `${greenhouseBoardBase(board.slug)}/jobs`;
 
     // 1. The index: one request.
     const indexResult = await guardedFetch(ctx, board, indexUrl, REQUEST_INIT, deps);
@@ -108,7 +111,7 @@ export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
         outOfTime = true;
         break;
       }
-      const detailResult = await guardedFetch(ctx, board, `${base}/jobs/${encodeURIComponent(String(job.id))}`, REQUEST_INIT, deps);
+      const detailResult = await guardedFetch(ctx, board, greenhouseJobUrl(board.slug, String(job.id)), REQUEST_INIT, deps);
       if (detailResult.kind !== 'response') {
         // The request in flight at the end of the time (it timed out, or a retry was refused because the slice is over) is a polite stop too, with what was fetched. The board's own signal is live then.
         if ((detailResult.kind === 'aborted' || detailResult.kind === 'transport_error') && !ctx.signal.aborted && ctx.timeLeftMs !== undefined && ctx.timeLeftMs() <= 0) {

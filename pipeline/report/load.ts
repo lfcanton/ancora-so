@@ -30,6 +30,7 @@ import type {
   PeriodRow,
   PolicyRaw,
   PostingsRaw,
+  FreshnessInput,
   ReportInput,
   RetentionRaw,
   TableSize,
@@ -50,6 +51,8 @@ export interface LoadOptions {
   readonly weekStart?: Date;
   /** The monthly running cost in EUR, when the caller knows it. */
   readonly monthlyCostEur?: number | null;
+  /** The freshness sample of the week (row D22), as read from `--freshness <file>`: handed to the builder as it is, never read from the database. */
+  readonly freshness?: FreshnessInput;
 }
 
 /** One statement longer than this fails the section (not the report). */
@@ -378,7 +381,7 @@ export async function loadReportInput(client: ReportClient, options: LoadOptions
     const money = await section(() => loadMoney(client, window));
     const retention = await section(() => loadRetention(client));
     const policy = await section(() => loadPolicy(client, window));
-    return { window, monthlyCostEur, engagement, boards, fetches, postings, money, retention, policy };
+    return { window, monthlyCostEur, ...(options.freshness === undefined ? {} : { freshness: options.freshness }), engagement, boards, fetches, postings, money, retention, policy };
   } finally {
     // A read-only transaction has nothing to commit; ROLLBACK is valid in any state, and drops the `SET LOCAL`s.
     await client.query('ROLLBACK').catch(() => undefined);
