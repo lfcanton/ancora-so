@@ -5512,3 +5512,99 @@ Five healthy commits inserted 25 postings. After the ordinary stage and bootstra
 **Verdict: ACCEPTED** by the Lead under founder decision J117. One full Codex review (BLOCKED, 9 musts), one fix round, one Codex re-check (BLOCKED on three real gaps: the shared robots fetcher bypassed the lease deadline, a thrown board lost its 429 meter and park, the drain started a recompute after the budget), then ONE small targeted fix decided by the Lead (D10c precedent: real faults, not synthetic inputs) and verified by the Lead's own full runs. J88 (UTC): build 02:50 to 04:00; Codex full check 04:05 to 04:20; fix round and the targeted fix 04:20 to 05:30; Codex re-check about 05:00 to 05:15; about 3.5 h, 5 threads. Built: `pipeline/runner/` (`runBoard`, `runShard`, summary, deadline fetch on the lease's own clock, durable cluster debt written inside the commit transaction via `CommitInput.inTransaction`, scoped per-board sweep, detection drains, budgeted post-commit phases), `scripts/ingest.ts`, migration 0010 `company_cluster_state`, small tested edits in `pipeline/commit/` and `pipeline/rollout/`. C6 amendment bj, architecture §3 and runner notes, backlog 235.
 - **Real data.** Five recorded feeds through the runner on local PostgreSQL with fake HTTP: 25 postings inserted, classified, 4 visible after fixture activation (a count, NOT quality); first poll 42 to 45 statements per board, repeat 22 to 24, already-applied replay 2 statements and 0 requests; 5,000 postings cost about 0.04 statements each.
 - **Open by design (backlog 235).** Neon, pooler, real durations against the 15 min budget unmeasured; an unexpected adapter throw is retried every run; app/DB clock drift over a long run is covered only by the 30 s margin; the Lead did not re-run Codex after the last small fix (it has its own fault tests and mutation checks; the Lead re-ran lint, typecheck, 11,010 unit tests, 32 DB files / 1,137 tests).
+
+## Row D14a (Checker, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Both passed. Lint emitted zero warnings. |
+| `npm test -- --maxWorkers=2` | 218 files, 11,104 passed, 1 skipped. |
+| `npm run check:stories` | 50 of 50. |
+| Full `npm run test:db` | 38 files, 1,185 passed on scratch PostgreSQL 17, including migration up, populated migration, rollback and re-up. |
+| Independent local runner and file-store replay, corpus replay, CLI and mutation probes | Both replays passed. The probes reproduced the findings below. Used two workers or fewer, `nice -n 10`, and an isolated checkout copy without dotenv files. The first npm invocation made one automatic version-check request to the npm registry. Subsequent invocations used offline settings or the local test executables. Feed requests used recorded bodies throughout. |
+
+### Real-data results
+
+- The five recorded feeds ingested 7 Greenhouse, 4 Lever, 6 Ashby, 6 Recruitee and 2 Personio postings. Activation with fixture evidence yielded four visible Greenhouse postings and four cards. The separate 939-record corpus yielded 25 visible postings and 25 cards (Greenhouse 9, Lever 13, Ashby 3). Every visible ID was published in both cuts. All held-out and dropped counts were zero. There was no published salary or remote eligibility in either cut. D14a's mapping tests exercised the J119 rules for max-only pay, missing city and exact remote eligibility.
+- Read every blob in both runs and compared the projected rows and per-index redirects with PostgreSQL. The five postings below were hand-checked for title, company, location, country, region, raw and staged keys, per-index target, level, employment, pay and pay text, remote eligibility, posted fields and receipts. Both pay fields and remote eligibility were null in all five. Each posted timestamp matched its view row. All five receipts were 10:00–18:00 UTC on 2026-12-22.
+
+| Posting | Display locations in index order | Level / employment | Posted source |
+|---|---|---|---|
+| Figma · Product Designer, Core Experience | San Francisco, New York City | — / — | ATS posted |
+| Figma · Product Designer - Figma Weave (Tel Aviv, Israel) | Tel Aviv | — / — | ATS posted |
+| Figma · Product Design Intern (2027) | San Francisco, New York City | Junior / Internship | ATS posted |
+| Figma · Director, Product Design - Systems & Infrastructure | San Francisco, New York City | Director+ / — | ATS posted |
+| Palantir · Product Designer (corpus title/location fixture) | London | — / — | First seen |
+
+- The unfiltered facets matched `getResults` in both cuts. Junior / US / product gave 1 / 3 / 4 cards on the feeds and 11 / 21 / 24 on the corpus, matching distinct-card SQL. Filtered requests kept the earliest expiry of 18:00 UTC. At ages 7 h 59 min, 8 h, 8 h 01 min and 9 h, the three still-open members counted 3 / 0 / 0 / 0 in the view, staged facets and web. A closed member initially had a tombstone, a closed known ID and 410 data. Disabling seniority on a clean build nulled both copies and left only the Not stated level facet, with count four.
+- Same-cut rebuilds reused all four details and produced identical bytes for the six other generation files. The candidate manifest changed with generation and paths. Renewing the real board receipt rewrote zero details and preserved the results bytes, as C1 allows. Receipts, the health watermark and the candidate manifest changed. First builds wrote 11 files for the feeds and 32 for the corpus (about 1.6 KiB per corpus posting including generation overhead).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14a-1 | must | `db/migrations/0003_visible_postings.sql:106`, `pipeline/snapshot/blobs.ts:133`, `lib/data/index.ts:255` | A receipt 6 min ahead on the real Greenhouse board produced three published cards and three staged facet cards while the web returned zero and no earliest expiry. At +5 min all three agreed. The view and writer need the same W11 skew rule as the reader, or the writer must hold out and count skewed receipts and compute facets from the verified set. |
+| D14a-2 | must | `pipeline/snapshot/build.ts:196`, `pipeline/snapshot/build.ts:247`, `pipeline/snapshot/blobs.ts:324` | A policy change during the read cut returned `policy_moved`. The same supported `setFieldPolicy` write during the first generation-file write left a complete candidate containing Junior and Director+ after seniority was disabled. Fence candidate finalization at the end of staging and carry the cut's full policy identity with the candidate. D14b must compare that identity under the policy-row lock in the transaction that advances the DB pointer, then fence and reconcile the served pointer. The candidate and report currently lack the cut's activation instant. |
+| D14a-3 | must | `pipeline/snapshot/cut.ts:253`, `pipeline/snapshot/blobs.ts:258`, `pipeline/rollout/sweep.ts:147`, `lib/data/index.ts:481` | After closing a previously published Figma posting, a valid next-label activation kept its closed known ID but removed its tombstone and changed its job from closed to unavailable. The new label covers non-closed postings, so requiring its classification for historic closure breaks 410. Build tombstones for previously published IDs with confirmed closure independently of the active label and keep them ahead of the general cap. Also align the TTL bounds. At exactly seven days the same mismatch occurs because SQL drops the tombstone while the known-ID check still accepts it. |
+| D14a-4 | must | `pipeline/snapshot/build.ts:80`, `pipeline/snapshot/build.ts:183`, `pipeline/snapshot/cut.ts:255` | The routine second 100,000-posting build materializes the entire previous results JSON and all of its row objects while all current rows are still resident. The scale test uses a fresh store and misses this explicit two-full-result-set violation. Read a verified compact ID index or stream prior IDs. Apply the tombstone limit in the DB with a separate overflow count. The current slice follows an uncapped SQL fetch and conversion. |
+| D14a-5 | should | `pipeline/snapshot/mapping.ts:240`, `pipeline/snapshot/mapping.ts:317`, `pipeline/clustering/text.ts:19`, `pipeline/snapshot/fsStore.ts:43`, `pipeline/snapshot/build.ts:68` | Grouped follow-ups. Raw C4 key sets differed on 4/4 feed rows and 25/25 corpus rows. One Figma raw entry yields two numbered locations. A numeric index always reached the same posting's own URL, and the next index returned out-of-range. A wrong ATS target was not reproduced. For C4 parity, expose ordered entry-to-city provenance through the view, then hash the corresponding normalized source entry and retain its ordinal. Merely joining raw strings to distinct city IDs cannot align a one-to-many entry. Amend C1/C4 explicitly if split cities are the intended identities. Two same-process file stores racing the first detail used the same temp name and one failed with ENOENT, leaving only the winner's candidate. Use unique temp names and atomic create-if-absent. Give the details index a strict checked schema and manifest hash. The current previous-generation lookup stops when the newest candidate's results are unreadable, rather than trying an earlier intact one. |
+
+### Checked and fine
+
+- The cut used one read-only repeatable-read transaction. Closing a later-window real posting after batch one left four cards in that cut and three in the next view. The insert interleave and sequence-gap tests passed. `snapshot_generation_seq` and the seeded `snapshot_pointer` already exist in `db/migrations/0000_init.sql:16` and `:204`. D14a needs no 0011 for either and writes only the candidate pointer.
+- Strict C1 blobs parsed, and `apply_url` was confined to details. Canonical encoding, hash reuse, changed-detail immutability, failed-write retry, candidate-last ordering, reopen, cap and seven-day carry-over tests passed. The three unsupported health counters were named in the report. The generated report exposed no job title, apply URL or secret. The host guard accepted localhost, 127.0.0.1, ::1 and the permitted socket path, and refused the test Neon hostname, localhost.evil.com, empty and malformed inputs. The CLI refusal also passed through `tsx`. Runtime snapshot code takes environment inputs at the CLI.
+- The 5,000 / 100,000 fresh file-store runs used 17 / 111 SQL statements across 3 / 50 windows and took 12.4 / 263.2 s. The primary-key range read took 147 ms at 5,000 and 139 / 178 / 162 ms across the 100,000-row plan. Sampled heap increase was 85 / 543 MiB and RSS increase 185 / 927 MiB. The results files were 2.7 / 55.9 MiB and wrote 5,007 / 100,007 files including details. S2's numeric publication budget remains unverified (`docs/plan.md:16`).
+
+**Verdict BLOCKED.** D14a-1 through D14a-4 must be fixed under J117.
+
+## Row D14a (Re-check, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Both passed. Lint emitted zero warnings. |
+| `npm test -- --maxWorkers=2` and `npm run check:stories` | 219 files, 11,116 passed, 1 skipped. All 50 stories present. |
+| Full `npm run test:db` | One full run, 38 files and 1,198 tests passed in 422 s on scratch PostgreSQL 17, including empty and populated migration, rollback and re-up. |
+| Independent recorded-feed, clock, fault and scale probes | Replayed the feeds and corpus on scratch PostgreSQL with offline npm. A dedicated local cluster was used to complete the independent scale probe after the full suite's cluster shut down. |
+
+### Four musts
+
+- **D14a-1 fixed.** At +4:59, +5:00 and +5:01 on the recorded Greenhouse board, the view had four members throughout. Published rows, staged facet totals, `getResults` rows and totals, and `countCards` on the verified subset all returned 4 / 4 / 0. `heldOut.receiptAhead` was 0 / 0 / 4 and `earliest_expires_at` was 18:34:59 UTC / 18:35:00 UTC / null.
+- **D14a-2 fixed.** A real `setFieldPolicy` during the first generation-file write returned `policy_moved` with seven staged files and zero candidates. A retry nulled seniority in results and details. The sidecar and report match the database label, microsecond activation text and SHA-256 of the canonical field policy.
+- **D14a-3 not fixed.** A previously published Greenhouse posting kept its tombstone, known ID and 410 data after a supported next-label activation. In UTC the pair was present at 7 d − 1 s and exactly 7 d, and absent at 7 d + 1 s. The same probe failed across the Madrid spring clock change below. The cap for other eligible closures ran as SQL `LIMIT 1` with a separate count and reported overflow of two.
+- **D14a-4 fixed.** At 100,000 postings the file-store build rose 504 MiB above its heap baseline and the second rose 524 MiB, within the first-build-plus-100-MiB bound. The second reused all 100,000 details. An independent second build on the populated memory store read only the prior candidate, policy and verified index, with 810 MiB sampled heap peak (632 MiB baseline). A corrupt newest index fell back to the prior intact generation. The same-process file-store race produced two valid candidates and 25 detail writes total for 25 postings.
+
+### Recorded replays and new risks
+
+- The five recorded feeds yielded four visible postings and the 939-posting corpus yielded 25 (Greenhouse 9, Lever 13, Ashby 3). Every visible member was published with zero held out. Same-cut rebuilds had identical content bytes after normalizing generation IDs, paths and the resulting index hash. Renewing a receipt wrote zero detail blobs. The file reader pointer was absent and the database reader pointer matched its initial row.
+- The end-of-staging fence added one SQL statement immediately before the final candidate write. Builds used 14 statements for each replay, 18 at 5,000 postings and 112 at 100,000 across 50 windows, including on the second build. The candidate passed the strict C1 schema and the policy sidecar stayed outside it. A contended policy write timed out and restored the session's prior `lock_timeout` of 137 ms. The sweep rejected a mapper with the wrong version label.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14a-3 | must | `pipeline/snapshot/cut.ts:32`, `pipeline/snapshot/blobs.ts:260`, `lib/data/index.ts:481` | With PostgreSQL in `Europe/Madrid`, a real recorded posting closed at 2027-03-22 11:00 UTC lost its tombstone at both 7 d − 1 s and exactly 7 d. Its closed known ID survived and the reader returned `unavailable` with `missing_asset`. SQL subtracts seven local calendar days, which span 167 hours across the spring change. The known-ID check uses 168 elapsed hours. Use the same elapsed-time bound in SQL. |
+| D14a-5 | should | `pipeline/snapshot/cut.ts:243` | Grouped with health follow-up 236(c). At +5:01 the recorded board still counted as healthy in `health.json` and contributed a future receipt watermark. The result rows and public facets correctly held out all four members. |
+
+**Verdict BLOCKED.**
+
+## Row D14a (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117** after one full Codex check (BLOCKED, 4 musts), one fix round, one Codex re-check (BLOCKED on ONE real must, D14a-3 under a non-UTC session time zone) and ONE small targeted fix verified by the Lead's own gate runs (D10c precedent; no third Codex round).
+
+| Step | Who | Thread times (UTC, 2026-12-24) |
+|---|---|---|
+| Build, fix round and targeted fix | Sonnet 5.5 (one thread) | created 03:39, last update 05:46 (includes waiting for gates) |
+| Full check | Codex `gpt-6.2-sol`, high | 04:40 to 04:52 (12 min) |
+| Re-check | Codex `gpt-6.2-sol`, high | 05:20 to 05:33 (13 min) |
+
+**Musts fixed:** D14a-1 skewed receipt (held out, `heldOut.receiptAhead`, facets from the verified set); D14a-2 policy moved after the fence (second fence at the end of staging, policy identity in the `policy.json` sidecar); D14a-3 tombstone for a published posting independent of the active label, one inclusive 7-day rule in elapsed hours (first fix) and the cut pinned to UTC with an elapsed-hours bound (targeted fix; regression test across the Madrid spring and autumn changes on the real Greenhouse sample); D14a-4 previous generation read from a strict verified compact index (second build peak 457 MB against 592 MB for the first at 100,000; the old code's second build was 849 MB). **Shoulds** to the backlog: 236 (`loc_key` parity with C4, results blob size, health counters, details index in the manifest, D14b's policy compare, Companies scope) and 237 (health and a skewed board; every TTL in elapsed time).
+
+**Real data:** five recorded feeds: 25 postings ingested, 4 visible (Greenhouse), none held out; 939-record corpus: 25 visible (Greenhouse 9, Lever 13, Ashby 3), all published, none held out. Counts only: no precision or recall claim. The J119 cost is measured only as a proxy (6.8% of the corpus has a country but no city, 1.1% are remote with no city); W14 stays a follow-up row.
+
+**Lead's gate runs after the targeted fix:** lint 0 warnings, typecheck, `npm test -- --maxWorkers=2` (219 files, all passed), `check:stories` passed; full `npm run test:db`: 1,198 of 1,199 passed, the one failure was the sampled-heap assertion of `scale.db.test.ts` (1,480 MB read against a 900 MB bound, a GC-timing flake, backlog 238); that file alone passed (2 of 2, 303 s).
+
+**Amendments by the Lead:** C1 "Snapshot builder as built" (amendment bk) in `docs/contracts.md`; J119 and J120 in `docs/decisions.md`; backlog 236 and 237. Not done and not claimed: any Blob upload, the reader pointer, retention (D14b), Neon behaviour, the S2 publish budget (unverified).

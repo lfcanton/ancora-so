@@ -1,0 +1,328 @@
+// Row D14a, part A: the pure mapping of one visible row to the snapshot blobs. Decisions 4 (a) to (j) of `docs/briefs/row-d14a.md`, each with the case that proves it.
+import { describe, expect, test } from 'vitest';
+import { LEVEL_SECTIONS, REGIONS } from '../../lib/filters/index.ts';
+import { SAMPLE_DATA } from '../../lib/data/fixtures/sample.ts';
+import { createDetailBlobSchema, createResultRowSchema, detailBlobSchema, resultRowSchema } from '../../lib/data/schema.ts';
+import { TAXONOMY } from '../../lib/taxonomy.ts';
+import { REMOTE_REGIONS, SENIORITIES, EMPLOYMENT_TYPES } from '../fields/types.ts';
+import {
+  EMPLOYMENT_LABELS,
+  LEVEL_LABELS,
+  MapCounts,
+  REMOTE_REGION_LABELS,
+  SOURCE_LABELS,
+  applyUrlOf,
+  cardIdOf,
+  fieldOn,
+  mapRow,
+  remoteFromOf,
+  resolveRow,
+  sourceLabel,
+  toDetailBlob,
+  toResultRow,
+} from './mapping.ts';
+import type { CutPolicy } from './types.ts';
+import { AMSTERDAM, BERLIN, LONDON, NEW_YORK, PLACES, POLICY, cutRow, metaAll } from './testing/rows.ts';
+
+const ctx = (overrides: Partial<CutPolicy> = {}) => ({ policy: { ...POLICY, ...overrides }, places: PLACES, counts: new MapCounts() });
+const published = (row = cutRow(), c = ctx()) => {
+  const mapped = mapRow(row, c);
+  if (mapped.kind !== 'published') throw new Error(`held: ${mapped.reason}`);
+  return mapped;
+};
+
+describe('the vocabulary tables are the web\'s (4d)', () => {
+  test('every rules value has an entry, and every label is one the web filters know', () => {
+    expect(Object.keys(LEVEL_LABELS).sort()).toEqual([...SENIORITIES].sort());
+    expect(Object.keys(EMPLOYMENT_LABELS).sort()).toEqual([...EMPLOYMENT_TYPES].sort());
+    const webLevels = LEVEL_SECTIONS.flatMap((section) => [...section.levels]);
+    expect(Object.values(LEVEL_LABELS).sort()).toEqual([...webLevels].sort());
+    expect(Object.values(EMPLOYMENT_LABELS).sort()).toEqual(SAMPLE_DATA.employmentTypes.filter((type) => type !== 'Not stated').sort());
+  });
+
+  test('every remote region key of a bucket names a real bucket, and `eu`, `emea`, `americas` and `worldwide` are not buckets', () => {
+    for (const [key, label] of Object.entries(REMOTE_REGION_LABELS)) {
+      expect(REMOTE_REGIONS).toContain(key);
+      expect(REGIONS).toContain(label);
+    }
+    expect(Object.keys(REMOTE_REGION_LABELS).sort()).toEqual(['asia-pacific', 'europe', 'latin-america', 'middle-east-africa', 'north-america']);
+    expect(Object.keys(SOURCE_LABELS)).toEqual(expect.arrayContaining(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio']));
+    expect(sourceLabel('workable')).toBe('Workable');
+  });
+});
+
+describe('a published posting (4f, 4g)', () => {
+  test('maps every fact, validates against both strict schemas and carries the click-out data only in the detail', () => {
+    const { result, detail } = published();
+    expect(result).toMatchObject({
+      id: '1',
+      card_id: 'u1',
+      company_id: '5',
+      company: 'Acme',
+      title: 'Senior Product Designer',
+      role: 'product',
+      field: 'design',
+      level: 'Senior',
+      work_mode: 'hybrid',
+      remote_from: null,
+      salary: { min: 75000, max: 90000, cur: 'EUR', per: 'year' },
+      salary_text: '€75k–90k / year',
+      employment: 'Full-time',
+      industry: 'Software & SaaS',
+      source: 'Greenhouse',
+      posted_at: '2026-12-20T09:00:00.000Z',
+      first_seen_at: '2026-12-19T08:00:00.000Z',
+      href: '/jobs/1-senior-product-designer',
+      locations: [{ city: 'Berlin', country: 'DE', region: 'Europe' }],
+    });
+    expect(resultRowSchema.safeParse(result).success).toBe(true);
+    expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+    expect(JSON.stringify(result)).not.toMatch(/apply_url|loc_key|https:/);
+    expect(detail.locations[0]).toMatchObject({ city: 'Berlin', apply_url: 'https://boards.example.com/acme/jobs/1/apply' });
+    expect(detail.locations[0]?.loc_key).toMatch(/^1:[0-9a-f]{12}$/);
+    expect(detail).toMatchObject({ posted_source: 'posted', department: 'Product', summary: null, summary_confident: false, allow_summary: false, experience: null, visa: null });
+  });
+
+  test('card_id is the cluster key, else u plus the posting id (exactly the SQL of countCards, D9b-5)', () => {
+    expect(cardIdOf({ clusterKey: 'c7', postingId: '12' })).toBe('c7');
+    expect(cardIdOf({ clusterKey: null, postingId: '12' })).toBe('u12');
+    expect(published(cutRow({ clusterKey: 'c7', postingId: '12' })).result.card_id).toBe('c7');
+  });
+
+  test('a posting without a posted date reads first_seen, never a guessed date', () => {
+    const { result, detail } = published(cutRow({ atsPostedAt: null }));
+    expect(result.posted_at).toBeNull();
+    expect(detail.posted_source).toBe('first_seen');
+  });
+
+  test('the two projections do not share state with the row', () => {
+    const mapped = resolveRow(cutRow(), ctx());
+    if (mapped.kind !== 'ok') throw new Error('held');
+    const a = toDetailBlob(mapped.posting);
+    a.locations[0]!.city = 'Changed';
+    expect(toDetailBlob(mapped.posting).locations[0]?.city).toBe('Berlin');
+    expect(toResultRow(mapped.posting).locations[0]).not.toHaveProperty('apply_url');
+  });
+});
+
+describe('money (4a)', () => {
+  test('a max-only pay is "Not stated": salary and salary_text null, counted', () => {
+    const c = ctx();
+    const { result } = published(cutRow({ salaryMin: null, salaryMax: 90000 }), c);
+    expect(result.salary).toBeNull();
+    expect(result.salary_text).toBeNull();
+    expect(c.counts.dropped.get('salaryMaxOnly')).toBe(1);
+  });
+
+  test('a pay without a currency or a period is dropped and counted; a pay with only min is kept with max null', () => {
+    const c = ctx();
+    expect(published(cutRow({ salaryCurrency: null }), c).result.salary).toBeNull();
+    expect(published(cutRow({ salaryPeriod: null }), c).result.salary).toBeNull();
+    expect(c.counts.dropped.get('salaryIncomplete')).toBe(2);
+    const min = published(cutRow({ salaryMax: null }), c).result;
+    expect(min.salary).toEqual({ min: 75000, max: null, cur: 'EUR', per: 'year' });
+    expect(min.salary_text).toBe('€75k / year');
+  });
+
+  test('the five periods of the schema pass through; salary_text is the web formatter\'s text (a week and an hour included)', () => {
+    for (const period of ['year', 'month', 'week', 'day', 'hour']) {
+      expect(published(cutRow({ salaryPeriod: period })).result.salary?.per).toBe(period);
+    }
+    expect(published(cutRow({ salaryMin: 45, salaryMax: 60, salaryCurrency: 'GBP', salaryPeriod: 'hour' })).result.salary_text).toBe('£45–60 / hour');
+  });
+});
+
+describe('locations (4b)', () => {
+  test('locations come in the order of the classification, each with its own key and the posting\'s link', () => {
+    const { result, detail } = published(cutRow({ cityIds: [LONDON, BERLIN, NEW_YORK], countries: ['GB', 'DE', 'US'] }));
+    expect(result.locations.map((location) => [location.city, location.country, location.region])).toEqual([
+      ['London', 'GB', 'Europe'],
+      ['Berlin', 'DE', 'Europe'],
+      ['New York City', 'US', 'North America'],
+    ]);
+    expect(new Set(detail.locations.map((location) => location.loc_key)).size).toBe(3);
+    expect(detail.locations.every((location) => location.apply_url === 'https://boards.example.com/acme/jobs/1/apply')).toBe(true);
+  });
+
+  test('a remote-only, a country-only and an unresolved-city posting have no representable location: held out, counted, never guessed', () => {
+    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'remote' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'] })]) {
+      const c = ctx();
+      expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(c.counts.heldOut.get('noLocation')).toBe(1);
+    }
+  });
+
+  test('a city of a country with no region bucket is dropped and counted; the posting stays if another city is valid', () => {
+    const c = ctx();
+    const { result } = published(cutRow({ cityIds: [1, AMSTERDAM], countries: ['AQ', 'NL'] }), c);
+    expect(result.locations.map((location) => location.city)).toEqual(['Amsterdam']);
+    expect(c.counts.dropped.get('countryNoBucket')).toBe(1);
+    expect(mapRow(cutRow({ cityIds: [1], countries: ['AQ'] }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' });
+  });
+
+  test('the same city twice is one location', () => {
+    const c = ctx();
+    expect(published(cutRow({ cityIds: [BERLIN, BERLIN] }), c).result.locations).toHaveLength(1);
+    expect(c.counts.dropped.get('duplicateLocation')).toBe(1);
+  });
+
+  test('an apply link that fails the schema falls back to the page; both failing holds the posting out; a link that only needs its canonical form is canonicalised', () => {
+    const c = ctx();
+    expect(applyUrlOf({ applyUrl: 'http://x.example/a', url: 'https://x.example/page/1' }, c.counts)).toBe('https://x.example/page/1');
+    expect(c.counts.applyFallbackToUrl).toBe(1);
+    expect(applyUrlOf({ applyUrl: null, url: 'https://x.example/page/2' }, c.counts)).toBe('https://x.example/page/2');
+    expect(applyUrlOf({ applyUrl: 'https://Example.COM/Jobs/1', url: 'http://nope' }, c.counts)).toBe('https://example.com/Jobs/1');
+    expect(c.counts.applyUrlCanonicalised).toBe(1);
+    expect(applyUrlOf({ applyUrl: 'javascript:alert(1)', url: 'ftp://x' }, c.counts)).toBeNull();
+    expect(applyUrlOf({ applyUrl: 'https://user:pw@x.example/a', url: 'https://u:p@x.example/b' }, c.counts)).toBeNull();
+    // a space is the one thing `new URL` repairs (it writes %20): that is the canonical form of the same address
+    expect(applyUrlOf({ applyUrl: null, url: 'https://x.example/a b' }, c.counts)).toBe('https://x.example/a%20b');
+    const held = ctx();
+    expect(mapRow(cutRow({ applyUrl: 'http://x', url: 'mailto:a@b' }), held)).toEqual({ kind: 'held', reason: 'noApplyUrl' });
+    expect(held.counts.heldOut.get('noApplyUrl')).toBe(1);
+  });
+});
+
+describe('remote from (4c): only an exact match', () => {
+  const remote = (regions: string[] | null, countries: string[] | null) => remoteFromOf({ remoteRegions: regions, remoteCountries: countries }, new MapCounts());
+
+  test('worldwide is Anywhere; one bucket is its name; one country is the catalog name', () => {
+    expect(remote(['worldwide'], null)).toBe('Anywhere');
+    expect(remote(['europe'], null)).toBe('Europe');
+    expect(remote(['north-america'], null)).toBe('North America');
+    expect(remote(['latin-america'], null)).toBe('Latin America');
+    expect(remote(['asia-pacific'], null)).toBe('Asia-Pacific');
+    expect(remote(['middle-east-africa'], null)).toBe('Middle East & Africa');
+    expect(remote(null, ['NL'])).toBe('Netherlands');
+    expect(remote(null, ['GB'])).toBe('United Kingdom');
+  });
+
+  test('a wider or mixed claim is null and counted by key: eu, emea, americas, several, a bucket and a country', () => {
+    const counts = new MapCounts();
+    for (const [regions, countries] of [[['eu'], null], [['emea'], null], [['americas'], null], [['europe', 'north-america'], null], [['europe'], ['NL']], [null, ['NL', 'DE']], [null, ['ZZ']]] as const) {
+      expect(remoteFromOf({ remoteRegions: regions === null ? null : [...regions], remoteCountries: countries === null ? null : [...countries] }, counts)).toBeNull();
+    }
+    expect(counts.remoteFromUnmapped.toRecord()).toEqual({ americas: 1, emea: 1, eu: 1, 'europe+country:NL': 1, 'europe+north-america': 1, 'country:DE+country:NL': 1, 'country:ZZ': 1 });
+    expect(remote(null, null)).toBeNull();
+    expect(remote([], [])).toBeNull();
+  });
+
+  test('only a remote posting shows it; both remote fields must be on and confident', () => {
+    const base = { remoteRegions: ['europe'], remoteCountries: null, workMode: 'remote', fieldMeta: { ...metaAll(0.9) } };
+    expect(published(cutRow(base)).result.remote_from).toBe('Europe');
+    expect(published(cutRow({ ...base, workMode: 'hybrid' })).result.remote_from).toBeNull();
+    expect(published(cutRow({ ...base, fieldMeta: { ...metaAll(0.9), remote_regions: { confidence: 0.5 } } })).result.remote_from).toBeNull();
+    expect(published(cutRow(base), ctx({ fieldPolicy: { remote_regions: false } })).result.remote_from).toBeNull();
+    expect(published(cutRow({ ...base, remoteRegions: null, remoteCountries: ['NL'] })).result.remote_from).toBe('Netherlands');
+  });
+});
+
+describe('level and employment (4d): a table, never a pass-through', () => {
+  test('every rules value maps to its web label', () => {
+    for (const [key, label] of Object.entries(LEVEL_LABELS)) expect(published(cutRow({ seniority: key })).result.level).toBe(label);
+    for (const [key, label] of Object.entries(EMPLOYMENT_LABELS)) expect(published(cutRow({ employmentType: key })).result.employment).toBe(label);
+  });
+
+  test('a value outside the table is null and counted, never shown', () => {
+    const c = ctx();
+    const { result } = published(cutRow({ seniority: 'Mid-Senior', employmentType: 'temp' }), c);
+    expect(result.level).toBeNull();
+    expect(result.employment).toBeNull();
+    expect(c.counts.unknown.toRecord()).toEqual({ 'employment.temp': 1, 'level.Mid-Senior': 1 });
+  });
+});
+
+describe('policy and confidence (4e, C6)', () => {
+  test('a flag that is false, or not a boolean, turns the field off; an absent flag leaves a rules field on; summary is off until it is true', () => {
+    expect(fieldOn({ ...POLICY, fieldPolicy: { salary: false } }, 'salary')).toBe(false);
+    expect(fieldOn({ ...POLICY, fieldPolicy: { salary: 'yes' } }, 'salary')).toBe(false);
+    expect(fieldOn({ ...POLICY, fieldPolicy: { salary: true } }, 'salary')).toBe(true);
+    expect(fieldOn(POLICY, 'salary')).toBe(true);
+    expect(fieldOn(POLICY, 'summary', false)).toBe(false);
+    expect(fieldOn({ ...POLICY, fieldPolicy: { summary: true } }, 'summary', false)).toBe(true);
+  });
+
+  test('each rules field disappears from BOTH blobs when its flag is off, and is counted', () => {
+    const cases: [string, (blob: ReturnType<typeof published>) => unknown][] = [
+      ['seniority', ({ result }) => result.level],
+      ['employment_type', ({ result }) => result.employment],
+      ['work_mode', ({ result }) => result.work_mode],
+      ['salary', ({ result, detail }) => [result.salary, result.salary_text, detail.salary]],
+    ];
+    for (const [key, read] of cases) {
+      const c = ctx({ fieldPolicy: { [key]: false } });
+      const blob = published(cutRow(), c);
+      expect(JSON.stringify(read(blob)), key).toMatch(/^(null|\[null,null,null\])$/);
+      expect(c.counts.dropped.get(`policyOff.${key}`), key).toBe(1);
+      expect(published(cutRow(), ctx()).result).not.toEqual(blob.result);
+    }
+  });
+
+  test('a field whose location flags are off leaves no location, so the posting is held out', () => {
+    for (const key of ['city_ids', 'countries']) {
+      expect(mapRow(cutRow(), ctx({ fieldPolicy: { [key]: false } }))).toEqual({ kind: 'held', reason: 'noLocation' });
+    }
+  });
+
+  test('a stored confidence below 0.8, or none, hides the value (the floor is inclusive)', () => {
+    const c = ctx();
+    const location = { countries: { confidence: 0.85 }, city_ids: { confidence: 0.85 } };
+    expect(published(cutRow({ fieldMeta: { ...metaAll(0.79), ...location } }), c).result).toMatchObject({ level: null, employment: null, work_mode: null, salary: null });
+    expect(c.counts.dropped.get('lowConfidence.seniority')).toBe(1);
+    expect(published(cutRow({ fieldMeta: metaAll(0.8), cityIds: [BERLIN] })).result).toMatchObject({ level: 'Senior', salary_text: '€75k–90k / year' });
+    const missing = ctx();
+    expect(published(cutRow({ fieldMeta: { ...metaAll(0.9), seniority: undefined } as never }), missing).result.level).toBeNull();
+    // no field_meta at all: no value can be verified, the location included, so the posting is held out
+    expect(mapRow(cutRow({ fieldMeta: [] as never }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' });
+  });
+
+  test('summary: null unless the policy is on, the source allows it, the text exists and its confidence is at least 0.8; summary_confident mirrors that', () => {
+    const row = (overrides = {}) => cutRow({ summary: 'A short summary.', allowSummary: true, fieldMeta: { ...metaAll(0.9), summary: { source: 'model', confidence: 0.9 } }, ...overrides });
+    expect(published(row()).detail).toMatchObject({ summary: null, summary_confident: false, allow_summary: false });
+    const on = { fieldPolicy: { summary: true } };
+    expect(published(row(), ctx(on)).detail).toMatchObject({ summary: 'A short summary.', summary_confident: true, allow_summary: true });
+    expect(published(row({ allowSummary: false }), ctx(on)).detail).toMatchObject({ summary: null, allow_summary: false });
+    expect(published(row({ fieldMeta: { ...metaAll(0.9), summary: { confidence: 0.7 } } }), ctx(on)).detail).toMatchObject({ summary: null, summary_confident: false, allow_summary: true });
+    expect(published(row({ summary: '   ' }), ctx(on)).detail.summary).toBeNull();
+  });
+
+  test('model-written facts are null until a model writes them with a confident field_meta entry', () => {
+    const row = cutRow({ languages: ['English'], tools: ['Figma'], visa: 'sponsors', experienceMin: 3, experienceMax: 5, remoteHours: 'CET overlap' });
+    expect(published(row).detail).toMatchObject({ languages: null, tools: null, visa: null, experience: null, remote_hours: null });
+    const confident = cutRow({ ...row, fieldMeta: { ...metaAll(0.9), languages: { confidence: 0.9 }, tools: { confidence: 0.9 }, visa: { confidence: 0.85 }, experience: { confidence: 0.9 }, remote_hours: { confidence: 0.9 } } });
+    expect(published(confident).detail).toMatchObject({ languages: ['English'], tools: ['Figma'], visa: 'Sponsors visas', experience: { min: 3, max: 5 }, remote_hours: 'CET overlap' });
+  });
+});
+
+describe('taxonomy (4j)', () => {
+  test('a role outside the taxonomy, or in another family than its field, is held out and counted', () => {
+    const c = ctx();
+    expect(mapRow(cutRow({ role: 'nonsense' }), c)).toEqual({ kind: 'held', reason: 'taxonomy' });
+    expect(mapRow(cutRow({ roleFamily: 'marketing' }), c)).toEqual({ kind: 'held', reason: 'taxonomy' });
+    expect(c.counts.heldOut.get('taxonomy')).toBe(2);
+  });
+
+  test('every role of the production taxonomy maps and validates', () => {
+    for (const role of TAXONOMY.roles) {
+      const { result, detail } = published(cutRow({ role: role.key, roleFamily: role.field }));
+      expect(createResultRowSchema().safeParse(result).success).toBe(true);
+      expect(createDetailBlobSchema().safeParse(detail).success).toBe(true);
+      expect(result.field).toBe(role.field);
+    }
+  });
+
+  test('the held-out reasons the contract names always appear in the counts, with zero', () => {
+    expect(new MapCounts().heldOut.toRecord()).toEqual({ noApplyUrl: 0, noLocation: 0, receiptAhead: 0, schema: 0, taxonomy: 0 });
+  });
+
+  test('a posting whose blobs fail the strict schema is held out as `schema`, never thrown and never published', () => {
+    const c = ctx();
+    expect(mapRow(cutRow({ title: '' }), c)).toEqual({ kind: 'held', reason: 'schema' });
+    expect(mapRow(cutRow({ companyName: '' }), c)).toEqual({ kind: 'held', reason: 'schema' });
+    expect(c.counts.heldOut.get('schema')).toBe(2);
+  });
+
+  test('the mapping is deterministic: the same row and policy give equal blobs', () => {
+    expect(published(cutRow({ cityIds: [LONDON, BERLIN] }))).toEqual(published(cutRow({ cityIds: [LONDON, BERLIN] })));
+  });
+});

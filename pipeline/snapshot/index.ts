@@ -1,0 +1,9 @@
+/** `pipeline/snapshot`: the snapshot builder (row D14a, contract C1). Pure mapping and blobs, one committed read cut, a staged store, one generation. D14b (the pointer) is not here. */
+export { CANDIDATE_MANIFEST, DETAILS_INDEX, DETAILS_PREFIX, FILE_NAMES, POLICY_FILE, KNOWN_IDS_MAX, SIMILAR_IDS_MAX, buildCompanies, buildHealth, buildKnownIds, buildManifest, buildReceipts, buildResultsBlob, buildTombstones, cadenceText, catalogForPublished, compareIds, compareText, detailPath, generationPath } from './blobs.ts';
+export { DEFAULT_BATCH_SIZE, TOMBSTONES_MAX, buildGeneration, readPrevious, type BuildDeps } from './build.ts';
+export { canonicalBytes, canonicalJson, sha256Hex } from './canonical.ts';
+export { BATCH_SQL, nextGeneration, readCut, readPolicyFence, samePolicy, toCutRow, type Cut } from './cut.ts';
+export { EMPLOYMENT_LABELS, FIELD_CONFIDENCE_FLOOR, HELD_OUT_REASONS, LEVEL_LABELS, MapCounts, REMOTE_ANYWHERE, REMOTE_REGION_LABELS, SOURCE_LABELS, applyUrlOf, cardIdOf, confidenceOf, fieldOn, mapRow, publishable, remoteFromOf, resolveRow, sourceLabel, toDetailBlob, toResultRow, type HeldOutReason, type MapContext, type Mapped, type ResolvedPosting } from './mapping.ts';
+export { assertStorePath, createMemoryStore, type SnapshotStore } from './store.ts';
+export { GENERATION_FILES, SNAPSHOT_ERROR_CODES, SnapshotError, Tally, type BuildHooks, type BuildOptions, type BuildReport, type ClosedPosting, type CutBoard, type CutCompany, type CutPlace, type CutPolicy, type CutRow, type DepartedPosting, type GenerationFile, type HealthSource, type SnapshotConn, type SnapshotDb, type SnapshotErrorCode } from './types.ts';
+export { DETAILS_INDEX_VERSION, POLICY_FILE_VERSION, buildDetailsIndex, buildPolicyFile, detailsIndexSchema, fieldPolicyDigest, policyFileSchema, type DetailsIndex, type PolicyFile } from './sidecar.ts';

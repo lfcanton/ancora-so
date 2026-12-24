@@ -1057,3 +1057,90 @@ describe('pipeline/runner (D15a) is pure where it says so and pg-free everywhere
     );
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/snapshot (D14a): the snapshot builder. The mapping and the blob builders are PURE (no clock, randomness, environment, network or `pg`); the cut and the build take
+// a structural connection and an injected store and clock. Imports: itself and a closed list of files of `lib/` and `pipeline/` (the schema, the web's own facet pass and
+// formatters, the region and taxonomy tables, the scheduling policy and the location hash), `node:crypto` in `canonical.ts` ONLY and `node:fs/promises` and `node:path` in
+// `fsStore.ts` ONLY, `zod` in `sidecar.ts` ONLY (the one impure file, the directory the caller names). No job family is named in code (`testing/` is exempt from that scan only).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/snapshot (D14a) is pure where it says so and pg-free everywhere', () => {
+  const SNAPSHOT = join(CORE, '../snapshot');
+  const LIB = join(CORE, '../../lib');
+  const OUTSIDE_ALLOWED = [
+    join(LIB, 'data/schema.ts'),
+    join(LIB, 'data/query.ts'),
+    join(LIB, 'filters/index.ts'),
+    join(LIB, 'job-page/format.ts'),
+    join(LIB, 'job-page/slug.ts'),
+    join(LIB, 'freshness.ts'),
+    join(LIB, 'region.ts'),
+    join(LIB, 'taxonomy.ts'),
+    join(CLUSTERING, 'text.ts'),
+    join(FIELDS, 'confidence.ts'),
+    join(FIELDS, 'location/countryTable.ts'),
+    join(SCHEDULING, 'policy.ts'),
+  ];
+  const NODE_IMPORTS: Record<string, readonly string[]> = { 'canonical.ts': ['node:crypto'], 'fsStore.ts': ['node:fs/promises', 'node:path'], 'sidecar.ts': ['zod'] };
+  const own = sourceFilesOf(SNAPSHOT).filter((file) => !relative(SNAPSHOT, file).split('\\').join('/').startsWith('testing/'));
+  const names = own.map((file) => relative(SNAPSHOT, file).split('\\').join('/'));
+
+  const snapshotProblem = (file: string, name: string): string | null => {
+    const base = relative(SNAPSHOT, file).split('\\').join('/');
+    if (!name.startsWith('.')) return (NODE_IMPORTS[base] ?? []).includes(name) ? null : `${name} is not allowed in pipeline/snapshot/${base}`;
+    const target = join(file, '..', name);
+    if (!relative(SNAPSHOT, target).startsWith('..')) return null;
+    return OUTSIDE_ALLOWED.includes(target) ? null : `${name} leaves pipeline/snapshot and its allowed files`;
+  };
+
+  test('the scan covers the files of the row', () => {
+    for (const name of ['blobs.ts', 'build.ts', 'canonical.ts', 'cut.ts', 'fsStore.ts', 'index.ts', 'mapping.ts', 'sidecar.ts', 'store.ts', 'types.ts']) expect(names, name).toContain(name);
+    expect(names.length).toBe(10);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself and the allowed files (no pg, no other node module, no db/)', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(snapshotProblem(file, specifier.text), `${relative(SNAPSHOT, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network', (_name, file) => {
+    expect(findImpurities(parse(file))).toEqual([]);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('no "design" in the code of %s', (_name, file) => {
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('only the file store touches the file system and only canonical.ts hashes', () => {
+    for (const [index, file] of own.entries()) {
+      const imports: string[] = [];
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith('node:')) imports.push(node.moduleSpecifier.text);
+      });
+      expect(imports.sort(), names[index]).toEqual([...(NODE_IMPORTS[names[index] as string] ?? [])].filter((name) => name.startsWith('node:')).sort());
+    }
+  });
+
+  test('the dependency points one way: nothing the snapshot builder composes imports it', () => {
+    for (const file of OUTSIDE_ALLOWED) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) expect(join(file, '..', node.moduleSpecifier.text).startsWith(SNAPSHOT), relative(CORE, file)).toBe(false);
+      });
+    }
+  });
+
+  test('the detector would refuse pg, another node module, a db file, a clock and the environment in this folder', () => {
+    expect(snapshotProblem(join(SNAPSHOT, 'cut.ts'), 'pg')).toMatch(/not allowed/);
+    expect(snapshotProblem(join(SNAPSHOT, 'cut.ts'), 'node:fs/promises')).toMatch(/not allowed/);
+    expect(snapshotProblem(join(SNAPSHOT, 'mapping.ts'), 'node:crypto')).toMatch(/not allowed/);
+    expect(snapshotProblem(join(SNAPSHOT, 'canonical.ts'), 'node:crypto')).toBeNull();
+    expect(snapshotProblem(join(SNAPSHOT, 'cut.ts'), '../../db/schema/boards.ts')).toMatch(/leaves pipeline\/snapshot/);
+    expect(snapshotProblem(join(SNAPSHOT, 'cut.ts'), '../../lib/data/fixture.ts')).toMatch(/leaves pipeline\/snapshot/);
+    expect(snapshotProblem(join(SNAPSHOT, 'blobs.ts'), '../scheduling/policy.ts')).toBeNull();
+    expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); process.env.A; Date.now();', ts.ScriptTarget.ES2022, true))).toEqual(expect.arrayContaining(['new Date()', 'process.env', 'Date.now']));
+  });
+});
