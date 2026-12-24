@@ -113,6 +113,10 @@ export const postings = pgTable(
   (t) => [
     unique('postings_board_id_external_id_uq').on(t.boardId, t.externalId),
     index('postings_board_id_lifecycle_idx').on(t.boardId, t.lifecycle),
+    // The purge (D19, AC-P9) deletes closed postings 90 days after `closed_at`, oldest first: only closed rows are in this index.
+    index('postings_closed_at_idx')
+      .on(t.closedAt)
+      .where(sql`${t.lifecycle} = 'closed'`),
     check('postings_lifecycle_check', inList(t.lifecycle, LIFECYCLES)),
     check('postings_miss_count_check', sql`${t.missCount} >= 0`),
     // closed_at is set exactly while the posting is closed (AC-F1, AC-F4).

@@ -40,6 +40,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0009_classification_negatives': {},
   // 0010 only adds one table (`company_cluster_state`): no column of an existing table and no existing row changes.
   '0010_company_cluster_state': {},
+  // 0011 only adds three indexes (D19): no column, row or table changes.
+  '0011_purge_indexes': {},
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -177,6 +179,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0008_classifications_salary_period_week': (client) => populate['0007_postings_identity_columns'](client),
   // 0009 only added two empty tables: the same rows again, so the next migration is shown to keep every row.
   '0009_classification_negatives': (client) => populate['0008_classifications_salary_period_week'](client),
+  // 0010 only added one empty table: the same rows again, so the next migration is shown to keep every row.
+  '0010_company_cluster_state': (client) => populate['0009_classification_negatives'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -468,5 +472,18 @@ export const verify: Record<string, Verify> = {
     // A company that is deleted takes its row with it (the populated schema's company has postings: delete the row's owner through a company that has none).
     await client.query(`DELETE FROM company_cluster_state`);
     expect((await client.query(`SELECT count(*)::int AS n FROM company_cluster_state`)).rows).toEqual([{ n: 0 }]);
+  },
+  '0011_purge_indexes': async ({ client, before, after }) => {
+    // 0011 only adds three indexes: every table is byte-for-byte what it was, and the indexes exist with the shapes the purge's queries need.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    const indexes = await client.query<{ indexname: string; indexdef: string }>(
+      `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname IN ('scheduled_polls_created_at_idx', 'postings_closed_at_idx', 'recheck_requests_concluded_fetch_id_idx') ORDER BY indexname`,
+    );
+    expect(indexes.rows.map((row) => row.indexname)).toEqual(['postings_closed_at_idx', 'recheck_requests_concluded_fetch_id_idx', 'scheduled_polls_created_at_idx']);
+    expect(indexes.rows[0]?.indexdef).toContain("WHERE (lifecycle = 'closed'::text)");
+    expect(indexes.rows[1]?.indexdef).toContain('WHERE (concluded_fetch_id IS NOT NULL)');
   },
 };

@@ -42,6 +42,10 @@ export const recheckRequests = pgTable(
     index('recheck_requests_pending_idx')
       .on(t.postingId)
       .where(sql`${t.status} = 'pending'`),
+    // Deleting a fetch (D19) sets this column NULL on the requests that name it: without an index every deleted fetch would scan the table.
+    index('recheck_requests_concluded_fetch_id_idx')
+      .on(t.concludedFetchId)
+      .where(sql`${t.concludedFetchId} IS NOT NULL`),
     index('recheck_requests_ip_hash_idx')
       .on(t.requestedAt)
       .where(sql`${t.ipHash} IS NOT NULL`),

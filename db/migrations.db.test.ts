@@ -974,3 +974,45 @@ describe('0010 company_cluster_state on a populated database (D15a)', () => {
     expect(Object.keys(snapshot.tables['public.company_cluster_state'].columns)).toEqual(['company_id', 'computed_under', 'retry_marked_at', 'retry_reason', 'updated_at']);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// D19: 0011 purge_indexes (three indexes the retention purge needs; no table, column or row changes)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0011 purge_indexes on a populated database (D19)', () => {
+  const id11 = '0011_purge_indexes';
+  const previous = '0010_company_cluster_state';
+  const INDEXES = ['postings_closed_at_idx', 'recheck_requests_concluded_fetch_id_idx', 'scheduled_polls_created_at_idx'];
+  const present = async (client: pg.Client): Promise<string[]> =>
+    (await client.query<{ indexname: string }>(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[]) ORDER BY indexname`, [INDEXES])).rows.map((row) => row.indexname);
+
+  test('down: the three indexes go and every table is byte for byte what it was; up again creates them', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id11);
+    expect(await present(client)).toEqual(INDEXES);
+    const withIndexes = await tableDigests(client);
+
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id11]);
+    expect(await present(client)).toEqual([]);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect(await tableDigests(client)).toEqual(withIndexes);
+
+    await migrateTo(client, id11);
+    expect(await present(client)).toEqual(INDEXES);
+    await client.end();
+  });
+
+  test('the migration file and the snapshot carry the indexes the schema declares', () => {
+    const up = readFileSync(new URL('./migrations/0011_purge_indexes.sql', import.meta.url), 'utf8');
+    for (const name of INDEXES) expect(up).toContain(`CREATE INDEX "${name}"`);
+    const down = readFileSync(new URL('./migrations/0011_purge_indexes.down.sql', import.meta.url), 'utf8');
+    for (const name of INDEXES) expect(down).toContain(`DROP INDEX "${name}"`);
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0011_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.postings'].indexes)).toContain('postings_closed_at_idx');
+    expect(Object.keys(snapshot.tables['public.scheduled_polls'].indexes)).toContain('scheduled_polls_created_at_idx');
+    expect(Object.keys(snapshot.tables['public.recheck_requests'].indexes)).toContain('recheck_requests_concluded_fetch_id_idx');
+  });
+});

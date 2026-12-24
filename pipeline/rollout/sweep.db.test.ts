@@ -841,7 +841,20 @@ describe('a sweep scoped to one board (D15a)', () => {
     expect(done(await first)).toMatchObject({ completed: true });
     // all locks are free again
     expect(done(await sweepVersion(other, { version: V, places, scope: { boardId: 1 } }))).toMatchObject({ completed: true, unchanged: 3 });
-    expect((await client.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()`)).rows[0].n).toBe(0);
+    // pg_locks is cluster-wide and every test file's scratch database lives on the same server (files run in parallel): count only THIS database's locks on the keys this test used
+    expect(
+      (
+        await client.query(
+          `SELECT count(*)::int AS n FROM pg_locks
+            WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid() AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND ((classid::bigint << 32) | objid::bigint) IN (
+                hashtextextended('ancora.sweep:' || $1::text, 0),
+                hashtextextended('ancora.sweep.board:1:' || $1::text, 0),
+                hashtextextended('ancora.sweep.board:2:' || $1::text, 0))`,
+          [V],
+        )
+      ).rows[0].n,
+    ).toBe(0);
   });
 
   test('the label rules are the full sweep\'s: a scoped sweep still refuses the bootstrap label and a label that is not its mapper\'s, and writes nothing', async () => {

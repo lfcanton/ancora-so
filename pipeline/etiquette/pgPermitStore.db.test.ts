@@ -239,7 +239,7 @@ describe('PermitStore on Postgres: the clock is read after the lock (D7c-1)', ()
   /** Resolves once a backend is blocked on an advisory lock (the acquire we started is waiting for the holder). */
   const waitUntilBlocked = () =>
     vi.waitFor(async () => {
-      const blocked = await pool.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`);
+      const blocked = await pool.query(`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
       expect(blocked.rows[0].n).toBeGreaterThan(0);
     });
 

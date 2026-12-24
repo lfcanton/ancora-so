@@ -5608,3 +5608,91 @@ Five healthy commits inserted 25 postings. After the ordinary stage and bootstra
 **Lead's gate runs after the targeted fix:** lint 0 warnings, typecheck, `npm test -- --maxWorkers=2` (219 files, all passed), `check:stories` passed; full `npm run test:db`: 1,198 of 1,199 passed, the one failure was the sampled-heap assertion of `scale.db.test.ts` (1,480 MB read against a 900 MB bound, a GC-timing flake, backlog 238); that file alone passed (2 of 2, 303 s).
 
 **Amendments by the Lead:** C1 "Snapshot builder as built" (amendment bk) in `docs/contracts.md`; J119 and J120 in `docs/decisions.md`; backlog 236 and 237. Not done and not claimed: any Blob upload, the reader pointer, retention (D14b), Neon behaviour, the S2 publish budget (unverified).
+
+## Row D19 (Checker, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint`, `npm run typecheck`, `npm run check:stories` | Passed. Lint emitted zero warnings and all 50 stories were present. |
+| `npm test -- --maxWorkers=2` | 220 files passed, 11,140 tests passed and 1 was skipped. |
+| Full `npm run test:db` | 42 files and 1,238 tests passed in 625 s. Neither known flake reproduced. |
+| Independent Node and PostgreSQL probes, with npm offline | Five recorded ATS feeds, Madrid spring and autumn cutoffs, replay at two policies, three concurrent build rounds, overlapping purges, volume plans and a stubbed CLI dial. PostgreSQL 17.12. |
+
+### Real-data results
+
+- The runner ingested 25 postings from Greenhouse, Lever, Ashby, Recruitee and Personio. Two healthy Greenhouse observations moved one posting from `open` to `missing` to `closed` and cleared its excerpt. After purge, all 24 open rows with their `xmin`, the three `visible_postings` rows, the three card IDs and the built `results.json` bytes matched exactly.
+- Counts and row-content/`xmin` digests were compared for all 26 public tables. Only seven changed on the first run. Fetches and polls went from 23 to 7 each, postings 25 to 24, classifications 5 to 4, classification negatives 21 to 20, and rechecks 4 to 3 through the closed posting's cascade. Suggestions stayed at 3. Old hashes were cleared on surviving rows. A request that referenced a deleted fetch kept its row with a NULL reference. All 26 digests matched on the second run, including spend and counters.
+- Under `Europe/Madrid`, both clock changes gave the same result at 29 d 23 h 59 m / 30 d, 6 d 23 h 59 m / 7 d and 89 d 23 h 59 m / 90 d. Rows and hashes were kept through equality under AC-P9's strict “older than” rule, and the purge applied at +1 minute.
+- Three interleavings ran `runShard`, `sweepVersion`, `activateVersion`, snapshot staging and purge together. Each ingest committed, each sweep and activation completed, and each purge removed 20 old rows. At the observed wait, the purge held its two classification table locks and the activator waited at the classification gate. Open IDs and cluster keys held. Two concurrent snapshots returned `policy_moved` and rebuilt under the new version. One built directly. `pg_stat_database.deadlocks` stayed at zero in these rounds.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D19-1 | must | `pipeline/commit/commitObservation.ts:306`, `pipeline/commit/commitObservation.ts:317`, `pipeline/retention/rules.ts:54` | The real Greenhouse posting returned after 91 days closed. I paused execution after the commit's ordinary SELECT read it, then let purge delete it. The valid observation rolled back with “the posting update wrote 0 rows, expected 1”. The board receipt stayed at its previous time and no fetch row committed. The next claim reused the poll and inserted a new posting ID. This is a lost board update on a supported reopen with no trigger or altered data. A nonblocking board-row lock before picking the posting would protect an in-flight commit if tested with activation and claim. A commit-side recovery has to identify the missing rows and replan correctly even when an UPDATE chunk was partly matched. |
+| D19-2 | must | `pipeline/retention/rules.ts:25`, `pipeline/retention/rules.ts:57` | Two full `runPurge` calls with default lock timeouts can deadlock. In the reproduced interleaving, fetch `SET NULL` and posting `CASCADE` each acquired a different recheck row and then waited for the other. The fetch rule returned `40P01` and left an eligible fetch until the next run. The fixture used ordinary concluded rechecks and row locks to control timing. Serialize concurrent purge calls or make both FK paths acquire the shared rows in a compatible order. |
+| D19-3 | must | `pipeline/retention/growth.ts:6`, `pipeline/retention/runPurge.ts:35` | Growth reporting reads all historical hosts on every run. On 100,000 rows per cache table, `EXPLAIN ANALYZE` showed a sequential scan plus two full index walks on `host_permits`, and two sequential scans on `robots_cache` (72 ms local for the query). Both tables grow with distinct historical hosts. The query also runs after the batch deadline and outside the batch statement timeout. Use bounded or estimated telemetry. |
+| D19-4 | must | `scripts/purge.ts:33`, `scripts/ingest.ts:32` | The default guard refused the non-local URL. With `ALLOW_REMOTE_DB=1`, the same URL reached `pg.Client.connect` in the real CLI path. The probe intercepted the call before I/O. The inherited escape hatch conflicts with the D19 acceptance rule for the purge CLI. |
+| D19-5 | should | `db/schema/robots.ts:12`, `lib/requests/ipHash.ts:8`, `pipeline/retention/rules.ts:111`, `docs/contracts.md:121` | Grouped follow-ups. D19's report-only rule takes precedence over the stale robots schema comment. Expired cache entries and host permits can persist for retired hosts. D16 owns seven-day salt expiry because there is no Postgres salt table and master-derived salts remain derivable. Live-posting classification history grows with every version and supports rollback. The test-only `beforeDelete` callback can await arbitrary work while locked if a caller supplies it. |
+
+### Checked and fine
+
+- `fetches.poll_id` is the C3 applied-poll key. At the default 6.5 h replay window, an 8-day scheduled row disappeared while its fetch still stopped replay with zero requests. With the injected 31-day window, both rows survived at 30 d + 1 min. Once eligible fetches were purged, the original claim was fenced as stale and the real scheduler issued a new poll ID. Expired pending polls can be cleared even if their board has fetched before.
+- Migration `0011` creates the three expected indexes. Empty up and populated up/down/up passed independently. The digests for the other 25 tables and `xmin` values held through the populated round trip. Plain `CREATE INDEX` takes a write-blocking table lock during its build. A live rollout with that lock was outside this local check.
+- Batch picks and mutations used indexes in the large-table plans. At 100,000 fetches, 100,000 polls, 20,000 closed postings and 100,000 suggestions, the default batches processed 28,001 fetches, 83,201 polls, 19,811 closures and 49,201 hashes in about 1.4 s combined on local PostgreSQL. With one batch and 100,001 rows still owed, `remaining` returned 100,000 and `remainingCapped: true`. With 99,999 still owed, the flag was absent.
+- In the CLI, batch transactions run SQL and commit before the next batch. Per-batch lock timeout rolls back and reports `busy`. Committed batches survive interruption and the retry completes the remaining work. Summaries contain counts, times, rule names and error codes. Results from hosted Postgres and deployed migrations are unverified.
+
+**Verdict BLOCKED.**
+
+## Row D19 (Re-check, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint`, `npm run typecheck -- --incremental false`, `npm run check:stories` | Passed. Zero lint warnings and 50 stories. |
+| `npm test -- --maxWorkers=2 --no-cache` | 220 files passed. 11,142 tests passed and 1 was skipped. |
+| Full `npm run test:db -- --no-cache` | 1,244 passed and 2 failed in 557 s. Both failures were cluster-wide advisory-lock assertions. The known snapshot and company lock-wait flakes did not recur. |
+| Serial rerun of both failing cases and migration 0011 tests | All four passed, including populated up/down/up. |
+| Independent local PostgreSQL probes, npm offline | Recorded-feed digests and reopen race, five lock-order rounds, FK crossing, advisory scope and release, bounded plans, deadline and Madrid cutoffs. All review-owned PostgreSQL instances stopped. |
+
+### First-review musts
+
+- **D19-1 fixed.** Paused the real Greenhouse commit after it read the posting closed 91 days earlier. With the purge clock past the lease, the purge reported `deleted: 0, remaining: 1, skippedBoards: 1`. The commit reopened the same ID, wrote one fetch and advanced the receipt. In five rounds each activation waited at the classification gate while purge held `ROW SHARE` on boards. That mode is compatible with activation's `SHARE` on boards. Claim skipped the held board and committed the other due board. Every sweep and activation completed, each repeatable-read cut kept its four original IDs, each purge deleted 20 closures, and `pg_stat_database.deadlocks` stayed 0 → 0.
+- **D19-2 fixed.** The two bare FK rules reproduced `40P01` using ordinary concluded rechecks and row locks. With two `runPurge` sessions, the second sent one statement, returned `already_running` and left all checked `xmin` digests identical. The winner deleted both fetches and both closures. A second backend reacquired the key after success, abort and a thrown clock fault.
+- **D19-3 fixed.** With 100,000 rows in each host table, `EXPLAIN ANALYZE` read the catalogs and stopped the robots-cache scan at 10,001 rows. The reported count was 10,000, capped. A held table lock made the growth query hit the configured 100 ms statement timeout (`57014`). A spent deadline returned `growth: 'skipped'` with zero growth queries.
+
+### New risks and data checks
+
+- The `ancora.purge` key is distinct from the tested sweep and cluster keys and is scoped to the current database. An exclusively checked-out pool client kept one backend and released the key. D17 needs a direct session. The CLI's `-pooler` hostname check covers the named endpoint convention.
+- Each window limits returned candidates. A run excludes each skipped board once and the CLI checks its deadline between batches. In a skewed plan, skipping one board still filtered 100,000 older index entries to return 500 candidates (13 ms locally). Two runs reported four skipped boards while deleting the available closure. Releasing three row locks and advancing past one lease drained the four remaining closures.
+- Across both Madrid clock changes, fetches, polls, hashes and closures survived just below and exactly at their elapsed 30-, 7- and 90-day cutoffs. Purge applied one minute past each cutoff. Across all five recorded feeds, all 24 open rows with `xmin`, three visible rows, three card IDs and the `results.json` digest matched before and after purge. All 26 public-table digests matched on the second purge.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D19-R1 | must | `pipeline/retention/rules.db.test.ts:479`, `pipeline/rollout/sweep.db.test.ts:844` | The default two-worker DB gate failed two lock-release assertions with count 1. Both passed serially. A live probe held the same advisory key in a sibling scratch database. The suite's cluster-wide count returned 1 and the current database count returned 0, while acquisition in the current database succeeded. Scope both assertions to the database and lock under test. |
+| D19-R2 | should | `pipeline/retention/rules.ts:66`, `scripts/purge.ts:21` | Bound attempted windows explicitly and use `skippedBoards` plus `remaining` to surface repeated deferrals. A board continuously held or leased can retain closures across runs. Keep direct-session selection explicit in D17. Prior retention follow-ups remain in backlog 239. |
+
+**Verdict BLOCKED.** The three runtime defects are fixed. The default parallel DB gate has a reproducible test-isolation regression.
+
+## Row D19 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117** after one full Codex check (BLOCKED, 4 musts), one fix round, one Codex re-check (D19-1 to D19-3 fixed; BLOCKED only on a test-isolation defect, D19-R1) and ONE small targeted test-only fix (D10c/D14a precedent; no third Codex round).
+
+| Step | Who | Thread times (UTC, 2026-12-24) |
+|---|---|---|
+| Build, fix round, targeted fix | Sonnet 5.5 (one thread) | see `t3_thread_list` for "D19 retention and purge (Sonnet)" |
+| Full check | Codex `gpt-6.2-sol`, high | second Codex thread of the day, about 15 min |
+| Re-check | Codex `gpt-6.2-sol`, high | about 15 min |
+
+**Musts:** D19-1 reopen race (a commit that had read a posting closed more than 90 days could lose it to the purge and roll back whole): fixed on the purge side (the closed-posting batch takes the candidates' `boards` rows `FOR SHARE ... SKIP LOCKED` in the commit's own order, skips boards with a live lease, reports `skippedBoards`; `commitObservation` untouched); D19-2 two concurrent purges deadlocked on the recheck FK paths: a session advisory lock (`ancora.purge`), the second purge answers `already_running`; the CLI also refuses a `-pooler` host; D19-3 growth telemetry scanned whole tables: catalog estimates, one capped host count, inside the statement timeout, skipped after the deadline; D19-4 (`ALLOW_REMOTE_DB=1` reaches the driver) was NOT a defect: it is the designed D17/L1 switch shared with `scripts/ingest.ts` (D15a decision 3), a test now documents it; D19-R1 advisory-lock assertions counted `pg_locks` cluster-wide (scratch databases share one server): scoped to the current database in four test files; D19-R2 (should, done cheaply) an explicit `maxAttempts` cap. **Lock order note:** the purge takes `boards` (row share) before `postings`, the commit's order; `db/README.md` documents it; the activation's SHARE on `boards` does not conflict with ROW SHARE (five rounds of the three-writer loop, deadlock counter 0 to 0).
+
+**Real data:** five recorded feeds: 25 ingested, one posting driven open to missing to closed; after purge all 24 open rows (with `xmin`), the 3 visible rows, the 3 card ids and the built `results.json` were identical; 26 public-table digests identical on the second run. Volume (100,000 fetches, 20,000 closed postings): about 1 s, no sequential scan on a big table. Counts only; Neon behaviour unverified.
+
+**Lead's gate runs after the targeted fix:** see the commit message and `docs/status.md`.
+
+**Amendments by the Lead:** `db/README.md` (the Builder's text), backlog 239 (salts and D16, `host_permits`/`robots_cache` growth, classification history, `beforeDelete` callback, replay window in C3, `CONCURRENTLY` on L1, unbounded `counters`/`attempts`); contracts C3 and architecture AC-P9 amended below. Not done and not claimed: any run on Neon or behind a pooler, purging `robots_cache`, `host_permits`, `model_spend`, `counters`, `attempts`.

@@ -91,6 +91,8 @@ export const scheduledPolls = pgTable(
   },
   (t) => [
     index('scheduled_polls_board_id_due_at_idx').on(t.boardId, t.dueAt),
+    // The purge (D19, backlog 190) deletes by age, oldest first.
+    index('scheduled_polls_created_at_idx').on(t.createdAt),
     check('scheduled_polls_reason_check', inList(t.reason, POLL_REASONS)),
   ],
 );
