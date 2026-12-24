@@ -11,6 +11,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { connectionErrorLine, resetConnectionErrorStats, watchClient } from '../pipeline/core/checkout.ts';
 import { parsePurgeEnv, runPurge, type PurgeSummary } from '../pipeline/retention/index.ts';
 import { checkHost } from './ingest.ts';
 
@@ -42,11 +43,15 @@ export async function purge(env: Readonly<Record<string, string | undefined>>, i
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   let client: pg.Client | null = null;
+  resetConnectionErrorStats();
   try {
     const config = parsePurgeEnv(env);
     checkHost(config.databaseUrl, config.allowRemote);
     checkDirect(config.databaseUrl);
     client = new pg.Client({ connectionString: config.databaseUrl });
+    // A backend killed under the purge (it holds a session advisory lock across batches) would emit an unhandled `error` and crash the process: the listener records it, and the
+    // statement that was running (or the next one) rejects into the catch below, so the exit code is 1 and the line on stderr says so.
+    watchClient(client);
     await client.connect();
     const summary = await runPurge({
       client,
@@ -63,6 +68,8 @@ export async function purge(env: Readonly<Record<string, string | undefined>>, i
     return { code: 1, summary: null };
   } finally {
     await client?.end().catch(() => undefined);
+    const line = connectionErrorLine();
+    if (line !== null) stderr.write(`${line}\n`);
   }
 }
 

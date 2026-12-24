@@ -13,6 +13,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { watchClient } from '../pipeline/core/checkout.ts';
 import { parseContaminated } from '../eval/gold/contaminated.ts';
 import { parseRecords } from '../eval/gold/jsonl.ts';
 import { sampleCandidates, candidatesText, statsText, type CandidateRow, type SampleResult } from '../eval/gold/sample.ts';
@@ -32,6 +33,8 @@ export interface CandidatesIo {
 /** The open postings of the database with the board's ATS and slug: the columns the rules read and the posting's id in its ATS. Read-only. */
 export async function loadRows(databaseUrl: string, source: Source): Promise<CandidateRow[]> {
   const client = new pg.Client({ connectionString: databaseUrl });
+  // A backend killed under the read would emit an unhandled `error`: the listener records it, and the query that was running (or the next) rejects into the caller's error path.
+  watchClient(client);
   await client.connect();
   try {
     const result = await client.query<{

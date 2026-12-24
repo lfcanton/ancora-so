@@ -4,6 +4,7 @@
 // read only. Set REPORT_VOLUME_REPORT=<file> to write the measured numbers (time and plan outline of each statement) as JSON.
 import { writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { pinStatistics } from '../../db/testing/stats.ts';
 import { LABEL, AS_OF, createSnapshotRig, type SnapshotRig } from '../snapshot/testing/rig.ts';
 import { AMSTERDAM, BERLIN, LONDON, NEW_YORK } from '../snapshot/testing/rows.ts';
 import { MAX_STATEMENTS } from './constants.ts';
@@ -26,6 +27,7 @@ const PER_BOARD = 25;
 
 async function seed(): Promise<void> {
   const q = (text: string, values: unknown[] = []) => rig.session.query(text, values);
+  await pinStatistics(rig.session); // no autovacuum between the ANALYZE below and the plans and sizes the tests read (backlog 243 d, 244 k)
   const boards = VISIBLE / PER_BOARD;
   await q(`INSERT INTO companies (id, name, canonical_domain, industry) SELECT g, 'Company ' || g, 'c' || g || '.example', 'Fintech' FROM generate_series(1, $1) g`, [boards]);
   await q(
@@ -185,7 +187,22 @@ describe('the report at volume', () => {
   test('a repeat with the same clock gives the same input; the counts are the tables', async () => {
     const first = await loadReportInput(rig.session, { now: NOW });
     const second = await loadReportInput(rig.session, { now: NOW });
-    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+    // Every section but `retention` is equal byte for byte. `retention` (the `growth` figures, the biggest tables and the database size) reads row estimates and sizes from the live catalog,
+    // outside the read snapshot: any write or autovacuum between the two loads moves them (backlog 243 d). Its SHAPE is still compared: the same ok flags, the same keys at every level,
+    // the same tables in `growth` and the same capped host count (a count of rows, not an estimate).
+    const { retention: firstRetention, ...firstRest } = first;
+    const { retention: secondRetention, ...secondRest } = second;
+    expect(JSON.stringify(secondRest)).toBe(JSON.stringify(firstRest));
+    if (!firstRetention.ok || !secondRetention.ok) throw new Error('the retention section failed');
+    const shape = (section: typeof firstRetention.data) => ({
+      keys: Object.keys(section).sort(),
+      growthKeys: Object.keys(section.growth).sort(),
+      growthTables: section.growth.tables.map((table) => [table.name, Object.keys(table).sort()]),
+      robotsCacheHosts: section.growth.robotsCacheHosts,
+      biggestKeys: section.biggest.map((table) => Object.keys(table).sort()).slice(0, 1),
+      databaseBytesIsNumber: Number.isFinite(section.databaseBytes),
+    });
+    expect(shape(secondRetention.data)).toEqual(shape(firstRetention.data));
     if (!first.postings.ok || !first.fetches.ok || !first.boards.ok) throw new Error('a section failed');
     expect(first.postings.data.visible).toBe(VISIBLE);
     expect(first.postings.data.closedStillClosed.current).toBeGreaterThan(0);

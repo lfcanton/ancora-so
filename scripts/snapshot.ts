@@ -11,6 +11,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { attachPoolErrorHandler, connectionErrorLine, resetConnectionErrorStats } from '../pipeline/core/checkout.ts';
 import { buildGeneration, SnapshotError, type BuildReport } from '../pipeline/snapshot/index.ts';
 import { createFileStore } from '../pipeline/snapshot/fsStore.ts';
 import { checkHost } from './ingest.ts';
@@ -35,6 +36,7 @@ export async function snapshot(env: Readonly<Record<string, string | undefined>>
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   let pool: pg.Pool | null = null;
+  resetConnectionErrorStats();
   try {
     const databaseUrl = env.DATABASE_URL;
     if (databaseUrl === undefined || databaseUrl === '') throw new Error('DATABASE_URL is required');
@@ -42,7 +44,8 @@ export async function snapshot(env: Readonly<Record<string, string | undefined>>
     const dir = checkDirectory(env.SNAPSHOT_DIR ?? '');
     const batchSize = env.SNAPSHOT_BATCH_SIZE === undefined ? undefined : Number(env.SNAPSHOT_BATCH_SIZE);
     if (batchSize !== undefined && (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 20_000)) throw new Error('SNAPSHOT_BATCH_SIZE must be an integer from 1 to 20000');
-    pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
+    // An idle client whose backend dies emits `error` on the pool: recorded (the `pool_errors` line below), never an uncaught exception.
+    pool = attachPoolErrorHandler(new pg.Pool({ connectionString: databaseUrl, max: 2 }));
     const report = await buildGeneration({ db: pool, store: createFileStore(dir), clock: () => performance.now(), ...(batchSize === undefined ? {} : { options: { batchSize } }) });
     stdout.write(`${JSON.stringify(report)}\n`);
     return { code: 0, report };
@@ -52,6 +55,8 @@ export async function snapshot(env: Readonly<Record<string, string | undefined>>
     return { code: 1, report: null };
   } finally {
     await pool?.end().catch(() => undefined);
+    const line = connectionErrorLine();
+    if (line !== null) stderr.write(`${line}\n`);
   }
 }
 

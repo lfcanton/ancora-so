@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { loadPlaceIndex } from '../pipeline/classifier-guard/placeIndex.ts';
 import type { FetchLike } from '../pipeline/core/adapter.ts';
+import { attachPoolErrorHandler, connectionErrorLine, resetConnectionErrorStats } from '../pipeline/core/checkout.ts';
 import { createProductionDeps, parseIngestEnv, runShard, type RunSummary } from '../pipeline/runner/index.ts';
 import { assertLocalDatabaseUrl } from './local-url-guard.mjs';
 
@@ -44,10 +45,12 @@ export async function ingest(env: Readonly<Record<string, string | undefined>>, 
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   let pool: pg.Pool | null = null;
+  resetConnectionErrorStats();
   try {
     const config = parseIngestEnv(env);
     checkHost(config.databaseUrl, config.allowRemote);
-    pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+    // An idle client whose backend dies emits `error` on the pool: recorded (the `pool_errors` line below), never an uncaught exception that would lose every board in flight.
+    pool = attachPoolErrorHandler(new pg.Pool({ connectionString: config.databaseUrl, max: 10 }));
     const deps = createProductionDeps({ pool: pool as never, fetch: io.fetch ?? ((input, init) => fetch(input, init)), places: loadPlaceIndex() });
     const summary = await runShard(deps, { runId: config.runId, shardIndex: config.shardIndex, shardCount: config.shardCount, ...(io.signal === undefined ? {} : { signal: io.signal }) });
     stdout.write(`${JSON.stringify(summary)}\n`);
@@ -57,6 +60,8 @@ export async function ingest(env: Readonly<Record<string, string | undefined>>, 
     return { code: 1, summary: null };
   } finally {
     await pool?.end().catch(() => undefined);
+    const line = connectionErrorLine();
+    if (line !== null) stderr.write(`${line}\n`);
   }
 }
 

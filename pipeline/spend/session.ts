@@ -3,6 +3,8 @@
  * these shapes structurally. A POOL gives every call its own connection (that is what makes concurrent calls interleave in the database); a single SESSION runs one call at a time (a
  * per-session queue, so two parallel calls on one `pg.Client` never share a transaction).
  */
+import { withClient } from '../core/checkout.ts';
+
 export interface SpendSession {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
 }
@@ -53,32 +55,23 @@ async function inTransaction<T>(session: SpendSession, options: TransactOptions,
 /** One database transaction (BEGIN ... COMMIT, ROLLBACK on any error), rethrowing the work's error after the rollback. Callers turn every throw into a typed refusal. */
 export async function transact<T>(client: SpendClient, options: TransactOptions, work: (session: SpendSession) => Promise<T>): Promise<T> {
   if (isPool(client)) {
-    const session = await client.connect();
-    // pg-pool removes its own `error` listener while a client is checked out, so a backend that dies mid-transaction would emit an UNHANDLED `error` and crash the process. Listen for
-    // the whole checkout (removed in `finally`, after the release): the dead connection then surfaces through the query that was running (a typed `ledger_unavailable` upstream), and a
-    // client that emitted an error is destroyed on release, never reused.
-    const seen: { error: Error | null } = { error: null };
-    const onError = (error: Error): void => {
-      seen.error = error;
-    };
-    session.on?.('error', onError);
-    try {
+    // pg-pool removes its own `error` listener while a client is checked out, so a backend that dies mid-transaction would emit an UNHANDLED `error` and crash the process. The shared
+    // checkout (`core/checkout.ts`) listens for the whole span: the dead connection then surfaces through the query that was running (a typed `ledger_unavailable` upstream), and a
+    // client that emitted an error, or that could not roll back, is destroyed on release, never reused.
+    return withClient(client, async (session, guard) => {
       let outcome: Awaited<ReturnType<typeof inTransaction<T>>>;
       try {
         outcome = await inTransaction(session, options, work);
       } catch (error) {
-        session.release(error);
+        guard.markBroken();
         throw error;
       }
       if ('error' in outcome) {
-        session.release(outcome.broken || seen.error !== null ? outcome.error : undefined);
+        if (outcome.broken) guard.markBroken();
         throw outcome.error;
       }
-      session.release(seen.error ?? undefined);
       return outcome.value;
-    } finally {
-      session.removeListener?.('error', onError);
-    }
+    });
   }
   const previous = queues.get(client) ?? Promise.resolve();
   const turn = previous.then(

@@ -8,6 +8,7 @@ import pg from 'pg';
 import { migrateTo } from '../../../db/migrate.ts';
 import { seedReferenceData } from '../../../db/seed.ts';
 import { createTestDatabase, type TestDatabase } from '../../../db/testing/testDatabase.ts';
+import { attachPoolErrorHandler } from '../../core/checkout.ts';
 import { createMemoryStore, type SnapshotStore } from '../store.ts';
 import { buildGeneration, type BuildDeps } from '../build.ts';
 import type { BuildReport, SnapshotConn, SnapshotDb } from '../types.ts';
@@ -86,6 +87,9 @@ function countingDb(pool: pg.Pool, clock: () => string): CountingDb {
           return (await client.query(text, values)) as never;
         },
         release: (destroy) => client.release(destroy),
+        // the wrapper forwards the error events too, so the checkout guard of the builder listens on the REAL client
+        on: (event, listener) => client.on(event, listener),
+        removeListener: (event, listener) => client.removeListener(event, listener),
       };
     },
   };
@@ -114,7 +118,7 @@ export async function createSnapshotRig(): Promise<SnapshotRig> {
   const db = await createTestDatabase();
   const session = await db.connect();
   await migrateTo(session, 'latest');
-  const pool = new pg.Pool({ connectionString: db.url, max: 6 });
+  const pool = attachPoolErrorHandler(new pg.Pool({ connectionString: db.url, max: 6 }));
   let clock = AS_OF;
   const counted = countingDb(pool, () => clock);
 

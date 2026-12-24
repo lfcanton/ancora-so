@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { migrateTo } from '../../../db/migrate.ts';
 import { createTestDatabase, type TestDatabase } from '../../../db/testing/testDatabase.ts';
+import { attachPoolErrorHandler } from '../../core/checkout.ts';
 import { PRICE_TABLE, type PriceTable } from '../prices.ts';
 import type { GuardOptions } from '../reserve.ts';
 import type { ReserveRequest, SpendKind } from '../types.ts';
@@ -35,7 +36,7 @@ export async function createRig(poolSize = 8): Promise<SpendRig> {
   const db = await createTestDatabase();
   const session = await db.connect();
   await migrateTo(session, 'latest');
-  const pool = new pg.Pool({ connectionString: db.url, max: poolSize });
+  const pool = attachPoolErrorHandler(new pg.Pool({ connectionString: db.url, max: poolSize }));
   return {
     db,
     session,

@@ -11,6 +11,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { connectionErrorLine, resetConnectionErrorStats, watchClient } from '../pipeline/core/checkout.ts';
 import { MAX_BOARD_COST_FRACTION } from '../pipeline/runner/cost/constants.ts';
 import { DEFAULT_COSTS, estimateBoardCost } from '../pipeline/runner/cost/estimate.ts';
 import { parsePlanEnv } from '../pipeline/runner/cost/env.ts';
@@ -31,12 +32,13 @@ export async function planShardsCli(env: Readonly<Record<string, string | undefi
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   let client: pg.Client | null = null;
+  resetConnectionErrorStats();
   try {
     const config = parsePlanEnv(env);
     checkHost(config.databaseUrl, config.allowRemote);
     client = new pg.Client({ connectionString: config.databaseUrl });
-    // A backend killed while idle would otherwise emit an unhandled `error`; the next query surfaces it.
-    client.on('error', () => undefined);
+    // A backend killed while idle would otherwise emit an unhandled `error`; the next query surfaces it, and the listener records it (the `pool_errors` line).
+    watchClient(client);
     await client.connect();
     const now = config.now ?? (io.now ?? (() => new Date()))();
     let history;
@@ -61,6 +63,8 @@ export async function planShardsCli(env: Readonly<Record<string, string | undefi
     return { code: 1, plan: null };
   } finally {
     await client?.end().catch(() => undefined);
+    const line = connectionErrorLine();
+    if (line !== null) stderr.write(`${line}\n`);
   }
 }
 

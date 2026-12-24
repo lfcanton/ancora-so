@@ -3,6 +3,7 @@
  * small structural interfaces a `pg.Pool` satisfies, so a test can wrap one (count statements,
  * inject a failure) without a driver type in this folder.
  */
+import type { GuardableClient } from '../core/checkout.ts';
 import type { FetchClassification, FetchOutcome } from '../core/classifyFetch.ts';
 import type { FetchObservation, UnchangedPosting } from '../core/adapter.ts';
 import type { NormalizedPosting } from '../core/normalize.ts';
@@ -11,8 +12,8 @@ import type { EventCounts, LifecycleEvent, LifecycleMode } from '../lifecycle/ty
 import type { SchedulePolicy } from '../scheduling/policy.ts';
 import type { BoardPatchMeta } from './boardWrite.ts';
 
-/** What a pooled connection offers the commit. `pg.PoolClient` satisfies it. */
-export interface CommitClient {
+/** What a pooled connection offers the commit. `pg.PoolClient` satisfies it (its `error` events are guarded for the whole checkout: `core/checkout.ts`). */
+export interface CommitClient extends GuardableClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
   /** `true` destroys the connection instead of returning it to the pool. */
   release(destroy?: boolean): void;

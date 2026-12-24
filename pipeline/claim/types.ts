@@ -4,6 +4,7 @@
  * can wrap one and watch every statement.
  */
 import type { BoardRef } from '../core/adapter.ts';
+import type { GuardableClient } from '../core/checkout.ts';
 import { POLL_REASONS } from '../../db/schema/boards.ts';
 import type { ClaimPolicy } from './policy.ts';
 import type { SchedulePolicy } from '../scheduling/policy.ts';
@@ -11,8 +12,8 @@ import type { BoardState } from '../scheduling/types.ts';
 
 export { POLL_REASONS };
 
-/** What a pooled connection offers the claim. `pg.PoolClient` satisfies it. */
-export interface ClaimClient {
+/** What a pooled connection offers the claim. `pg.PoolClient` satisfies it (its `error` events are guarded for the whole checkout: `core/checkout.ts`). */
+export interface ClaimClient extends GuardableClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
   /** `true` destroys the connection instead of returning it to the pool. */
   release(destroy?: boolean): void;

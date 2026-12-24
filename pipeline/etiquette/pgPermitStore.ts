@@ -12,7 +12,8 @@
  * `hashtext` collisions only make two hosts share a lock (a little contention, never a wrong
  * answer).
  */
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import { withClient } from '../core/checkout.ts';
 import { assertPermitId, GAP_ID, PARK_ID, planAcquire, validDate, type PermitStore, type TryAcquireRequest, type TryAcquireResult } from './permitStore.ts';
 
 /** What the store needs from a pool: `pg.Pool` satisfies it. A pool, not one client: concurrent acquires need several connections. */
@@ -31,15 +32,14 @@ const ts = (ms: number): string => new Date(ms).toISOString();
 export function createPgPermitStore(pool: PgPoolLike): PermitStore {
   /** Runs `work` in one transaction holding the per-host advisory lock. */
   async function locked<T>(host: string, work: (query: Query) => Promise<T>): Promise<T> {
-    const client = await pool.connect();
-    // A connection whose BEGIN or ROLLBACK failed may still hold a transaction (and its advisory
-    // lock): it must not go back to the pool, so it is destroyed instead (backlog 172).
-    let broken = false;
-    try {
+    // The checkout carries an `error` listener (a backend killed while the advisory lock is held fails the running statement, never the process; the lock goes with the backend).
+    return withClient<PoolClient, T>(pool, async (client, guard) => {
+      // A connection whose BEGIN or ROLLBACK failed may still hold a transaction (and its advisory
+      // lock): it must not go back to the pool, so it is destroyed instead (backlog 172).
       try {
         await client.query('BEGIN');
       } catch (error) {
-        broken = true;
+        guard.markBroken();
         throw error;
       }
       try {
@@ -49,13 +49,11 @@ export function createPgPermitStore(pool: PgPoolLike): PermitStore {
         return result;
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {
-          broken = true;
+          guard.markBroken();
         });
         throw error;
       }
-    } finally {
-      client.release(broken);
-    }
+    });
   }
 
   return {

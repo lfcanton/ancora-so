@@ -35,6 +35,7 @@
  * injected `fenceClock`). Every statement is parameterised; column names come from `columns.ts`.
  */
 import type { FetchResult, UnchangedPosting } from '../core/adapter.ts';
+import { withClient } from '../core/checkout.ts';
 import { FETCH_OUTCOMES } from '../core/classifyFetch.ts';
 import { evaluateSuspect, type PreviousFetch } from '../acceptance/evaluateSuspect.ts';
 import { lifecycleMode } from '../lifecycle/mode.ts';
@@ -359,23 +360,20 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
  */
 export async function commitObservation(pool: CommitPool, input: CommitInput): Promise<CommitResult> {
   assertValidInput(input);
-  const client: CommitClient = await pool.connect();
-  // A connection whose BEGIN or ROLLBACK failed may still hold a transaction and the row lock: destroy it.
-  let broken = false;
-  const query: Query = (text, values) => client.query(text, values);
-  try {
+  // The checkout carries an `error` listener (a backend killed mid-transaction fails the running statement, never the process) and destroys a connection that emitted one.
+  return withClient<CommitClient, CommitResult>(pool, async (client, guard) => {
+    const query: Query = (text, values) => client.query(text, values);
     let result: CommitResult;
     try {
       result = await run(query, input);
       await client.query(result.status === 'committed' ? 'COMMIT' : 'ROLLBACK');
     } catch (error) {
+      // A connection whose BEGIN or ROLLBACK failed may still hold a transaction and the row lock: destroy it.
       await client.query('ROLLBACK').catch(() => {
-        broken = true;
+        guard.markBroken();
       });
       throw error;
     }
     return result;
-  } finally {
-    client.release(broken);
-  }
+  });
 }

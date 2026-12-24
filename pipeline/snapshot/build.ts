@@ -17,6 +17,7 @@
  */
 import { TAXONOMY, type Taxonomy } from '../../lib/taxonomy.ts';
 import { RECEIPT_TTL_MS, createManifestSchema, type KnownIdEntry, type ResultRow } from '../../lib/data/schema.ts';
+import { guardClient } from '../core/checkout.ts';
 import { DEFAULT_SCHEDULE_POLICY } from '../scheduling/policy.ts';
 import {
   CANDIDATE_MANIFEST,
@@ -137,6 +138,8 @@ export async function buildGeneration(deps: BuildDeps): Promise<BuildReport> {
   const batchSize = deps.options?.batchSize ?? DEFAULT_BATCH_SIZE;
   const started = clock();
   const conn = await db.connect();
+  // The connection holds the cut (a read-only snapshot transaction) across the whole build: its `error` events are guarded until the release, and one that emitted any is destroyed.
+  const guard = guardClient(conn);
   let destroy = false;
   try {
     const g = await nextGeneration(conn);
@@ -359,6 +362,7 @@ export async function buildGeneration(deps: BuildDeps): Promise<BuildReport> {
       policy: { activeLabel: cut.policy.label, activatedAt: cut.policy.activatedAt, lastActivationAt: cut.policy.lastActivationAt, fieldPolicyDigest: policyFile.field_policy_digest },
     };
   } finally {
-    conn.release(destroy);
+    if (destroy) guard.markBroken();
+    guard.release();
   }
 }

@@ -6598,3 +6598,128 @@ A short re-check by **Opus 5.5**, the same thread as the full check, after the o
 **Built:** cost model and bounded history query (437 ms to 1.5 ms), waves in `runShard`, `FetchContext.timeLeftMs` with a Workday slice and a Greenhouse polite stop, `npm run plan:shards`, simulation tests. **Open (backlog 245, Lead decision J129 f):** under the pessimistic estimate a never-fetched candidate rarely fits a wave (4 fetched in 10 days at worst case, 5,925 when the estimate is right): row D15c before D18. All costs are assumptions until the first real run. Times: not recorded from the thread list for this row (builder about 12:55 to 13:30 UTC, Opus about 13:30 to 15:00 UTC, approximate).
 
 **Amendments by the Lead:** C3 "Waves, cost model, class order and shard plan as built" (amendment bq) in `docs/contracts.md`; J129; backlog 245. Not edited: `docs/briefs/row-d4.md` and `row-d6.md` (historic briefs).
+
+## Row S241 (Checker, 2026-12-24)
+
+Fresh FULL check of row S241 (pool and client `error` listeners, backlog 241; test fixes 243 d and 244 k) by **Opus 5.5**, because Codex has no quota. The Builder was Sonnet 5.5, the same family, so I re-ran the inventory and every probe myself. No network request: every feed was the recorded samples behind a fake `fetch`. All probes and mutants ran in a scratch copy of the tree (in my scratchpad, `node_modules` symlinked), against ONE local Postgres I started from the repo's `.pgdata` (PID 1597) and stopped at the end. I dropped every `jb_test_*` database I created. PID 62673 and the svolta processes are other projects and were never touched. No process and no scratch file is left. The repo's `git status` is unchanged except for this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 249 files, 12,337 passed, 1 skipped, exit 0. No `CompaniesPageClient` failure this time, at a load average of 7 to 12 |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm run test:db` (full) | 61 files, 1,493 passed, exit 0, no flake (362 s) |
+| `grep -rn '\.connect()'` and `new pg.Pool` / `new pg.Client` over non-test code | inventory below |
+| Mutation runs: a no-listener twin of the helper swapped into ONE site at a time, then the kill tests of that site | table below |
+| Mutants of the helper itself: no pool handler; listener never removed | below |
+| Probe 1: the five recorded feeds through `runShard` with production deps (Postgres permits and robots cache), killed mid-board, before the board's COMMIT, mid-claim, and DURING a COMMIT (a deferred trigger sleeps 2 s at COMMIT) | below |
+| Probe 2: `ingest()` and `snapshot()` of `scripts/` in a real process (tsx), with a backend killed by a second connection | below |
+| `pipeline/report/volume.db.test.ts` and `pipeline/retention/volume.db.test.ts` 10 times each alone, then once each with a `VACUUM ANALYZE` loop on the test's own database | 10/10 and 10/10. Under the loop: report 3/3; retention 3/4 (see S241-1 e) |
+| `pipeline/runner/waves.db.test.ts` 10 times alone (load 23 to 30), then once with all of `pipeline/runner/` on 2 workers | 10/10; 130/130 |
+| `db/migrate.ts up` killed while it waits for its advisory lock, 3 times | exit 1, one line, no trace |
+
+### Inventory (re-run, not the Builder's)
+
+Pooled checkouts: `commitObservation`, `claimBoards`, `releaseLease` (`oneStatement`), `pgPermitStore.locked`, `runner/pool.ts` `pooledQuery`, runShard `settleMarked` and the cluster drain (all `withClient`); runShard `drainClassification`, runBoard `afterCommit`, `snapshot/build.ts` (all `guardClient`); spend `transact` (`withClient`). Pools: `scripts/ingest.ts:53` and `scripts/snapshot.ts:48` attach the pool handler, and so do the three test rigs. Bare clients: `purge`, `report`, `plan-shards` and `gold-candidates` use `watchClient`. Unguarded: `db/migrate.ts:223` and `db/seed.ts:46` (see S241-1 d), and `db/testing/*` (test only). `pgRobotsCacheStore` and other `pool.query` calls are guarded by pg-pool's own one-shot listener, and their late errors reach the pool handler. `lib/` and `app/` import no `pg`. No site is missed.
+
+### Real-data results
+
+- **Every kill test can fail, and it fails for the right reason.** I swapped `checkout.ts` for a twin with no per-checkout listener at ONE site at a time. Each test then failed with `probe.errors` non-empty, holding `terminating connection due to administrator command` and/or `Connection terminated unexpectedly`, the uncaught exception itself:
+
+  | Site without the listener | Failed |
+  |---|---|
+  | `commitObservation` | the 3 commit tests; runner "mid-commit" |
+  | `claimBoards` | the 2 claim tests; runner "claim of the first wave" |
+  | `releaseLease` | "releaseRunLeases killed between checkout and statement" |
+  | `pgPermitStore` | all 5, the lock waiter included |
+  | `snapshot/build.ts` | "between two batches" |
+  | `runShard` | "classification drain" only |
+  | `runBoard` | "post-commit phase" only |
+  | `transact` | F2 (test unchanged) |
+  | helper db test | "between statements", "listener count stays flat" |
+
+  Each runner test fails at its own site and only there.
+- **The pool handler is required, as the Builder says.** With `attachPoolErrorHandler` as a no-op, 4 cases fail with an uncaught exception: the "mid-statement" cases, the lock-wait cases and "an idle client". These are the cases that pass without the per-checkout listener. Each half of the design is covered by tests that fail without it. With the listener never removed, 4 unit tests fail (the 200-checkout leak test among them).
+- **The five recorded feeds, production deps, a backend killed:**
+
+  | Kill | Claimed | Committed | Failed | Identity | Leases | Pool after | Next shard |
+  |---|---|---|---|---|---|---|---|
+  | Mid-board (`INSERT INTO fetches`) | 5 | 4 | board 3 `board_threw` | holds | none held, `leasesUnreleased []` | 4 idle of 4 | 5/5 |
+  | Before the first board's COMMIT | 5 | 4 | 1 | holds | none | — | 5/5 |
+  | During a COMMIT (backend killed while COMMIT ran) | 5 | 4 | board 2 `board_threw` | holds | none | 3 idle of 3 | — |
+  | Mid-claim | throws "not queryable" | — | — | — | 0 held | 3 idle | 5/5 |
+
+  - Mid-board: board 3 has no fetch row and no posting.
+  - During a COMMIT: the transaction was rolled back (no fetch row), and the lease was released by the ledger.
+  - No uncaught exception in any of them.
+- **CLIs as processes.**
+  - `ingest()` killed mid-claim exits 1, stderr `ingest could not start: Client has encountered a connection error and is not queryable` plus `pool_errors=2 last="Connection terminated unexpectedly"`, no trace, 0 leases. Killed before the claim's COMMIT, the same with `pool_errors=1`.
+  - With the no-listener twin in `claimBoards`, the same process dies with `Unhandled 'error' event` and a stack trace. So the probe is real.
+  - `snapshot()` killed inside the cut exits 1: `snapshot failed: … not queryable` plus `pool_errors=2 …`, no trace.
+- **Pre-existing, NOT this row, the Lead's attention: no `scripts/*.ts` CLI loads with plain `node`.** This covers `npm run ingest`, `purge`, `report`, `plan:shards` and `gold:candidates`. `pipeline/runner/cost/load.ts:144` (`constructor(readonly limit: number)`, from D15b) is a TypeScript parameter property. Node's strip-only mode refuses it (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`) at load time, and every script reaches it through `scripts/ingest.ts`. I reproduced this on a clean export of HEAD, so it is not S241's. Vitest and `tsc` accept it, so no gate catches it. This is why I ran the process probes with tsx. Recommendation: a one-line fix row before D17, plus `erasableSyntaxOnly` in `tsconfig.json`, so that `typecheck` refuses the next one.
+- **243 d.** All 10 runs alone passed (load 23 to 30), and so did the run under a `VACUUM ANALYZE` loop (15 vacuums of the test's database). The test leaves out the whole `retention` section, not only `growth`. All three of its parts (`growth`, `biggest`, `databaseBytes`) are catalog reads outside the snapshot, so that is right. Every other section is still compared byte for byte (`report/volume.db.test.ts:193`).
+- **244 k.**
+  - 10 runs alone passed, under a load average of 25 to 33: the condition in which it failed once.
+  - The `seq_scan` counter assertion is kept unchanged (`retention/volume.db.test.ts:247`), so the test still proves an index probe, not a scan. What is new:
+    - autovacuum is off for the test's own database (`:50`);
+    - an `ANALYZE` runs right before the run;
+    - an EXPLAIN pre-check (`:208`) fails with the plan outline instead of a counter.
+  - The root cause is still unproven. But both plausible causes (an autoanalyze that changes the plan mid-purge, and statistics a worker rewrote) can no longer happen inside the test, so this removes the flake rather than hiding it.
+  - Under my manual VACUUM loop the 244 k test passed. D19-3 in the same file failed (S241-1 e).
+- **waves.db.test.ts.** 10 of 10 alone, and the whole runner folder under load passed. I read every `finally` on the new paths:
+  - each guard is created right after its `connect`, with no statement that can throw before its `try`;
+  - each `release` is in a `finally`;
+  - `guard.release` is idempotent, and pg-pool's double-release throw cannot be reached, because no site calls `client.release` itself any more.
+
+  I found no leaked checkout. The Builder's failure ("60 s timeout, then `idleCount === totalCount`") is what a timed-out test looks like: its run is still in flight when `afterEach` reads the pool.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| S241-1 | should (grouped) | see the list | Eight items, none breaks a guarantee. |
+
+**S241-1, the grouped should:**
+
+- a. **`pool_errors` over-counts.** One killed backend counts 1 or 2: pg emits `error` for the FATAL message and again for the socket's end, and both reach the guard or, after the release, the pool handler. I saw `pool_errors=2` for a single kill. It masks nothing; it overstates. Say "connection errors" in the line, or count each client once.
+- b. **`pool_errors` reaches stderr only, never the exit code or the summary.** This is the brief's design, and it hides no failure: a checked-out death surfaces as the running query's rejection (a failed board, a phase issue, a failed repair, or the run's exit 1). But a mid-claim kill prints `ingest could not start:` for a run that had started, and the message is the second error ("not queryable"); the cause is only on the `pool_errors` line. The wording is pre-existing.
+- c. **No kill test for `settleMarked`, the cluster drain (`runShard.ts:132`, `:253`) or `pooledQuery`.** Removing their listener goes unnoticed. The code is the same helper and `pooledQuery` is one statement, so the risk is low. One runner test with a marked company would close it.
+- d. **`db/migrate.ts:223` and `db/seed.ts:46` stay unguarded** (the Builder said so). A kill while the client sits between statements can crash the CLI with a trace. A kill mid-statement exits 1 cleanly (3 of 3). Either way the transaction rolls back, the exit is non-zero, and no in-flight work is lost. Use `watchClient` when they are next touched.
+- e. **Under a manual concurrent `VACUUM ANALYZE` loop, D19-3** (`retention/volume.db.test.ts:286`) failed with `received "undefined"`. After a vacuum the host-count plan had no `Seq Scan` node, and the test assumes one. This input is synthetic: autovacuum is now off there, and no real run vacuums by hand. The test should accept any scan node under the `Limit`.
+- f. **244 k: the pinned test no longer exercises a production autovacuum mid-purge.** That is a performance question (a plan may flip to a scan on a shrunken table), not a correctness one. Accepted as a test-isolation choice.
+- g. **243 d compares only the first `biggest` entry's keys,** not the table names or how many there are. That is right for estimates; note it in the comment.
+- h. **The helper allows `on`/`removeListener` to be absent** (`checkout.ts:117`): a fake without them is silently unguarded. Every real `pg` client has them, and the rigs forward them, so this is test-only.
+
+### Checked and fine
+
+- **The helper's shape.** `withClient` (a callback) is used where a connect failure is the work's failure. `guardClient` (a disposer) is used where the site turns a connect failure into its own typed issue. No site holds a connection longer or across anything new: each span is statement for statement what it was, and no sleep or network call was moved inside a checkout.
+- **Semantics per site.** ROLLBACK paths, `markBroken` on a failed BEGIN or ROLLBACK, `RESET lock_timeout` in the `finally`, typed returns and phase issues are all unchanged. `pooledQuery` still destroys only on `isConnectionError`, or on an emitted error.
+- **Destroyed, never reused.** A client that emitted an error is released with `true`, and pg-pool removes a client that is not queryable anyway. `totalCount` drops to 0 after a kill (`checkout.db.test.ts`).
+- **Listener leak.** One add and one remove per checkout on success, throw, rollback failure and abort (unit test over 200 checkouts; the listener count stays flat over real kills). The removal comes after the release, so a late error goes to pg-pool's idle listener and then to the pool handler.
+- **No double handling that hides an error.** The guard and the pool handler only record. The error reaches the caller through the query.
+- **`transact`.** Its F2 test is unchanged and green. The release values are equivalent (an error object or `true` both destroy). F2 still passes when I remove the pool handler the Builder added to the spend rig, so the rig change does not prop it up. And F2 fails without the listener.
+- **D15a and D15b guarantees.** The identity holds in every probe and kill test. One terminal state per board. No lease is left after a mid-board or mid-commit kill: the ledger releases it, and nothing half-committed remains. The full `test:db` is green, `runShard.db.test.ts` and `fixRound` included.
+- **`neutral.test.ts`.** Each scan admits exactly one file outside its folder: snapshot's allow-list and spend's one exception, `core/checkout.ts`. A negative case proves that another `core` file is still refused, and `checkout.ts` imports nothing.
+- **Bare clients in `report` and `plan-shards`.** Swapping `on('error', () => undefined)` for `watchClient` is right for a single unpooled client. It now records the error instead of dropping it, and the next query still rejects into the script's own catch.
+
+### Verdict
+
+**ACCEPTED** under J117. No must:
+- every connection site that holds a client across statements is guarded;
+- each kill test fails with an uncaught exception without its own site's listener;
+- a dead client is never reused, and no listener leaks;
+- no site's semantics changed, and the D15a/D15b identity holds under real kills;
+- `transact` and its test are intact, and every gate is green.
+
+S241-1 goes to the backlog. **For the Lead, separately:** the pre-existing D15b defect (`cost/load.ts:144` stops every `node scripts/*.ts` CLI from loading) needs its own small fix row before D17.
+
+## Row S241 (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J130** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder: Sonnet 5.5 (about 16:00 to 16:50 UTC; check about 16:55 to 17:35 UTC, approximate).
+
+**Built:** one shared helper `pipeline/core/checkout.ts` (`withClient`, `guardClient`, `attachPoolErrorHandler`, `watchClient`) used at every connection site that holds a client across statements (commit, claim, release, runner, permit store, snapshot, spend `transact`), pool and client handlers in the CLI scripts (`pool_errors=<n>` on stderr only when something was recorded; no summary key, no contract change), seven kill-a-backend test files (the Checker proved each fails with an uncaught exception when its own site loses its listener), `pinStatistics` for the two volume tests (243 d, 244 k). Full `test:db` 1,493 tests green.
+
+**Open:** backlog 246 (S241-1 a to h, grouped shoulds); **backlog 247 (a D15b defect found by the Checker, fixed first in row D15c): no `scripts/*.ts` CLI loads with plain `node`** because of a TypeScript parameter property at `pipeline/runner/cost/load.ts:144`; no gate caught it. Unproven: real Neon and its pooler, a TLS or network drop (not a server-side terminate), a kill during the `COMMIT` acknowledgement. No contract amendment.

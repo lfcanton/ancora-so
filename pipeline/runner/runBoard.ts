@@ -26,6 +26,7 @@
  */
 import { observe } from '../core/adapter.ts';
 import { classifyFetch } from '../core/classifyFetch.ts';
+import { guardClient } from '../core/checkout.ts';
 import { normalizePosting } from '../core/normalize.ts';
 import { validatePostings } from '../core/validate.ts';
 import { boardRefOf } from '../claim/types.ts';
@@ -267,6 +268,8 @@ async function afterCommit(deps: RunnerDeps, run: RunContext, board: ClaimedBoar
   } catch (error) {
     return { ...report, phaseIssues: [{ phase: 'post_commit', kind: 'post_commit_failed', message: describeError(error).message }] };
   }
+  // A backend killed during the phase fails the running statement (a phase issue), never the process; a connection that emitted an `error` is destroyed on release.
+  const guard = guardClient(client);
   let broken = false; // destroy the connection at release
   let dead = false; // do not use it again in this phase
   let classification: ClassificationReport | null = null;
@@ -324,7 +327,8 @@ async function afterCommit(deps: RunnerDeps, run: RunContext, board: ClaimedBoar
     } catch {
       broken = true;
     }
-    client.release(broken);
+    if (broken) guard.markBroken();
+    guard.release();
   }
   return { ...report, classification, clusters, phaseIssues: issues };
 }

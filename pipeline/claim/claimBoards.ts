@@ -36,6 +36,7 @@
  * Not built here (declared): the runner (D15a), the matrix workflow (D15b), recheck prioritisation
  * (D18), purging old `scheduled_polls` (D19).
  */
+import { withClient } from '../core/checkout.ts';
 import { DEFAULT_SCHEDULE_POLICY } from '../scheduling/policy.ts';
 import { BOARD_TIERS, type BoardState } from '../scheduling/types.ts';
 import { buildDueQuery } from './dueSql.ts';
@@ -222,23 +223,20 @@ export async function claimBoards(pool: ClaimPool, input: ClaimInput): Promise<C
   assertValidInput(input, claimPolicy.shardCount, maxBoards);
   if (maxBoards === 0) return [];
 
-  const client: ClaimClient = await pool.connect();
-  // A connection whose BEGIN or ROLLBACK failed may still hold a transaction and its row locks: destroy it.
-  let broken = false;
-  const query: Query = (text, values) => client.query(text, values);
-  try {
+  // The checkout carries an `error` listener (a backend killed mid-claim fails the running statement, never the process) and destroys a connection that emitted one.
+  return withClient<ClaimClient, ClaimedBoard[]>(pool, async (client, guard) => {
+    const query: Query = (text, values) => client.query(text, values);
     let boards: ClaimedBoard[];
     try {
       boards = await run(query, { ...input, claimPolicy }, maxBoards);
       await client.query('COMMIT');
     } catch (error) {
+      // A connection whose BEGIN or ROLLBACK failed may still hold a transaction and its row locks: destroy it.
       await client.query('ROLLBACK').catch(() => {
-        broken = true;
+        guard.markBroken();
       });
       throw error;
     }
     return boards;
-  } finally {
-    client.release(broken);
-  }
+  });
 }

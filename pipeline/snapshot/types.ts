@@ -2,6 +2,7 @@
  * Shapes of the snapshot builder (row D14a). No `pg` import: a connection is the small structural interface a `pg.Pool` client satisfies (the convention of the
  * commit, the claim, the rollout and the runner).
  */
+import type { GuardableClient } from '../core/checkout.ts';
 import type { SchedulePolicy } from '../scheduling/policy.ts';
 
 /** One row of `visible_postings` as the cut reads it: ids are decimal text (a `bigint` never becomes a number), instants are ISO text in UTC with milliseconds. */
@@ -120,7 +121,7 @@ export interface HealthSource {
 }
 
 /** A connection of a pool. */
-export interface SnapshotConn {
+export interface SnapshotConn extends GuardableClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
   release(destroy?: boolean): void;
 }

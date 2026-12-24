@@ -16,6 +16,7 @@
  * The commit releases the lease itself (`releaseLease: true` in D5b); these are for the boards a
  * run claimed but never committed. Board ids are the claim's domain (`boardId.ts`).
  */
+import { withClient } from '../core/checkout.ts';
 import { assertBoardId } from './boardId.ts';
 import { InvalidClaimInputError } from './errors.ts';
 import type { ClaimClient, ClaimPool } from './types.ts';
@@ -24,14 +25,8 @@ const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a
 const CLEAR = 'lease_owner = NULL, lease_token = NULL, lease_until = NULL';
 
 async function oneStatement(pool: ClaimPool, text: string, values: unknown[]): Promise<number> {
-  const client: ClaimClient = await pool.connect();
-  // A statement that failed leaves the connection usable (no transaction was opened), so it goes back to the pool.
-  try {
-    const result = await client.query(text, values);
-    return result.rowCount ?? 0;
-  } finally {
-    client.release();
-  }
+  // A statement that failed leaves the connection usable (no transaction was opened), so it goes back to the pool; one that emitted an `error` (its backend died) is destroyed.
+  return withClient<ClaimClient, number>(pool, async (client) => (await client.query(text, values)).rowCount ?? 0);
 }
 
 /** Frees the board's lease when `token` is still the one on the row. True when it did, false when the lease was not the caller's (or already free). */

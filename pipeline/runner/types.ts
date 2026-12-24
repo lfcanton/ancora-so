@@ -3,6 +3,7 @@
  * the claim and the rollout), and every external thing the runner touches (the clock, the network, the permits, the robots gate, the adapters, the signals)
  * arrives through `RunnerDeps`.
  */
+import type { GuardableClient } from '../core/checkout.ts';
 import type { Adapter, FetchLike, HostPermits, RobotsGate } from '../core/adapter.ts';
 import type { FetchOutcome, Reason } from '../core/classifyFetch.ts';
 import type { ClaimClock, ClaimedBoard, ClaimInput, ClaimPool } from '../claim/types.ts';
@@ -16,7 +17,7 @@ import type { CostDefaults } from './cost/estimate.ts';
 import type { DispatchGuard } from './deadline.ts';
 
 /** What the runner takes of the database: connections. A `pg.Pool` satisfies it. Satisfies `ClaimPool` and `CommitPool` too. */
-export interface RunnerClient {
+export interface RunnerClient extends GuardableClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount: number | null }>;
   /** `true` destroys the connection instead of returning it to the pool. */
   release(destroy?: boolean): void;

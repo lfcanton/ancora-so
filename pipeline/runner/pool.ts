@@ -1,4 +1,5 @@
 /** Small helpers over the structural pool (row D15a): a one-statement query that never holds a connection across an await of anything else. */
+import { withClient } from '../core/checkout.ts';
 import type { RunnerPool } from './types.ts';
 
 export interface QueryDb {
@@ -9,16 +10,14 @@ export interface QueryDb {
 export function pooledQuery(pool: RunnerPool): QueryDb {
   return {
     async query(text, values) {
-      const client = await pool.connect();
-      let broken = false;
-      try {
-        return await client.query(text, values);
-      } catch (error) {
-        broken = isConnectionError(error);
-        throw error;
-      } finally {
-        client.release(broken);
-      }
+      return withClient(pool, async (client, guard) => {
+        try {
+          return await client.query(text, values);
+        } catch (error) {
+          if (isConnectionError(error)) guard.markBroken();
+          throw error;
+        }
+      });
     },
   };
 }

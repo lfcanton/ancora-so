@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTo } from '../../db/migrate.ts';
+import { pinStatistics } from '../../db/testing/stats.ts';
 import { createTestDatabase, type TestDatabase } from '../../db/testing/testDatabase.ts';
 import {
   CLOSED_POSTINGS_DELETE_SQL,
@@ -44,6 +45,9 @@ afterAll(async () => {
 
 async function seed(): Promise<void> {
   const q = (text: string, values: unknown[] = []) => session.query(text, values);
+  // No autovacuum or autoanalyze may rewrite the statistics, the visibility map or the sizes between the ANALYZE below and the plans and `seq_scan` counters the tests read: under load
+  // (a full `test:db` run) a worker that reached this database mid-test made the sequential-scan assertion for `scheduled_polls` fail once (backlog 244 k).
+  await pinStatistics(session);
   await q(`INSERT INTO role_taxonomy (family, role, enabled) VALUES ('design', 'product', true)`);
   await q(`INSERT INTO companies (id, name, canonical_domain) SELECT g, 'Company ' || g, 'c' || g || '.example' FROM generate_series(1, 200) g`);
   await q(`INSERT INTO boards (id, company_id, ats, slug, host, tier, created_at) SELECT g, g, 'greenhouse', 'b' || g, 'boards-api.greenhouse.io', 'active', '2026-01-01T00:00:00Z' FROM generate_series(1, 200) g`);
@@ -198,6 +202,11 @@ describe('(C) the purge at volume', () => {
     };
     expect(expected.closed).toBe(15_000);
     for (const value of Object.values(expected)) expect(value).toBeGreaterThanOrEqual(1_000);
+    // The statistics this run plans with are pinned right here: the purge has not started, the tables are full, and the plan of the poll batch is checked below against this ANALYZE
+    // (it is the same statement the run sends); a plan that is not an index plan fails with its outline, not with a counter.
+    await session.query('ANALYZE');
+    const pollPlan = await explain(SCHEDULED_POLLS_BATCH_SQL, [iso(7 * DAY_MS), BATCH]);
+    if (seqScans(pollPlan.plan).length > 0) throw new Error(`scheduled_polls: the batch plan before the run is not an index plan: ${outline(pollPlan.plan)}`);
     await session.query('SELECT pg_stat_force_next_flush()');
     const before = await seq();
     const timings: Record<string, number> = {};

@@ -23,6 +23,7 @@
 import { claimBoards } from '../claim/claimBoards.ts';
 import type { ClaimedBoard } from '../claim/types.ts';
 import { makeClaimPolicy } from '../claim/policy.ts';
+import { guardClient, withClient } from '../core/checkout.ts';
 import { FIELD_RULES_VERSION } from '../rollout/version.ts';
 import { findGapBoards, sweepBoard } from './classification.ts';
 import { drainOwed, markedAmong, recomputeAndSettle } from './clusters.ts';
@@ -88,6 +89,8 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
       repairs.failed += 1;
       return;
     }
+    // A backend killed while the drain holds the connection fails the running statement (a repair that failed), never the process; that connection is destroyed.
+    const guard = guardClient(client);
     let broken = false;
     try {
       await client.query(`SET lock_timeout = ${Math.max(1, Math.min(budgetEndsAt.getTime() - deps.clock().getTime(), MAX_LOCK_WAIT_MS))}`);
@@ -113,7 +116,8 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
       } catch {
         broken = true;
       }
-      client.release(broken);
+      if (broken) guard.markBroken();
+      guard.release();
     }
   };
 
@@ -125,31 +129,29 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
   /** The cluster recompute of the marked companies among the boards of one wave: FIRST, before its pool (D15a-3). */
   const settleMarked = async (boards: readonly ClaimedBoard[]): Promise<void> => {
     if (boards.length === 0 || signal.aborted || spent()) return;
-    const client = await deps.pool.connect();
-    let broken = false;
-    try {
-      const marked = await markedAmong(client, [...new Set(boards.map((board) => board.companyId))]);
-      for (const companyId of marked) {
-        if (signal.aborted || spent()) break;
-        const outcome = await recomputeAndSettle(client, companyId, {
-          fieldsVersion: FIELD_RULES_VERSION,
-          budgetLeftMs,
-          ...(deps.hooks?.recompute === undefined ? {} : { recompute: deps.hooks.recompute }),
-        });
-        if (outcome.recomputed) repair.recomputed += 1;
-        repair.deferred += outcome.deferred;
-        if (outcome.failed) repair.failed += 1;
-        if (outcome.broken === true) {
-          broken = true; // the session's lock_timeout could not be put back: this connection is destroyed, not returned
-          break;
+    await withClient(deps.pool, async (client, guard) => {
+      try {
+        const marked = await markedAmong(client, [...new Set(boards.map((board) => board.companyId))]);
+        for (const companyId of marked) {
+          if (signal.aborted || spent()) break;
+          const outcome = await recomputeAndSettle(client, companyId, {
+            fieldsVersion: FIELD_RULES_VERSION,
+            budgetLeftMs,
+            ...(deps.hooks?.recompute === undefined ? {} : { recompute: deps.hooks.recompute }),
+          });
+          if (outcome.recomputed) repair.recomputed += 1;
+          repair.deferred += outcome.deferred;
+          if (outcome.failed) repair.failed += 1;
+          if (outcome.broken === true) {
+            guard.markBroken(); // the session's lock_timeout could not be put back: this connection is destroyed, not returned
+            break;
+          }
         }
+      } catch {
+        guard.markBroken();
+        repair.failed += 1;
       }
-    } catch {
-      broken = true;
-      repair.failed += 1;
-    } finally {
-      client.release(broken);
-    }
+    });
   };
 
   const stopReason = (): string | null => {
@@ -248,31 +250,29 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     // 5. the repair of what this shard owes, with whatever budget is left
     await drainClassification();
     if (stopReason() === null && options.clusterDrainLimit > 0) {
-      const client = await deps.pool.connect();
-      let broken = false;
-      try {
-        const owed = await drainOwed(client, { fieldsVersion: FIELD_RULES_VERSION, shardCount: input.shardCount, shardIndex: input.shardIndex, limit: options.clusterDrainLimit });
-        for (const companyId of owed) {
-          if (stopReason() !== null) break;
-          const outcome = await recomputeAndSettle(client, companyId, {
-            fieldsVersion: FIELD_RULES_VERSION,
-            budgetLeftMs,
-            ...(deps.hooks?.recompute === undefined ? {} : { recompute: deps.hooks.recompute }),
-          });
-          if (outcome.recomputed) repair.recomputed += 1;
-          repair.deferred += outcome.deferred;
-          if (outcome.failed) repair.failed += 1;
-          if (outcome.broken === true) {
-            broken = true; // the session's lock_timeout could not be put back: this connection is destroyed, not returned
-            break;
+      await withClient(deps.pool, async (client, guard) => {
+        try {
+          const owed = await drainOwed(client, { fieldsVersion: FIELD_RULES_VERSION, shardCount: input.shardCount, shardIndex: input.shardIndex, limit: options.clusterDrainLimit });
+          for (const companyId of owed) {
+            if (stopReason() !== null) break;
+            const outcome = await recomputeAndSettle(client, companyId, {
+              fieldsVersion: FIELD_RULES_VERSION,
+              budgetLeftMs,
+              ...(deps.hooks?.recompute === undefined ? {} : { recompute: deps.hooks.recompute }),
+            });
+            if (outcome.recomputed) repair.recomputed += 1;
+            repair.deferred += outcome.deferred;
+            if (outcome.failed) repair.failed += 1;
+            if (outcome.broken === true) {
+              guard.markBroken(); // the session's lock_timeout could not be put back: this connection is destroyed, not returned
+              break;
+            }
           }
+        } catch {
+          guard.markBroken();
+          repair.failed += 1;
         }
-      } catch {
-        broken = true;
-        repair.failed += 1;
-      } finally {
-        client.release(broken);
-      }
+      });
     }
   } catch (error) {
     failure = error;

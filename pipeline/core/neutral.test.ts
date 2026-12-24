@@ -1150,6 +1150,7 @@ describe('pipeline/snapshot (D14a) is pure where it says so and pg-free everywhe
     join(FIELDS, 'confidence.ts'),
     join(FIELDS, 'location/countryTable.ts'),
     join(SCHEDULING, 'policy.ts'),
+    join(CORE, 'checkout.ts'), // the shared checkout guard (S241): types and an `error` listener, no I/O of its own
   ];
   const NODE_IMPORTS: Record<string, readonly string[]> = { 'canonical.ts': ['node:crypto'], 'fsStore.ts': ['node:fs/promises', 'node:path'], 'sidecar.ts': ['zod'] };
   const own = sourceFilesOf(SNAPSHOT).filter((file) => !relative(SNAPSHOT, file).split('\\').join('/').startsWith('testing/'));
@@ -1226,7 +1227,9 @@ describe('pipeline/spend (D12) is pure where it says so and pg-free everywhere',
   const names = own.map((file) => relative(SPEND, file).split('\\').join('/'));
   const spendProblem = (file: string, name: string): string | null => {
     if (!name.startsWith('.')) return `${name} is not allowed in pipeline/spend`;
-    return relative(SPEND, join(file, '..', name)).startsWith('..') ? `${name} leaves pipeline/spend` : null;
+    const target = join(file, '..', name);
+    if (target === join(CORE, 'checkout.ts')) return null; // the shared checkout guard (S241): types and an `error` listener, no I/O of its own
+    return relative(SPEND, target).startsWith('..') ? `${name} leaves pipeline/spend` : null;
   };
 
   test('the scan covers the files of the row', () => {
@@ -1263,6 +1266,8 @@ describe('pipeline/spend (D12) is pure where it says so and pg-free everywhere',
     expect(spendProblem(join(SPEND, 'reserve.ts'), 'node:crypto')).toMatch(/not allowed/);
     expect(spendProblem(join(SPEND, 'reserve.ts'), '../../db/schema/spend.ts')).toMatch(/leaves pipeline\/spend/);
     expect(spendProblem(join(SPEND, 'reserve.ts'), './money.ts')).toBeNull();
+    expect(spendProblem(join(SPEND, 'reserve.ts'), '../core/checkout.ts')).toBeNull(); // the ONE file outside the folder (S241)
+    expect(spendProblem(join(SPEND, 'reserve.ts'), '../core/normalize.ts')).toMatch(/leaves pipeline\/spend/);
     expect(findImpurities(ts.createSourceFile('x.ts', 'new Date(); Date.now(); process.env.A; randomUUID(); setTimeout(f, 1);', ts.ScriptTarget.ES2022, true))).toEqual(
       expect.arrayContaining(['new Date()', 'Date.now', 'process.env', 'randomUUID', 'setTimeout']),
     );

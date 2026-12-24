@@ -7,6 +7,7 @@ import pg from 'pg';
 import { migrateTo } from '../../../db/migrate.ts';
 import { seedReferenceData } from '../../../db/seed.ts';
 import { createTestDatabase, type TestDatabase } from '../../../db/testing/testDatabase.ts';
+import { attachPoolErrorHandler } from '../../core/checkout.ts';
 import { fakeClock, fakeFetch, fakePermits, fakeRobots, type FakeClock, type FakePermits, type FakeRoute } from '../../core/fakes.ts';
 import type { RobotsGate } from '../../core/adapter.ts';
 import { createHostBreaker } from '../../etiquette/breaker.ts';
@@ -62,6 +63,9 @@ function countingPool(pool: pg.Pool): CountingPool {
           return (await client.query(text, values)) as never;
         },
         release: (destroy) => client.release(destroy),
+        // the wrapper forwards the error events too, so the checkout guards of the runner listen on the REAL client
+        on: (event, listener) => client.on(event, listener),
+        removeListener: (event, listener) => client.removeListener(event, listener),
       };
     },
   };
@@ -101,7 +105,7 @@ export async function createRig(): Promise<Rig> {
   const db = await createTestDatabase();
   const session = await db.connect();
   await migrateTo(session, 'latest');
-  const pool = new pg.Pool({ connectionString: db.url, max: 6 });
+  const pool = attachPoolErrorHandler(new pg.Pool({ connectionString: db.url, max: 6 }));
   const counted = countingPool(pool);
   const clock = fakeClock(T0);
   const routes: Record<string, FakeRoute | readonly FakeRoute[]> = {};

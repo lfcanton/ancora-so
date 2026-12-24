@@ -13,6 +13,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { connectionErrorLine, resetConnectionErrorStats, watchClient } from '../pipeline/core/checkout.ts';
 import { generateReport, parseReportEnv, renderMarkdown, type WeeklyReport } from '../pipeline/report/index.ts';
 import { checkHost } from './ingest.ts';
 
@@ -28,12 +29,13 @@ export async function report(env: Readonly<Record<string, string | undefined>>, 
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   let client: pg.Client | null = null;
+  resetConnectionErrorStats();
   try {
     const config = parseReportEnv(env, args);
     checkHost(config.databaseUrl, config.allowRemote);
     client = new pg.Client({ connectionString: config.databaseUrl });
-    // A backend killed while idle would otherwise emit an unhandled `error`; the next query surfaces it.
-    client.on('error', () => undefined);
+    // A backend killed while idle would otherwise emit an unhandled `error`; the next query surfaces it, and the listener records it (the `pool_errors` line).
+    watchClient(client);
     await client.connect();
     const built = await generateReport(client, { now: config.now ?? (io.now ?? (() => new Date()))(), monthlyCostEur: config.monthlyCostEur });
     stdout.write(config.json ? `${JSON.stringify(built)}\n` : renderMarkdown(built));
@@ -43,6 +45,8 @@ export async function report(env: Readonly<Record<string, string | undefined>>, 
     return { code: 1, report: null };
   } finally {
     await client?.end().catch(() => undefined);
+    const line = connectionErrorLine();
+    if (line !== null) stderr.write(`${line}\n`);
   }
 }
 
