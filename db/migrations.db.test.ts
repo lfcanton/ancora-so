@@ -16,6 +16,7 @@ import { createTestDatabase, failure, type TestDatabase } from './testing/testDa
 import { LIMITS, rawPostingSchema, salarySchema, SALARY_PERIODS } from '../pipeline/core/rawPosting.ts';
 import { loadKnownPostings } from '../pipeline/commit/knownPostings.ts';
 import { ATS_REVISION_BLANK_PATTERN, LOCATIONS_RAW_MAX, REQUISITION_ID_MAX, TEAM_RAW_MAX } from './schema/postings.ts';
+import { SALARY_PERIODS as SCHEMA_SALARY_PERIODS } from './schema/classifications.ts';
 import { readFileSync } from 'node:fs';
 
 const migrations = listMigrations();
@@ -761,5 +762,69 @@ describe('0007 identity columns on a populated database (D9a)', () => {
       await set('salary', 'jsonb', JSON.stringify(pay));
       expect((await client.query(`SELECT salary FROM postings WHERE id = 1`)).rows[0].salary).toEqual(pay);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// D10b: 0008 classifications_salary_period_check holds `week` (backlog 217; contract C6)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0008 salary period week on a populated database (D10b)', () => {
+  const id8 = '0008_classifications_salary_period_week';
+  const previous = '0007_postings_identity_columns';
+
+  test('up: every stored pay survives, the check is validated and holds week', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    await populate[previous](client);
+    // Before: week is refused by the old check.
+    await expect(client.query(`UPDATE classifications SET salary_period = 'week' WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'classifications_salary_period_check' });
+    await migrateTo(client, id8);
+    await client.query(`UPDATE classifications SET salary_period = 'week', salary_min = 800, salary_max = 1000 WHERE id = 1`);
+    expect((await client.query(`SELECT salary_period FROM classifications WHERE id = 1`)).rows).toEqual([{ salary_period: 'week' }]);
+  });
+
+  test('down: a row without a weekly pay is untouched, the old check is back and refuses week', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    await populate[previous](client);
+    await migrateTo(client, id8);
+    const before = await tableDigests(client);
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id8]);
+    expect(await tableDigests(client)).toEqual(before);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    await expect(client.query(`UPDATE classifications SET salary_period = 'week' WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'classifications_salary_period_check' });
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'classifications_salary_period_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
+  });
+
+  test('down: the whole structured pay of a weekly row is cleared (no conversion), no other row or column is touched, and up again restores the check', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    await populate[previous](client);
+    await migrateTo(client, id8);
+    await client.query(`UPDATE classifications SET salary_period = 'week', salary_min = 800, salary_max = 1000, salary_currency = 'EUR' WHERE id = 1`);
+    const others = await client.query(`SELECT id::text, salary_min, salary_max, salary_currency, salary_period, seniority, work_mode, role FROM classifications WHERE id <> 1 ORDER BY id`);
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id8]);
+    const row = await client.query(`SELECT salary_min, salary_max, salary_currency, salary_period, seniority, work_mode, role, field_meta FROM classifications WHERE id = 1`);
+    expect(row.rows[0]).toMatchObject({ salary_min: null, salary_max: null, salary_currency: null, salary_period: null, seniority: 'senior', work_mode: 'hybrid', role: 'product' });
+    expect((await client.query(`SELECT id::text, salary_min, salary_max, salary_currency, salary_period, seniority, work_mode, role FROM classifications WHERE id <> 1 ORDER BY id`)).rows).toEqual(others.rows);
+    await migrateTo(client, id8);
+    await client.query(`UPDATE classifications SET salary_period = 'week' WHERE id = 1`);
+  });
+
+  test('the schema and the migration say the same: SALARY_PERIODS holds week, the SQL lists the five periods, the snapshot check matches, the check is staged', () => {
+    expect([...SCHEMA_SALARY_PERIODS]).toEqual(['year', 'month', 'week', 'day', 'hour']);
+    expect([...SCHEMA_SALARY_PERIODS]).toEqual([...SALARY_PERIODS]);
+    const up = readFileSync(new URL('./migrations/0008_classifications_salary_period_week.sql', import.meta.url), 'utf8');
+    expect(up).toContain("IN ('year', 'month', 'week', 'day', 'hour')) NOT VALID");
+    expect(up).toContain('VALIDATE CONSTRAINT "classifications_salary_period_check"');
+    const down = readFileSync(new URL('./migrations/0008_classifications_salary_period_week.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain("IN ('year', 'month', 'day', 'hour')) NOT VALID");
+    expect(down).toContain('VALIDATE CONSTRAINT "classifications_salary_period_check"');
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0008_snapshot.json', import.meta.url), 'utf8'));
+    expect(snapshot.tables['public.classifications'].checkConstraints.classifications_salary_period_check.value).toContain("'year', 'month', 'week', 'day', 'hour'");
   });
 });

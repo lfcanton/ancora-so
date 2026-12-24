@@ -15,6 +15,8 @@ import {
   receiptsSchema,
   resultRowSchema,
   resultsBlobSchema,
+  salarySchema,
+  SALARY_PERIODS,
   tombstoneBlobSchema,
 } from './schema';
 import { TAXONOMY_REVISION } from '../taxonomy';
@@ -125,6 +127,22 @@ describe('C1 snapshot schema', () => {
       });
     });
   }
+
+  it('Salary accepts every period the classification column holds, week included (row D10b, migration 0008), and nothing else', () => {
+    expect([...SALARY_PERIODS]).toEqual(['year', 'month', 'week', 'day', 'hour']);
+    for (const per of SALARY_PERIODS) {
+      expect(salarySchema.safeParse({ min: 800, max: 1000, cur: 'EUR', per }).success, per).toBe(true);
+    }
+    for (const per of ['fortnight', 'Week', 'weeks', '', null, 7]) {
+      expect(salarySchema.safeParse({ min: 800, max: 1000, cur: 'EUR', per }).success, String(per)).toBe(false);
+    }
+  });
+
+  it('a result row with a weekly salary is accepted', () => {
+    const blob = structuredClone(FIXTURE_SOURCE.results);
+    blob.rows[0].salary = { min: 800, max: 1000, cur: 'EUR', per: 'week' };
+    expect(resultsBlobSchema.safeParse(blob).success).toBe(true);
+  });
 
   it('ResultsBlob rejects a card whose members belong to different companies', () => {
     const blob = structuredClone(FIXTURE_SOURCE.results);

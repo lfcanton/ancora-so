@@ -1,5 +1,6 @@
 // Reference data, never part of a migration (J17, J102). Idempotent: it inserts missing
 // rows only, so it never flips a family that someone enabled later, and it can run again.
+// Also loads geo_cities from pipeline/fields/places/cities.tsv (D10g, upsert).
 //
 //   node db/seed.ts [--url postgres://…]    default: the local server
 
@@ -9,6 +10,7 @@ import pg from 'pg';
 import { FIELDS, ROLES } from '../lib/taxonomy.ts';
 import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
+import { seedGeoCities } from './seedGeo.ts';
 
 /** The five sources whose terms were read in S3a–e (docs/research.md §2.1a). */
 export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio'] as const;
@@ -45,7 +47,8 @@ async function main(): Promise<void> {
   await client.connect();
   try {
     const { roles, sources } = await seedReferenceData(client);
-    console.log(`seeded ${roles} role(s), ${sources} source(s)`);
+    const { cities } = await seedGeoCities(client);
+    console.log(`seeded ${roles} role(s), ${sources} source(s), ${cities} geonames city row(s)`);
   } finally {
     await client.end();
   }

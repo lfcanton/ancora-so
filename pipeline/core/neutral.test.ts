@@ -1,5 +1,5 @@
 /**
- * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling`, `pipeline/lifecycle`, `pipeline/acceptance`, `pipeline/commit`, `pipeline/claim` and `pipeline/clustering` (D9b: itself, core and `node:crypto`, no `pg`, no exception) what the brief says they are:
+ * Two source scans that keep `pipeline/core`, `pipeline/etiquette`, `pipeline/scheduling`, `pipeline/lifecycle`, `pipeline/acceptance`, `pipeline/commit`, `pipeline/claim`, `pipeline/clustering`, `pipeline/fields/places` (D10g: itself only, no node:*, no pg), `pipeline/fields` (D10b: itself and `lib/taxonomy.ts`, the place package included, testing/ exempt from scan 1 only) and `pipeline/classifier` (D9b: itself, core and `node:crypto`, no `pg`, no exception) what the brief says they are:
  *
  * 1. FAMILY-NEUTRAL (J17, J111, research-marketing §5.6): the word "design" appears nowhere in
  *    the code or fixtures, except inside comments and inside test titles. Like D1a did
@@ -39,7 +39,7 @@ import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
-import { FIELDS, ROLES } from '../../lib/taxonomy.ts';
+import { FIELDS as TAXONOMY_FIELDS, ROLES } from '../../lib/taxonomy.ts';
 
 const CORE = fileURLToPath(new URL('.', import.meta.url));
 const ETIQUETTE = join(CORE, '../etiquette');
@@ -51,6 +51,9 @@ const CLAIM = join(CORE, '../claim');
 const CLUSTERING = join(CORE, '../clustering');
 const ADAPTERS = join(CORE, '../adapters');
 const CLASSIFIER = join(CORE, '../classifier');
+const FIELDS = join(CORE, '../fields');
+const PLACES = join(CORE, '../fields/places');
+const FIELDS_WORK_MODE = join(FIELDS, 'workMode.ts');
 const LIB_TAXONOMY = join(CORE, '../../lib/taxonomy.ts');
 const DB_INPUT_HASH = join(CORE, '../../db/inputHash.ts');
 const DB_BOARDS_SCHEMA = join(CORE, '../../db/schema/boards.ts');
@@ -71,6 +74,8 @@ const AREAS: Area[] = [
   { name: 'pipeline/clustering', dir: CLUSTERING },
   { name: 'pipeline/adapters', dir: ADAPTERS },
   { name: 'pipeline/classifier', dir: CLASSIFIER },
+  { name: 'pipeline/fields/places', dir: PLACES },
+  { name: 'pipeline/fields', dir: FIELDS },
 ];
 /**
  * `pipeline/classifier` (D10a) is the one area that is NOT family-neutral: its rule tables ARE design vocabulary
@@ -81,7 +86,7 @@ const AREAS: Area[] = [
 const NEUTRAL_AREAS = AREAS.filter((area) => area.dir !== CLASSIFIER);
 /** The only adapter file that may import the XML parser (J115 O1). */
 const SAXES_IMPORTER = 'personio/xml.ts';
-const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [CLUSTERING]: 10, [ADAPTERS]: 37, [CLASSIFIER]: 24 };
+const MIN_SOURCE_FILES: Record<string, number> = { [CORE]: 10, [ETIQUETTE]: 18, [SCHEDULING]: 6, [LIFECYCLE]: 5, [ACCEPTANCE]: 2, [COMMIT]: 8, [CLAIM]: 8, [CLUSTERING]: 10, [ADAPTERS]: 37, [CLASSIFIER]: 24, [PLACES]: 4, [FIELDS]: 26 };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -124,8 +129,14 @@ function jsonWithoutTitles(file: string): string[] {
   return out;
 }
 
+/**
+ * `pipeline/fields/testing/` (D10b) holds the case tables and the pinned corpus: real titles from the recorded samples, many of them design titles, are its data. It is exempt from scan 1
+ * ONLY (the word "design" in its tokens); it is still scanned for purity and for its imports below, and every PRODUCTION file of `pipeline/fields/` is scanned by scan 1 like any other.
+ */
+const isFieldsTestData = (dir: string, file: string): boolean => dir === FIELDS && relative(FIELDS, file).split('\\').join('/').startsWith('testing/');
+
 describe.each(NEUTRAL_AREAS)('$name is family-neutral', ({ dir }) => {
-  const own = sourceFilesOf(dir);
+  const own = sourceFilesOf(dir).filter((file) => !isFieldsTestData(dir, file));
   test('it scans something', () => {
     expect(own.length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[dir]);
   });
@@ -253,11 +264,11 @@ function importProblem(area: Area, file: string, name: string): string | null {
     return inside ? null : `${name} leaves pipeline/claim and the machines it composes`;
   }
   if (area.dir === CLUSTERING) {
-    // pipeline/clustering (D9b): itself, pipeline/core (the shared title cleaner), `node:crypto` (the location hash) and the blank-pattern constant of the postings schema (D9b-6: ONE blank rule, not copied). No `pg` (a client is a structural interface), no allow-list.
+    // pipeline/clustering (D9b): itself, pipeline/core (the shared title cleaner), `node:crypto` (the location hash), the blank-pattern constant of the postings schema (D9b-6: ONE blank rule, not copied) and, since D10b, the ONE file `pipeline/fields/workMode.ts` (the classified work mode: it needs no place index). No `pg` (a client is a structural interface), no allow-list.
     if (name === 'node:crypto') return null;
     if (!name.startsWith('.')) return `${name} is not allowed in pipeline/clustering`;
     const target = join(file, '..', name);
-    if (target === DB_POSTINGS_SCHEMA) return null;
+    if (target === DB_POSTINGS_SCHEMA || target === FIELDS_WORK_MODE) return null;
     const inside = [CLUSTERING, CORE].some((dir) => !relative(dir, target).startsWith('..'));
     return inside ? null : `${name} leaves pipeline/clustering and pipeline/core`;
   }
@@ -267,6 +278,20 @@ function importProblem(area: Area, file: string, name: string): string | null {
     const target = join(file, '..', name);
     if (target === LIB_TAXONOMY) return null;
     return !relative(CLASSIFIER, target).startsWith('..') ? null : `${name} leaves pipeline/classifier`;
+  }
+  if (area.dir === PLACES) {
+    // pipeline/fields/places (D10g): itself only. No `node:*`, no I/O, no pg, no other pipeline or db file.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/fields/places`;
+    const target = join(file, '..', name);
+    return !relative(PLACES, target).startsWith('..') ? null : `${name} leaves pipeline/fields/places`;
+  }
+  if (area.dir === FIELDS) {
+    // pipeline/fields (D10b): itself only, the place package included. No `node:*`, no I/O, no pg, no lib/ or db/ file, no other pipeline directory.
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/fields`;
+    const target = join(file, '..', name);
+    // The ONE outside file is `lib/taxonomy.ts` (fix round D10b-4): the discipline words come from it, so this package names no family and no role itself.
+    if (target === LIB_TAXONOMY) return null;
+    return !relative(FIELDS, target).startsWith('..') ? null : `${name} leaves pipeline/fields`;
   }
   if (area.dir === ADAPTERS) {
     // pipeline/adapters: itself, pipeline/core and pipeline/etiquette (the guarded request, and its test doubles). No `pg`, no allow-list.
@@ -305,6 +330,10 @@ describe.each(AREAS)('$name is pure', (area) => {
                   ? 'node:crypto, files of pipeline/clustering and pipeline/core, and db/schema/postings.ts (no pg)'
                 : area.dir === CLASSIFIER
                   ? 'files of pipeline/classifier and lib/taxonomy.ts (no pg, no node:*)'
+                : area.dir === PLACES
+                  ? 'files of pipeline/fields/places (no node:*, no pg)'
+                : area.dir === FIELDS
+                  ? 'files of pipeline/fields (no node:*, no pg, no lib/, no db/)'
                 : area.dir === ADAPTERS
                   ? 'files of pipeline/adapters, pipeline/core and pipeline/etiquette (no pg)'
                 : 'files of pipeline/etiquette and pipeline/core (pg only in pgPermitStore.ts and robots/pgRobotsCacheStore.ts)';
@@ -567,6 +596,118 @@ describe('pipeline/clustering (D9b) is as narrow as the brief says', () => {
   });
 });
 
+describe('pipeline/fields/places (D10g) is as narrow as the brief says', () => {
+  const places = AREAS.find((candidate) => candidate.dir === PLACES) as Area;
+  const own = sourceFilesOf(PLACES).map((file) => relative(PLACES, file).split('\\').join('/'));
+
+  test('the scan covers the files of the row, with no allow-list for impurities', () => {
+    expect(own.length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[PLACES]);
+    for (const name of ['types.ts', 'fold.ts', 'parse.ts', 'index.ts']) expect(own).toContain(name);
+    expect(sourceFilesOf(PLACES).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('no file of pipeline/fields/places imports pg, vitest, node:* or the file system', () => {
+    const importsOutside = sourceFilesOf(PLACES).filter((file) => /from 'pg'|require\('pg'\)|from 'vitest'|from 'node:|from 'fs'/.test(readFileSync(file, 'utf8')));
+    expect(importsOutside.map((file) => relative(PLACES, file))).toEqual([]);
+  });
+
+  test('places may import itself only, never node:*, pg, vitest, core or db/', () => {
+    const file = join(PLACES, 'parse.ts');
+    for (const ok of ['./types.ts', './fold.ts', './index.ts']) expect(importProblem(places, file, ok), ok).toBeNull();
+    for (const bad of ['node:fs', 'node:zlib', 'pg', 'vitest', 'fs']) expect(importProblem(places, file, bad), bad).toMatch(/not allowed/);
+    for (const bad of ['../core/normalize.ts', '../../db/schema/geo.ts', '../../lib/taxonomy.ts']) expect(importProblem(places, file, bad), bad).toMatch(/leaves pipeline\/fields\/places/);
+  });
+
+  test('a scratch copy with Date.now(), fetch or import node:fs in pipeline/fields/places fails the scan', () => {
+    const scratch = ts.createSourceFile(
+      join(PLACES, 'scratch.ts'),
+      "import 'node:fs';\nconst now = Date.now();\nfetch('x');\n",
+      ts.ScriptTarget.ES2022,
+      true,
+    );
+    expect(findImpurities(scratch)).toEqual(expect.arrayContaining(['Date.now', 'fetch()']));
+    expect(importProblem(places, join(PLACES, 'scratch.ts'), 'node:fs')).toMatch(/not allowed/);
+    expect(findImpurities(parse(join(PLACES, 'fold.ts')))).toEqual([]);
+  });
+});
+
+describe('pipeline/fields (D10b) is as narrow as the brief says', () => {
+  const fields = AREAS.find((candidate) => candidate.dir === FIELDS) as Area;
+  const production = sourceFilesOf(FIELDS).filter((file) => !isFieldsTestData(FIELDS, file));
+  const named = (files: string[]) => files.map((file) => relative(FIELDS, file).split('\\').join('/'));
+
+  test('the scan covers the files of the row, the place package and the test data, with no allow-list for impurities', () => {
+    expect(production.length).toBeGreaterThanOrEqual(MIN_SOURCE_FILES[FIELDS]);
+    for (const name of ['classify.ts', 'seniority.ts', 'employment.ts', 'workMode.ts', 'salary.ts', 'serialise.ts', 'version.ts', 'location/parse.ts', 'location/markers.ts', 'location/countries.ts', 'places/index.ts', 'places/fold.ts']) {
+      expect(named(production), name).toContain(name);
+    }
+    const testData = sourceFilesOf(FIELDS).filter((file) => isFieldsTestData(FIELDS, file));
+    expect(named(testData)).toEqual(expect.arrayContaining(['testing/cases.ts', 'testing/fingerprint.ts', 'testing/realSamples.ts']));
+    expect(sourceFilesOf(FIELDS).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
+  });
+
+  test('testing/ is exempt from the "design" scan only: every production file has no "design" in its code, and the test data is still pure', () => {
+    for (const file of production) expect(codeTokens(file).filter((token) => /design/i.test(token)), relative(FIELDS, file)).toEqual([]);
+    const testData = sourceFilesOf(FIELDS).filter((file) => isFieldsTestData(FIELDS, file));
+    expect(testData.length).toBeGreaterThanOrEqual(5);
+    expect(testData.some((file) => codeTokens(file).some((token) => /design/i.test(token))), 'the exemption is used: the case tables hold real design titles').toBe(true);
+    expect(isFieldsTestData(FIELDS, join(FIELDS, 'testing/cases.ts'))).toBe(true);
+    expect(isFieldsTestData(FIELDS, join(FIELDS, 'classify.ts'))).toBe(false);
+    expect(isFieldsTestData(FIELDS, join(FIELDS, 'places/testing/x.ts'))).toBe(false);
+    expect(isFieldsTestData(CLASSIFIER, join(CLASSIFIER, 'testing/cases.ts'))).toBe(false);
+  });
+
+  test('no file of pipeline/fields (test data included) imports pg, vitest, node:* or the file system', () => {
+    const importsOutside = sourceFilesOf(FIELDS).filter((file) => /from 'pg'|require\('pg'\)|from 'vitest'|from 'node:|from 'fs'/.test(readFileSync(file, 'utf8')));
+    expect(importsOutside.map((file) => relative(FIELDS, file))).toEqual([]);
+  });
+
+  test('fields may import itself and lib/taxonomy.ts only, never node:*, pg, vitest, core, db/, other lib/ files or the classifier', () => {
+    const file = join(FIELDS, 'classify.ts');
+    for (const ok of ['./types.ts', './location/parse.ts', './places/index.ts', '../classify.ts']) expect(importProblem(fields, ok === '../classify.ts' ? join(FIELDS, 'location/parse.ts') : file, ok), ok).toBeNull();
+    expect(importProblem(fields, join(FIELDS, 'disciplines.ts'), '../../lib/taxonomy.ts')).toBeNull();
+    for (const bad of ['node:fs', 'node:crypto', 'pg', 'vitest', 'fs', 'zod']) expect(importProblem(fields, file, bad), bad).toMatch(/not allowed/);
+    for (const bad of ['../core/normalize.ts', '../../db/schema/classifications.ts', '../../lib/region.ts', '../classifier/classify.ts', '../clustering/recompute.ts']) expect(importProblem(fields, file, bad), bad).toMatch(/leaves pipeline\/fields/);
+  });
+
+  test('clustering may import the ONE file pipeline/fields/workMode.ts and nothing else of fields; workMode.ts needs no place index', () => {
+    const clustering = AREAS.find((candidate) => candidate.dir === CLUSTERING) as Area;
+    const file = join(CLUSTERING, 'recompute.ts');
+    expect(importProblem(clustering, file, '../fields/workMode.ts')).toBeNull();
+    for (const bad of ['../fields/classify.ts', '../fields/index.ts', '../fields/places/index.ts', '../fields/location/parse.ts']) expect(importProblem(clustering, file, bad), bad).toMatch(/leaves pipeline\/clustering/);
+    const reach = new Set<string>();
+    const visit = (path: string): void => {
+      if (reach.has(path)) return;
+      reach.add(path);
+      parse(path).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith('.')) visit(join(path, '..', node.moduleSpecifier.text));
+      });
+    };
+    visit(FIELDS_WORK_MODE);
+    const reached = named([...reach]);
+    expect(reached).toContain('workMode.ts');
+    for (const forbidden of ['classify.ts', 'location/parse.ts', 'places/index.ts', 'places/parse.ts', 'places/fold.ts']) expect(reached, `workMode.ts must not reach ${forbidden}`).not.toContain(forbidden);
+  });
+
+  test('nothing below imports fields except clustering (workMode.ts only): the dependency points one way', () => {
+    const below = [...sourceFiles, ...sourceFilesOf(ETIQUETTE), ...sourceFilesOf(SCHEDULING), ...sourceFilesOf(LIFECYCLE), ...sourceFilesOf(ACCEPTANCE), ...sourceFilesOf(COMMIT), ...sourceFilesOf(CLAIM), ...sourceFilesOf(ADAPTERS)];
+    for (const file of below) {
+      parse(file).forEachChild((node) => {
+        if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+          expect(join(file, '..', node.moduleSpecifier.text).startsWith(FIELDS), `${relative(CORE, file)} imports fields`).toBe(false);
+        }
+      });
+    }
+  });
+
+  test('a scratch copy with Date.now(), fetch or import node:fs in pipeline/fields fails the scan', () => {
+    const scratch = ts.createSourceFile(join(FIELDS, 'scratch.ts'), "import 'node:fs';\nconst now = Date.now();\nfetch('x');\n", ts.ScriptTarget.ES2022, true);
+    expect(findImpurities(scratch)).toEqual(expect.arrayContaining(['Date.now', 'fetch()']));
+    expect(importProblem(fields, join(FIELDS, 'scratch.ts'), 'node:fs')).toMatch(/not allowed/);
+    expect(findImpurities(parse(join(FIELDS, 'classify.ts')))).toEqual([]);
+  });
+});
+
 describe('pipeline/classifier (D10a) is as narrow as the brief says', () => {
   const classifier = AREAS.find((candidate) => candidate.dir === CLASSIFIER) as Area;
   const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
@@ -595,7 +736,7 @@ describe('pipeline/classifier (D10a) is as narrow as the brief says', () => {
   });
 
   test('the engine names no role key and no field key (they come from lib/taxonomy.ts); only the data files may', () => {
-    const keys = new Set([...ROLES.map((role) => role.key), ...FIELDS.map((field) => field.key)]);
+    const keys = new Set([...ROLES.map((role) => role.key), ...TAXONOMY_FIELDS.map((field) => field.key)]);
     const engine = sourceFilesOf(CLASSIFIER).filter((file) => !DATA_FILES.has(relative(CLASSIFIER, file).split('\\').join('/')));
     expect(engine.length).toBeGreaterThan(8);
     for (const file of engine) {
@@ -612,7 +753,7 @@ describe('pipeline/classifier (D10a) is as narrow as the brief says', () => {
     walkTree(ts.createSourceFile('x.ts', "const a = 'product'; const b = `design`; const c = 'Product Designer';", ts.ScriptTarget.ES2022, true), (node) => {
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) literals.push(node.text);
     });
-    expect(literals.filter((text) => ROLES.some((role) => role.key === text) || FIELDS.some((field) => field.key === text))).toEqual(['product', 'design']);
+    expect(literals.filter((text) => ROLES.some((role) => role.key === text) || TAXONOMY_FIELDS.some((field) => field.key === text))).toEqual(['product', 'design']);
   });
 
   test('the dependency points one way: nothing below imports the classifier', () => {

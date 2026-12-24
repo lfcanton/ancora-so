@@ -34,6 +34,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0006_postings_team_raw': { postings: ['team_raw'] },
   // 0007 adds three columns (empty or default everywhere) and resets every stored `ats_revision` to NULL (backlog 201).
   '0007_postings_identity_columns': { postings: ['requisition_id', 'locations_raw', 'salary', 'ats_revision'] },
+  // 0008 only widens a check constraint (`week`): no column and no row changes, so nothing is excluded.
+  '0008_classifications_salary_period_week': {},
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -157,6 +159,15 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0006_postings_team_raw': async (client) => {
     await populate['0005_postings_ats_revision'](client);
     await client.query(`UPDATE postings SET team_raw = 'Brand' WHERE id = 1`);
+  },
+  // 0007 added the identity columns (empty) and reset the stamp: the same rows, with the identity columns filled and a second pay
+  // (hourly, GBP) on classification 3, so the next migration is shown to keep every stored salary byte for byte.
+  '0007_postings_identity_columns': async (client) => {
+    await populate['0006_postings_team_raw'](client);
+    await client.query(
+      `UPDATE postings SET requisition_id = 'REQ-1', locations_raw = ARRAY['Berlin, Germany', 'Remote (US)'], salary = '{"min": 75000, "max": 90000, "currency": "EUR", "period": "year"}' WHERE id = 1`,
+    );
+    await client.query(`UPDATE classifications SET salary_min = 20, salary_max = 30, salary_currency = 'GBP', salary_period = 'hour' WHERE id = 3`);
   },
 };
 
@@ -370,5 +381,27 @@ export const verify: Record<string, Verify> = {
     await expect(client.query(`UPDATE postings SET requisition_id = '  ' WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_requisition_id_check' });
     await expect(client.query(`UPDATE postings SET salary = '[]'::jsonb WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_salary_check' });
     await expect(client.query(`UPDATE postings SET locations_raw = ARRAY['']::text[] WHERE id = 1`)).rejects.toMatchObject({ code: '23514', constraint: 'postings_locations_raw_check' });
+  },
+
+  '0008_classifications_salary_period_week': async ({ client, before, after }) => {
+    // 0008 widens one check constraint: with nothing excluded (CHANGED_COLUMNS) every table is byte-for-byte what it was, and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Both stored pays survive with every value.
+    const pays = await client.query(`SELECT id::text, salary_min, salary_max, salary_currency, salary_period FROM classifications WHERE salary_period IS NOT NULL ORDER BY id`);
+    expect(pays.rows).toEqual([
+      { id: '1', salary_min: 75000, salary_max: 90000, salary_currency: 'EUR', salary_period: 'year' },
+      { id: '3', salary_min: 20, salary_max: 30, salary_currency: 'GBP', salary_period: 'hour' },
+    ]);
+    // The check came in staged (NOT VALID, then VALIDATE) and holds `week` from now on, and still refuses everything else.
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'classifications_salary_period_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
+    const period = (value: string | null) => client.query(`UPDATE classifications SET salary_period = $1 WHERE id = 1`, [value]);
+    for (const accepted of ['year', 'month', 'week', 'day', 'hour', null]) await period(accepted);
+    for (const refused of ['fortnight', 'Week', 'weeks', '']) {
+      await expect(period(refused), refused).rejects.toMatchObject({ code: '23514', constraint: 'classifications_salary_period_check' });
+    }
   },
 };

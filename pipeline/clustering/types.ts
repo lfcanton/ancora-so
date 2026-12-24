@@ -30,8 +30,8 @@ export interface ClusterMember {
   /** `cleanTitle(title_raw, locations)`: the shared title cleaner of the core. Compared after `normaliseText`. */
   readonly titleClean: string;
   /**
-   * The work-mode seam. TODAY it is the raw stored `postings.workplace_raw` (filled by `workModeOf` in `recompute.ts`);
-   * D10b/D15a switch that one function to the classified work mode. Compared after `normaliseText`. A null, an empty and a
+   * The work-mode seam: the CLASSIFIED work mode (`workModeOf` in `recompute.ts`, row D10b): `remote`, `hybrid`, `onsite` or null, read by the rules of
+   * `pipeline/fields/workMode.ts` from the stored title, locations and `workplace_raw`; a model-written value is not used. Compared after `normaliseText`. A null, an empty and a
    * blank-after-normalisation value all mean "not stated" and are equal to each other and to nothing else (the core stores a
    * blank `workplace_raw` as null, so the three cannot be told apart in the data either).
    */

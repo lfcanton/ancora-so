@@ -5126,3 +5126,182 @@ Counts match the Builder. The 956 records contain 579 distinct titles. The title
 - **Recall concern (backlog 229).** About 100 of 455 plausible design titles in the Checker's synthetic matrix, and 24 of 40 localized digital ones, are held `uncertain`: hidden, never shown wrongly. The gold set D11a must measure it, and the D13 budget must be sized on the real `uncertain` share.
 - **Doc changes by the Lead.** `docs/research.md` §3 (engineering plus design systems goes pending), `docs/field-scope.md` §2 (role slugs), `docs/architecture.md` §4.6 (rules output, core call starts without the excerpt), `docs/backlog.md` 224 to 230, C6 amendment bg in `docs/contracts.md`.
 - **Commands (Flash, last run).** `npm run lint` 0 warnings, `npm run typecheck`, `npm test -- --maxWorkers=2` 194 files, 8,837 passed, 1 skipped, `npm run check:stories` 50 of 50.
+
+## Row D10b (Checker, 2026-12-23)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Both passed. Lint emitted zero warnings. |
+| `npm test -- --maxWorkers=2` | 210 files, 10,547 passed, 1 skipped. |
+| `nice -n 10 npm run check:stories` | All 50 component files have stories. |
+| `nice -n 10 npm run test:db` | 22 files, 874 passed, including migration 0008, the geo seed and D9b clustering. The wrapper stopped its local PostgreSQL PID. |
+| Targeted Vitest for D10a versioning and serialisation, neutrality and the D10g place file | 4 files, 633 passed. `git diff 60f8d6f -- pipeline/classifier/` was empty. |
+| Scratch Node TypeScript replays, realistic probes and timing, plus scratch Vitest mutations | Results below. Each Vitest invocation used two workers. |
+
+### Real-data replay
+
+Read all four title samples, including Lever's `all` and Ashby's `secondary`, all four JSON lists and the Personio XML. Mapped the list records through their adapters, using each Greenhouse index entry and its matching detail. Ran 979 records, then deduplicated exact field inputs for comparison. All 955 distinct inputs and counts match the Builder's report. Replaying all 955 with the core's stored inputs produced identical field results.
+
+| ATS | All / distinct | Level (management / IC) | Type | Work mode (structured / title / location) | Country / city ID | Remote eligibility | Salary |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Greenhouse | 159 / 152 | 23 / 17 | 6 | 0 / 0 / 0 | 152 / 150 | 0 | 0 |
+| Lever | 319 / 319 | 11 / 105 | 49 | 4 / 0 / 0 | 319 / 317 | 0 | 0 |
+| Ashby | 186 / 186 | 35 / 30 | 11 | 6 / 0 / 10 | 186 / 176 | 59 | 4 |
+| Recruitee | 313 / 296 | 14 / 35 | 11 | 5 / 0 / 0 | 296 / 243 | 0 | 3 |
+| Personio | 2 / 2 | 0 / 0 | 2 | 0 / 1 / 0 | 2 / 2 | 0 | 0 |
+
+- **Locations.** Read all 90 distinct parsed strings. The country, admin and remote outputs fit the inputs. The two Lever postings at `Kitsap, WA` treat a county as a city (D10b-1). Three conflicting Dutch source strings are arguable: `Breda, Gelderland, Nederland`, `Barneveld, Utrecht, Nederland` and `Heythuysen, Noord-Brabant, Nederland` carry the expected city text and country. The rules omit the conflicting province. Bare `Singapore` gives the country and omits the city ID. Aalsmeer, Bleiswijk, Boxmeer, Dodewaard, Heythuysen, Raamsdonksveer and Zelhem keep their city text and country, with no city ID in this index. All four `Remote (...)` forms carry the stated country or country list. All 59 Ashby eligibility hits come from explicit remote entries, including mixed-location lists whose posting-level mode stays unknown.
+- **Seniority and track.** Lever's `Software Engineer - Mission Manager` gets `manager` in all three locations. Ashby's `Senior Manager, Customer Experience Strategy & Operations` becomes `senior/ic`. The unsubstantiated management hits also include Greenhouse's three `Customer Activation Manager` locations (São Paulo, Seoul, Tokyo) and 14 Ashby variants (Enterprise, Mid-Market, Scaled, Senior Scaled, Enterprise Bill Pay & Procurement, Senior Partnerships, Commercial, Senior Procurement, Scaled Canada, Stack Accounting, Accounts Receivable, Strategic Enterprise, Public Sector, Commercial Canada). Ashby's `Manager, Procurement Product Activation` is similarly unclear. Lever's `Revenue Accounting Manager` (three locations), Recruitee's `Junior manager Audit` / `Junior manager IT-Audit`, and Ashby's `Creative Director - Campaigns` can denote real team responsibility, which the sample titles alone leave unverified. Explicit teams such as `Manager, Customer Activation Managers | Frontier Products` are stronger evidence. `Manager, Enterprise Sales` and `Manager, Creative Operations` are plausible missed people managers. There are 18 records with a whole-word `Lead`. Other level terms decide three of those.
+- **Work mode and type.** All sampled work-mode hits follow their evidence. Lever supplies four structured hits, Ashby six and Recruitee five. Personio's `Sales Manager B2B SaaS (m/w/d) (Remote/Homeoffice)` gets title-sourced remote. Ten Ashby postings use location-sourced remote: `Money Laundering Reporting Officer, Canada`, `Senior Software Engineer, Product Foundations`, `Research Engineer, Agentic Systems`, `Program Manager, Fraud Operations`, and six `Technical Consultant` records (Workday Financial Planning, NetSuite Commercial, Sage Intacct, Business Central, S/4HANA and NetSuite Strategic). The type hits agree with structured full-time or internship and the explicit internship title markers. D10b-8 covers a whole missed class of Dutch placements. Both `Traineeship finance Agri & Food` records also miss `junior`.
+- **Salary.** Ashby preserved `Paid Growth Lead, International` GBP 92,000–126,000/year, `Applied Scientist Intern` USD 12,500/month, `Software Engineer, Security, Cloud` USD 211,400–290,600/year, and `Field and Events Marketing Manager, Canada` CAD 161,000–272,000/year. Its `Account Manager | Mid-Market` and `Partner Consultant, Accounting` carry compensation text and no adapted structured amounts. Recruitee preserved `Medewerker Facturatie` EUR 2,655–4,140/month, `Support professional / receptionist` EUR 2,655–3,094/month, and `Meewerkstage bedrijfsadvies` max-only EUR 900/month. `Jurist Corporate Finance / Familiebedrijfsoverdrachten` has EUR 5,086–8,476 with a null period in the feed and leaves the adapter as null. Zero fractional rejections in the sample.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D10b-1 | Must | `pipeline/fields/location/parse.ts:208`, `pipeline/fields/location/countries.ts:34` and `:57` | City matching wins over a standalone subdivision name, so `Ontario` and `Remote (Ontario)` put a Canadian province-only posting in Ontario, California. `Calcutta, Bengala` gets Bangladesh because the table maps the Bengal region to BD. `Kinshasa, Congo` gets CG (Congo-Brazzaville) despite the city being in CD. The two real `Kitsap, WA` records carry `city: Kitsap`, a county. |
+| D10b-2 | Must | `pipeline/fields/location/markers.ts:108`, `pipeline/fields/location/parse.ts:267`, `pipeline/fields/classify.ts:70` | Remote eligibility is widened or taken from conflicting evidence. `Anywhere in Europe` emits `worldwide` and `europe`. `Remote anywhere in Canada` emits `worldwide` and CA. `Remote (California)` claims eligibility across the US because a subdivision also sets the entry's country. Structured `Remote` plus `Product Designer (Hybrid - US)` in Toronto still adopts US eligibility from the rejected hybrid title. `Remote (US only)` also emits a fictitious city `US only` and loses the stated eligibility. |
+| D10b-3 | Must | `pipeline/fields/location/markers.ts:251`, `pipeline/fields/workMode.ts:59` | `London (Remote/On-site)` emits `remote` and `London (Hybrid/On-site)` emits `hybrid`. The location conflict check omits onsite. The title grammar also drops the earlier half of a compound tail. `Product Designer - Remote / On-site` emits `onsite` and `Product Designer - Hybrid / Remote` emits `remote`. These conflicts change the work mode used by clustering. |
+| D10b-4 | Must | `pipeline/fields/seniority.ts:109`, `:119` and `:145` | The manager matcher accepts any head outside the exclusion table and can read a project or office name as the discipline. It asserts management on the sampled `Software Engineer - Mission Manager` and Customer Activation titles, as well as `Project Portfolio Manager` and `Stage Manager`. `Senior Manager (London)` takes the location as evidence for management. The real `Senior Manager, Customer Experience Strategy & Operations` instead asserts an IC track from the adjective in the management title. Require positive evidence for the track. |
+| D10b-5 | Must | `pipeline/fields/seniorityData.ts:54`, `pipeline/fields/seniority.ts:87` | Rank words match unrelated title phrases. `Técnico de Farmacia - Oficina Principal` and `Assistant administratif — site principal` become principal because the office/site is the main one. Ordinary Italian `sede principale` does not match the exact token `principal`. `Staff Registered Nurse` becomes staff, `Head Cook` becomes head, and `Chief of Staff to the CTO` inherits director+ from the person it supports. `Principal Staff` emits principal despite the explicit conflict case in the brief. |
+| D10b-6 | Must | `pipeline/fields/seniority.ts:97` | Any segment can get rank from its ending numeral unless the previous word is blocked. `Research Associate - Study II` becomes mid and `Site Engineer - Block II` becomes mid. The numerals label the study and site. `Designer - Project Phoenix II` also becomes mid. Require the number to follow the role phrase. |
+| D10b-7 | Must | `pipeline/fields/employment.ts:54`, `pipeline/fields/seniorityData.ts:35` | `Technician - Sound Stage` gets internship. `Analista de Buenas Prácticas de Manufactura` gets internship and junior from `prácticas` inside the name of the discipline. |
+| D10b-8 | Must | `pipeline/fields/employmentData.ts:40`, `pipeline/fields/seniorityData.ts:39` | All 28 title-only Dutch `Meewerkstage` and `Afstudeerstage` entries miss the employment type. All 18 `Meewerkstage` title records also miss junior. The full `Meewerkstage bedrijfsadvies` gets internship from its structured value and still misses junior. This drops an entire explicit form of Dutch internship when the title supplies the evidence. |
+| D10b-9 | Should | `pipeline/fields/location/markers.ts:164`, `pipeline/fields/location/parse.ts:144`, `pipeline/fields/workMode.ts:55` | Recall: the case-folded WEST time-zone prefix discards West Palm Beach, West Hartford and West London. Iqaluit, NU misses country and admin because the collision rule has no city candidate. Polish `Niderlandy` is absent. The 5× rule yields null for Rome, Manchester and Santiago. Bare Portland and Springfield find only US candidates and select the largest city despite domestic namesakes. Flag these policy and place-index cases for D11. Also missed title eligibility in `Designer – Remote (UK)`, work mode in `Designer - Remote - US` and worldwide eligibility on structured remote plus location `Worldwide`. |
+| D10b-10 | Should | `pipeline/fields/currencies.ts:7`, `lib/data/schema.ts:44`, `scripts/build-places.mjs:26` | The currency table rejects XCG and still accepts ANG and ZWL. Validate currency lifecycle against the active ISO list. D14a needs to represent the real max-only Recruitee pay against the snapshot's required numeric minimum. D10g uses a 30/4 alias cap versus the brief's 12/4, with 1,776 rows above 12 aliases. The file meets the size target and all must-resolve aliases pass. |
+| D10b-11 | Should | `pipeline/fields/location/parse.ts:186`, `pipeline/fields/location/markers.ts:153`, `pipeline/fields/normalise.ts:74` | Grouped synthetic complexity cases. Of 33 regexes tested against repeated letters, spaces, `(`, `-`, `,` and `•`, three retry quadratically on long space runs as isolated patterns. The location suffix regex retains that behavior in the live parser with hundreds of spaces between `New York` and `Office` (best of five: 0.515 ms at 500 characters and 1.99 ms at 1,000). The title group and country list callers collapse whitespace before their affected patterns. The padding case had no realistic sample counterpart. |
+
+### Checked and fine
+
+- All ten requested state/country examples resolved as expected, as did 42 of 43 additional collision and admin probes. Reviewed 77 independent country spellings across the nine rule languages and found 76 matches plus the Polish omission above. England, Wales, Scotland and Northern Ireland return GB and the nation as admin. Bare Georgia, Jordan, Luxembourg, Panama, Singapore, Monaco and San Marino take the country reading. Explicit `Jordan, Hong Kong` resolves the city inside HK. Greenhouse bullet lists split in order and deduplicate result countries. Both `Washington, DC` and `Washington, D.C.` give DC.
+- Independently checked the bare-city populations against the file. Berlin (3,426,354 vs 17,441), Paris (2,138,551 vs 71,319), London (8,961,989 vs 422,324) and Birmingham (1,157,603 vs 196,357) clear 5×. Cambridge (145,674 vs 129,920), Valencia (1,619,470 vs 824,340), Hyderabad (6,993,262 vs 1,921,275), Rome (2,318,895 vs 2,188,376), Manchester (568,996 vs 226,610), Santiago (4,837,295 vs 1,200,000), St. Louis (279,695 vs 254,171) and Saint Paul (303,176 vs 105,240) stay unresolved. São Paulo and Zürich each have candidates in just one country.
+- Structured precedence, all-remote versus mixed lists, unknown/`unspecified`, the Recruitee two-flag null, nine-language work-mode markers, and all five requested remote/hybrid title traps passed. Program, Product, Account, Community, Design Program and Design Operations Manager each leave level unknown. Engineering Manager and Design Manager give management. Plain Chief of Staff, Staff Accountant, Director of Photography, Phase II, Part III, Level II Support and plain Lead stay unknown. `Product Designer II` and `Senior Design Manager` classify as expected.
+- Salary accepts weekly whole amounts and rejects missing periods, fractional bounds, XXX, XAU, lower-case `eur`, EURO and €. Employment keeps Temporary and Freelance unknown and takes the structured value over disagreeing title text. Migration 0008 works from empty and populated schemas and restores the former constraint on rollback, clearing weekly pay. The database, core and snapshot accept the same five periods, and both salary display formatters print the period. Clustering reads all four stored inputs via its existing SELECT and the standalone work-mode rule. Its tests cover title remote equal to Ashby remote, plus null separation. Its import graph excludes the place index.
+- Scratch edits to a table row, confidence, policy comparison, TSV bytes, import and added production file each failed the on-disk fields digest check. Changing only D10a's version label leaves the fields check green, and changing that label alongside a fields edit still fails. The history checks label order and predecessor digests. Append-only history also relies on review of the diff. The neutrality baseline passed and new scratch files containing `Date.now()` or `node:fs` failed the directory scans. `__proto__`, `constructor`, `toString` and malformed JSON-shaped values returned deterministically with fresh or frozen results.
+- Every 1 MiB input shape classified in under 1.2 ms in the timing run. Folding took up to 16.1 ms, 100 × 500-character entries up to 52.2 ms, and the 10,000 mixed-record replay about 321 ms. The GeoNames TSV has the required metadata and CC BY 4.0 line, 3,176,884 bytes, 34,306 unique rows and 144,833 indexed names. GeoNames includes 45 rows below 15,000 population. The raw lookup resolves 66 of 80 distinct real tokens. Its other 14 are the seven unindexed towns above, Kitsap, United States, the four remote markers and `Ingolstadt (HQ)`, which resolves after stripping the marker. The must-resolve and idempotent seed tests passed.
+
+**Verdict BLOCKED.** D10b-1 through D10b-8 block the merge under J117.
+
+## Row D10b (Re-check, 2026-12-24)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck -- --incremental false` | Both passed. Lint emitted zero warnings. |
+| `nice -n 10 npm run check:stories` | All 50 component files have stories. |
+| `npm test -- --maxWorkers=2` | 211 files, 10,827 passed, 1 skipped. Includes the fields and role versioning suites. |
+| `nice -n 10 npm run test:db` | 22 files, 874 passed, including migration 0008, clustering and the places seed. The wrapper stopped its PostgreSQL PID 12334. |
+| Node TypeScript probes and sample replay | Reran the first review’s probe set and at least 20 additional ATS-plausible cases per must. Rebuilt 979 inputs from the original fixtures and adapters, with 955 distinct inputs. Compared against the preceding classifier recovered from the earlier review and Builder activity and cross-checked before counts against the original report. |
+| Scratch Vitest version checks, two workers | The baseline passed. Changing a people-management phrase, role noun, internship word, confidence, places bytes or adding a taxonomy alias each failed the stored fields digest assertion. Changing only `ROLE_RULES_VERSION` passed that assertion. Combining the label change with a fields edit still failed it. The diffs for `pipeline/classifier/` and `lib/taxonomy.ts` were empty. The history has one rewritten `fields-1` entry, acceptable before the first commit. |
+
+The initial scratch suite run hit file permission and module resolution errors and two local PostgreSQL startup errors. Both full suites passed in a shallow scratch copy that preserved executable bits and excluded local environment files. The standalone timing run returned identical fresh results in 560 paired checks. Best per-call timings at 125, 250 and 500 characters were 0.039, 0.076 and 0.138 ms for titles and 0.122, 0.214 and 0.440 ms for location strings. Each 1 MiB input returned in under 0.001 ms per call in that run. I observed no throw, nondeterminism or super-linear growth on the realistic inputs measured.
+
+### The eight musts
+
+| ID | Status | Evidence |
+|---|---|---|
+| D10b-1 | Not fixed | `Ontario`, `Remote (Ontario)`, `Calcutta, Bengala` and both Congo city forms now resolve correctly. Bare Congo, Korea and Macedonia stay unknown. Ireland, Northern Ireland, Guinea, Sudan and Georgia follow the requested readings. `CA, United States` and `IN, United States` still claim a city named after the state code, and `Georgia, Atlanta` puts Georgia in the city slot. |
+| D10b-2 | Not fixed | `Anywhere in Europe`, `Remote anywhere in Canada`, `Remote (California)`, the `only` forms and the rejected hybrid title pass. `Worldwide in Europe` alone drops the region. `Remote (Texas, USA)` and `Remote (Bavaria, Germany)` newly claim countrywide eligibility. `Remote (Worldwide, Europe only)` newly emits both worldwide and Europe. |
+| D10b-3 | Not fixed | The original London and title conflicts now return null with a conflict rule. `Remote/Homeoffice` stays remote. `Product Designer - Remote / Office` and `Rotterdam (Thuiswerk / op kantoor)` now return remote with no conflict, where they previously returned null. A title such as `Product Designer (Remote / On-site, London)` also loses its conflict when a grouped city fails the whole-group read. |
+| D10b-4 | Not fixed | Mission Manager, Customer Activation Manager, Revenue Accounting Manager, Project Portfolio Manager, Stage Manager and the unverified Senior Manager examples now leave the level unknown. `Assistant to the Design Manager` and `Design Manager Assistant` still get `manager/management`. `Gestor de Equipos (Maquinaria Industrial)` also gets management from a phrase that refers to machinery. |
+| D10b-5 | Not fixed | The original principal, staff, head and Chief of Staff traps now return null. `Executive Assistant (Head of Design)` still gets `head`. `Chief of Staff — CTO` still gets `director_plus` from the person supported. `Head and Neck Research Scientist` gets `head`. |
+| D10b-6 | Not fixed | Study II, Block II, Project Phoenix II and Level II Support return null, and Product Designer II/III stay mid/senior. `Product Design II - Adjunct Instructor` and `Visual Design II - Course Instructor` still get `mid` from the course name. |
+| D10b-7 | Not fixed | Sound Stage and Buenas Prácticas now leave both fields unknown. `Stage - Lighting Technician` changed from null to `junior/internship` for an English theatre job. `Senior Lighting Technician — Stage` lost its correct senior level and still gets internship. |
+| D10b-8 | Not fixed | All 18 Meewerkstage, 10 Afstudeerstage and two Traineeship title-only records now get internship and junior. The full Meewerkstage offer keeps structured internship and gains junior. `Traineeship Coördinator` and `Begeleider Meewerkstage` newly get `junior/internship` for jobs that run or supervise placements. |
+
+### Replay changes judged
+
+The 89 changed inputs group into 57 rows. Work mode, parsed locations, countries, city IDs, remote eligibility and salary matched the preceding results across all 955 inputs. Ashby had **29** manager losses, one above the Builder’s Ashby subtotal. There were 57 manager losses, one senior loss, 21 junior gains and 30 title-sourced internship gains, with overlaps between the last two.
+
+| ATS | Distinct inputs | Seniority before → after | Management before → after | Employment before → after |
+|---|---:|---:|---:|---:|
+| Greenhouse | 152 | 40 → 34 | 23 → 17 | 6 → 6 |
+| Lever | 319 | 116 → 105 | 11 → 0 | 49 → 49 |
+| Ashby | 186 | 65 → 35 | 35 → 6 | 11 → 11 |
+| Recruitee | 296 | 49 → 59 | 14 → 3 | 11 → 41 |
+| Personio | 2 | 0 → 0 | 0 → 0 | 2 → 2 |
+
+The promised manager and rank positives all hold, including `Web Design Manager`, `Manager, Software Engineering - AI Platform`, `Design Manager`, `Engineering Manager`, `UX Manager`, `Senior Design Manager`, `Product Designer II`, `Head of Design`, `Principal Product Designer` and `Staff Product Designer`. `Gestor de Diseño` changed from manager to null. `Responsable design`, `Teamleiter UX` and `Lead Product Designer` remain null, while `Design Manager (m/w/d)` remains manager. The two nulls marked below merit a recall check because the titles name the people managed.
+
+Sample numbers are one-based positions in each ATS’s `titles.sample.json`. The full Boxmeer offer is from Recruitee’s `list.sample.json`. M is manager/management → null/unknown. S is senior/IC → null/unknown. J is null/unknown → junior/IC. I is null → internship, so J+I changes both. Each sample number identifies one distinct input.
+
+| ATS | Sample | Title | Change | Judgement |
+|---|---|---|---|---|
+| Greenhouse | 30 | Customer Activation Manager (São Paulo, Brazil) | M | Right |
+| Greenhouse | 31 | Customer Activation Manager (Seoul, South Korea) | M | Right |
+| Greenhouse | 32 | Customer Activation Manager (Tokyo, Japan) | M | Right |
+| Greenhouse | 64 | Manager, Deal Desk (London, United Kingdom) | M | Right |
+| Greenhouse | 65 | Manager, Designer Advocates - Figma Weave (New York, United States) | M | Null, should have value |
+| Greenhouse | 125 | Senior Manager, Technical Revenue Accounting (Dublin, Ireland) | M | Right |
+| Lever | 140, 141, 142 | International Accounting Senior Manager | M | Right |
+| Lever | 182, 183, 184 | Revenue Accounting Manager | M | Right |
+| Lever | 202, 203 | Senior Manager, Corporate Accounting | M | Right |
+| Lever | 242, 243, 244 | Software Engineer - Mission Manager | M | Right |
+| Ashby | 10 | Manager, Account Executive \| Mid-Market | M | Right |
+| Ashby | 17 | Customer Activation Manager \| Enterprise | M | Right |
+| Ashby | 18 | Customer Activation Manager \| Mid-Market | M | Right |
+| Ashby | 20 | Customer Activation Manager \| Scaled | M | Right |
+| Ashby | 32 | Senior Customer Activation Manager \| Scaled | M | Right |
+| Ashby | 38 | Customer Activation Manager \| Enterprise Bill Pay & Procurement | M | Right |
+| Ashby | 39 | Senior Customer Activation Manager, Partnerships | M | Right |
+| Ashby | 40 | Customer Activation Manager \| Commercial | M | Right |
+| Ashby | 49 | Manager, Account Executive, Strategic | M | Right |
+| Ashby | 57 | Manager, Customer Activation \| Mid-Market | M | Right |
+| Ashby | 58 | Senior Customer Activation Manager \| Procurement | M | Right |
+| Ashby | 59 | Manager, Procurement Product Activation | M | Right |
+| Ashby | 72 | Manager, Account Executive \| Commercial | M | Right |
+| Ashby | 75 | Scaled Customer Activation Manager \| Canada | M | Right |
+| Ashby | 79 | Manager, Technical Consulting \| Enterprise | M | Right |
+| Ashby | 81 | Senior Manager, Competitive Intelligence | M | Right |
+| Ashby | 90 | Manager, Sales Development \| Commercial | M | Right |
+| Ashby | 94 | Manager, Sales Development \| Enterprise | M | Right |
+| Ashby | 105 | Senior Manager, Account Manager, Enterprise | M | Right |
+| Ashby | 108 | Manager, Account Executive \| Enterprise | M | Right |
+| Ashby | 124 | Manager, Account Manager, Commercial | M | Right |
+| Ashby | 125 | Customer Activation Manager \| Stack Accounting | M | Right |
+| Ashby | 126 | Manager, Account Manager \| Growth | M | Right |
+| Ashby | 127 | Customer Activation Manager \| Accounts Receivable | M | Right |
+| Ashby | 130 | Senior Manager, Customer Experience Strategy & Operations | S | Right |
+| Ashby | 134 | Customer Activation Manager \| Strategic Enterprise | M | Right |
+| Ashby | 136 | Customer Activation Manager \| Public Sector | M | Right |
+| Ashby | 151 | Manager, Customer Activation Managers \| Frontier Products | M | Null, should have value |
+| Ashby | 170 | Senior Manager, Account Manager \| Mid-Market | M | Right |
+| Ashby | 173 | Customer Activation Manager, Commercial - Canada | M | Right |
+| Recruitee | full offer (Boxmeer) | Meewerkstage bedrijfsadvies | J | Right |
+| Recruitee | 7 | Meewerkstage bedrijfsadvies | J+I | Right |
+| Recruitee | 10, 20 | Afstudeerstage samenstelpraktijk mkb | I | Right |
+| Recruitee | 11, 13, 62, 100, 233 | Manager Audit | M | Right |
+| Recruitee | 12, 42, 43, 44, 45, 46 | Meewerkstage samenstelpraktijk mkb | J+I | Right |
+| Recruitee | 14, 21, 24, 35, 60 | Meewerkstage samenstelpraktijk Agri & Food | J+I | Right |
+| Recruitee | 15, 39 | Afstudeerstage Audit | I | Right |
+| Recruitee | 22, 23, 59 | Afstudeerstage samenstelpraktijk Agri & Food | I | Right |
+| Recruitee | 25, 50 | Afstudeerstage Fiscaal | I | Right |
+| Recruitee | 28, 49 | Meewerkstage Fiscaal | J+I | Right |
+| Recruitee | 29 | Meewerkstage Support en Hospitality | J+I | Right |
+| Recruitee | 40, 41 | Meewerkstage Audit | J+I | Right |
+| Recruitee | 47 | Afstudeerstage Bedrijfsadvies Agrarisch | I | Right |
+| Recruitee | 51 | Meewerkstage Salaris & Personeel | J+I | Right |
+| Recruitee | 52, 53, 63, 71, 234 | Junior manager Audit | M | Right |
+| Recruitee | 91 | Junior manager IT-Audit | M | Right |
+| Recruitee | 186, 188 | Traineeship finance Agri & Food | J+I | Right |
+
+### Findings
+
+| Severity | Finding |
+|---|---|
+| Must | D10b-1 through D10b-8 still have ATS-plausible failures as shown above. D10b-2, D10b-3, D10b-7 and D10b-8 include wrong facts or loss of a previously correct fact after the fix. |
+| Should, grouped | Keep the accepted Kitsap county case, the management recall examples and D10b-9 place and eligibility gaps together. `Iqaluit, NU`, `Niderlandy`, Rome, Manchester and Santiago still lack a country. Bare Portland and Springfield can get the wrong city ID when the feed means a namesake. The West time-zone prefix fix holds. The UK title variant and structured remote plus `Worldwide` still miss eligibility. `Designer - Remote - US` now gets remote and still misses US eligibility. The currency checks accept XCG and reject ANG/ZWL. The full active-currency list and multilingual management recall remain unverified. Keep isolated long padding and repeated punctuation probes here. The prior live space-run slowdown did not reproduce after whitespace folding. |
+
+**Verdict BLOCKED.** The remaining ATS-plausible failures meet the J117 re-check rule.
+
+## Row D10b (Lead acceptance, 2026-12-24)
+
+**Verdict: ACCEPTED** by the Lead under founder decision J117, after one full Codex review (BLOCKED, 8 musts), ONE fix round and ONE Codex re-check. J88 times (UTC): D10g (Flash) 22:17 to 22:32; D10b build (Sonnet) 22:31 to 23:16; Codex full check 23:16 to 23:29; fix round 23:30 to 23:50; Codex re-check 23:50 to 00:07; about 2 h in total, 5 threads. Built: `pipeline/fields/` (pure, family-neutral, `FIELD_RULES_VERSION = 'fields-1'`, its own chained history and guard reusing `pipeline/classifier-guard/`): seniority and track, employment type, work mode, locations (country table in nine languages, state/province tables, place index lookup, remote region and countries), structured salary; `pipeline/fields/places/` (D10g: GeoNames `cities15000`, 34,306 rows, CC BY 4.0, `db/seedGeo.ts`); migration 0008 (`week` joins the salary periods, no conversion); `lib/data/schema.ts` accepts `week`; clustering's `workModeOf` is now the rules' work mode over stored inputs (no place index in that path).
+- **Why accepted despite the re-check's BLOCKED.** The re-check's remaining musts are built on constructed titles (`Assistant to the Design Manager`, `Head and Neck Research Scientist`, `Stage - Lighting Technician`, `Product Design II - Adjunct Instructor`, `Remote (Texas, USA)`, `CA, United States`): none is in the 955 real distinct inputs, and on those inputs the replay is clean: 89 changed records (57 rows), all judged right except two nulls that should have a value (a recall note, never a false fact), work mode, locations, countries, remote eligibility and salary unchanged, the version guard passes every mutation (table row, confidence, people-management phrase, role noun, internship word, places bytes, a `lib/taxonomy.ts` alias) and changing `ROLE_RULES_VERSION` alone does not satisfy it. J117 says only a must that fails on real records or on the version guard blocks after the re-check; the rest goes to the backlog as ONE grouped item (233).
+- **Real data.** 979 records (955 distinct): seniority 233 (management 28 after the fix), employment 109, 35 structured work modes plus 11 from text, country on 955 of 955 and a city id on 888, salary 7, Dutch internships 30 now read. Counts on a non-gold sample, NOT precision or recall (backlog 229).
+- **Residuals accepted by J117 (backlog 233).** The re-check's constructed false positives of the closed rules: a `manager` head inside `Assistant to the Design Manager`; `head` in `Executive Assistant (Head of Design)` and `Head and Neck ...`; `Chief of Staff — CTO`; a course name carrying a numeral; English theatre `Stage - Lighting Technician`; `Traineeship Coördinator`/`Begeleider Meewerkstage` read as internships; `Remote (Texas, USA)` and `Remote (Bavaria, Germany)` claiming countrywide eligibility; compound `Remote / Office` and `(Thuiswerk / op kantoor)` read as remote; `CA, United States` city slot; `Worldwide in Europe` alone. Fix design if wanted: positive-evidence checks on the head of a role segment, a closed list of leading assistant/supervisor words, `Remote (<state>, <country>)` gives the state only.
+- **Doc changes by the Lead.** C6 amendment bh (fields package and the composed label), backlog 231 to 233, J118, `docs/briefs/` (row-d10g, row-d10b, check, fix, recheck).
+- **Commands.** `npm run lint` 0 warnings, `npm run typecheck`, `npm test -- --maxWorkers=2` 211 files, 10,827 passed, 1 skipped, `npm run check:stories` 50 of 50, `npm run test:db` 22 files, 874 passed (Builder and Codex, Lead re-ran lint, typecheck, stories).

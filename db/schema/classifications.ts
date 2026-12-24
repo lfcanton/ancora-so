@@ -53,7 +53,8 @@ export const SENIORITIES = [
   'director_plus',
 ] as const;
 export const WORK_MODES = ['onsite', 'hybrid', 'remote'] as const;
-export const SALARY_PERIODS = ['year', 'month', 'day', 'hour'] as const;
+/** `week` is a real period of the feeds (Ashby `1 WEEK`, Recruitee `week`); migration 0008 lets the column hold it. There is no conversion between periods (backlog 217). */
+export const SALARY_PERIODS = ['year', 'month', 'week', 'day', 'hour'] as const;
 /** At most 5 key skills (architecture §3). */
 export const KEY_SKILLS_MAX = 5;
 

@@ -29,7 +29,8 @@ export const BOARD_TIERS = [
   'gone',
 ] as const;
 export const POSTED_SOURCES = ['posted', 'first_seen'] as const;
-export const SALARY_PERIODS = ['year', 'month', 'day', 'hour'] as const;
+/** `week` since row D10b (migration 0008): the feeds carry weekly pay (Ashby `1 WEEK`, Recruitee `week`) and there is no conversion between periods. */
+export const SALARY_PERIODS = ['year', 'month', 'week', 'day', 'hour'] as const;
 
 export const isoDateTimeSchema = z.iso.datetime({ offset: true });
 export const regionSchema = z.enum(REGIONS);

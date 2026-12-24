@@ -57,6 +57,13 @@
       "when": 1797988462051,
       "tag": "0007_postings_identity_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798067086008,
+      "tag": "0008_classifications_salary_period_week",
+      "breakpoints": true
     }
   ]
 }

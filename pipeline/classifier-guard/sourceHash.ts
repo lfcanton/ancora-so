@@ -66,21 +66,21 @@ export function isProductionPath(relative: string): boolean {
 }
 
 /** `true` for an entry of the directory that escapes the token hash: not a directory, not production `.ts`, not a test, not under `testing/`, not tolerated or a stored history file; or any symbolic link outside `testing/`. */
-export function isStrayEntry(relative: string, kind: 'file' | 'directory' | 'symlink'): boolean {
+export function isStrayEntry(relative: string, kind: 'file' | 'directory' | 'symlink', nonSourceFiles: readonly string[] = NON_SOURCE_FILES): boolean {
   if (relative === 'testing' || relative.startsWith('testing/')) return false;
   if (kind === 'symlink') return true;
   if (kind === 'directory') return false;
-  return !isProductionPath(relative) && !isTestPath(relative) && !NON_SOURCE_FILES.includes(relative) && !TOLERATED_FILES.includes(relative.split('/').pop() ?? relative);
+  return !isProductionPath(relative) && !isTestPath(relative) && !nonSourceFiles.includes(relative) && !TOLERATED_FILES.includes(relative.split('/').pop() ?? relative);
 }
 
 /** Every stray entry under `root` (see `isStrayEntry`), relative paths, sorted. Empty when nothing escapes the hash. */
-export function strayEntries(root: string = CLASSIFIER_DIR): string[] {
+export function strayEntries(root: string = CLASSIFIER_DIR, nonSourceFiles: readonly string[] = NON_SOURCE_FILES): string[] {
   const found: string[] = [];
   const walk = (directory: string, prefix: string): void => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const relative = `${prefix}${entry.name}`;
       const kind = entry.isSymbolicLink() ? 'symlink' : entry.isDirectory() ? 'directory' : 'file';
-      if (isStrayEntry(relative, kind)) found.push(relative);
+      if (isStrayEntry(relative, kind, nonSourceFiles)) found.push(relative);
       if (kind === 'directory' && relative !== 'testing') walk(join(directory, entry.name), `${relative}/`);
     }
   };
@@ -177,24 +177,39 @@ function candidatesOf(target: string): string[] {
   return /\.[^/]*$/u.test(target) ? [] : [`${target}.ts`, `${target}/index.ts`];
 }
 
+/** Where an import check looks beyond the defaults of the classifier (the fields package passes its own; every field has the classifier's value as its default). */
+export interface ImportCheckOptions {
+  /** Where the hashed directory sits in the repository (default: the classifier's). */
+  readonly prefix?: string;
+  /** Files outside the directory production code may import (default: `ALLOWED_OUTSIDE_FILES`). */
+  readonly outsideFiles?: readonly { readonly path: string }[];
+  /** Module aliases that are allowed (default: `ALLOWED_ALIASES`). */
+  readonly aliases?: readonly { readonly specifier: string }[];
+  /** Bare package names that are allowed (default: `ALLOWED_PACKAGES`). */
+  readonly packages?: readonly string[];
+}
+
 /**
  * Every import problem of the hashed production files, as `file: specifier (form): reason`; empty when each specifier is (a) a relative path that resolves to a file of the
  * hashed set (`sources`, keyed by classifier-relative path), (b) a relative path or alias that resolves to an `ALLOWED_OUTSIDE_FILES` entry, or (c) an `ALLOWED_PACKAGES` name.
  */
-export function importProblems(sources: Readonly<Record<string, string>>): string[] {
-  const hashed = new Set(Object.keys(sources).map((file) => `${CLASSIFIER_PREFIX}/${file}`));
-  const outside = new Set(ALLOWED_OUTSIDE_FILES.map((entry) => entry.path));
+export function importProblems(sources: Readonly<Record<string, string>>, options: ImportCheckOptions = {}): string[] {
+  const prefix = options.prefix ?? CLASSIFIER_PREFIX;
+  const aliases = options.aliases ?? ALLOWED_ALIASES;
+  const packages = options.packages ?? ALLOWED_PACKAGES;
+  const hashed = new Set(Object.keys(sources).map((file) => `${prefix}/${file}`));
+  const outside = new Set((options.outsideFiles ?? ALLOWED_OUTSIDE_FILES).map((entry) => entry.path));
   const problems: string[] = [];
   for (const [file, text] of Object.entries(sources)) {
     for (const { specifier, form } of moduleReferences(file, text)) {
       const fail = (reason: string): number => problems.push(`${file}: ${specifier === null ? '(not a string literal)' : specifier} (${form}): ${reason}`);
       if (specifier === null) fail('the specifier is not a string literal, so it cannot be resolved to a hashed file');
       else if (specifier.startsWith('./') || specifier.startsWith('../')) {
-        const target = posix.normalize(posix.join(CLASSIFIER_PREFIX, posix.dirname(file), specifier));
+        const target = posix.normalize(posix.join(prefix, posix.dirname(file), specifier));
         const files = candidatesOf(target);
         if (!files.some((candidate) => hashed.has(candidate) || outside.has(candidate))) fail(`does not resolve to a hashed production .ts file (resolved ${target}${files.length === 0 ? ', an extension the hash does not read' : ''}) nor to an allow-listed file`);
-      } else if (ALLOWED_ALIASES.some((alias) => alias.specifier === specifier)) continue;
-      else if (!ALLOWED_PACKAGES.includes(specifier)) fail('not a relative path to a hashed file, an allow-listed alias or an allow-listed package');
+      } else if (aliases.some((alias) => alias.specifier === specifier)) continue;
+      else if (!packages.includes(specifier)) fail('not a relative path to a hashed file, an allow-listed alias or an allow-listed package');
     }
   }
   return problems;

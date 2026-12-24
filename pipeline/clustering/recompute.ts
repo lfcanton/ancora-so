@@ -36,6 +36,7 @@
  */
 import { ATS_REVISION_BLANK_PATTERN } from '../../db/schema/postings.ts';
 import { cleanTitle } from '../core/normalize.ts';
+import { classifyWorkMode } from '../fields/workMode.ts';
 import { clusterPostings } from './cluster.ts';
 import { salaryTextKey } from './constraints.ts';
 import type { ClusterClient, ClusterMember } from './types.ts';
@@ -78,11 +79,19 @@ export interface ClusterRow {
 }
 
 /**
- * THE work-mode seam (D9b-3i). Today the stored `workplace_raw`, which the feed gave. D10b/D15a replace this ONE function
- * with the classified work mode; nothing else in clustering changes.
+ * THE work-mode seam (D9b-3i), switched to the CLASSIFIED work mode by row D10b: `classifyWorkMode` of `pipeline/fields/workMode.ts` over the stored
+ * `title_raw`, `location_raw`, `locations_raw` and `workplace_raw` (the structured field first, then a work-mode segment of the title, then the location
+ * list), as `remote`, `hybrid`, `onsite` or null. Two postings of one job whose feeds say `Remote` and `remote`, or one says `Remote` and the other only has a
+ * `(Remote)` title segment, now compare EQUAL; `unspecified` and an unknown string are "not stated" (null), as a blank always was.
+ *
+ * It needs NO place index (that is why clustering imports this one function and no other file of `pipeline/fields/`). A work mode written by the MODEL (D13)
+ * is NOT used here: clustering reads rules only, so the cluster key never depends on a paid call (backlog 223e stays open for the model value).
+ *
+ * D15a: the key of a posting whose classified work mode differs from the stored text it was keyed on changes when this version goes live, so it MUST recompute
+ * every company after the fields version flips (`FIELD_RULES_VERSION`), with the retry for `deferred > 0` it already owes.
  */
-export function workModeOf(row: Pick<ClusterRow, 'workplace_raw'>): string | null {
-  return row.workplace_raw;
+export function workModeOf(row: Pick<ClusterRow, 'title_raw' | 'location_raw' | 'locations_raw' | 'workplace_raw'>): string | null {
+  return classifyWorkMode({ titleRaw: row.title_raw, locationRaw: row.location_raw, locationsRaw: row.locations_raw, workplaceRaw: row.workplace_raw })?.value ?? null;
 }
 
 /** One loaded row to the pure member. The title is cleaned with the shared core cleaner, using the posting's own locations. */

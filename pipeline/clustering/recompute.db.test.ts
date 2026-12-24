@@ -586,6 +586,12 @@ describe('D9b-7: work mode "not stated" equals only "not stated"', () => {
     ['a stated value and blank text', 'remote', '  ', false],
     ['two stated values, equal after case and padding', 'Remote', ' remote ', true],
     ['two different stated values', 'remote', 'hybrid', false],
+    // Row D10b: the classified work mode. The feed vocabulary is one value in every spelling, `unspecified` is not stated.
+    ['an Ashby Remote and a Recruitee-style remote flag name', 'Remote', 'remote', true],
+    ['OnSite and on_site', 'OnSite', 'on_site', true],
+    ['unspecified and null', 'unspecified', null, true],
+    ['unspecified and a stated value', 'unspecified', 'remote', false],
+    ['an unknown word and null', 'flexible', null, true],
   ];
   test.each(CASES)('%s', async (_name, a, b, merged) => {
     await twoCompanies();
@@ -593,5 +599,40 @@ describe('D9b-7: work mode "not stated" equals only "not stated"', () => {
     await addPosting(client, 2, 2, { requisition_id: 'R-1', workplace_raw: b });
     await recomputeCompanyClusters(client, 1);
     expect(await readKeys(client)).toEqual(merged ? { 1: 'c1', 2: 'c1' } : { 1: 'c1', 2: 'c2' });
+  });
+});
+
+describe('row D10b: the cluster key reads the CLASSIFIED work mode (title segment and location list as well as the feed field)', () => {
+  test('a null workplace with a (Remote) title segment equals an Ashby Remote: the two postings of one requisition merge', async () => {
+    await twoCompanies();
+    await addPosting(client, 1, 1, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager', workplace_raw: 'Remote' });
+    await addPosting(client, 2, 2, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager (Remote)', workplace_raw: null });
+    await recomputeCompanyClusters(client, 1);
+    expect(await readKeys(client)).toEqual({ 1: 'c1', 2: 'c1' });
+  });
+
+  test('the structured value wins over a contradicting title on both sides: the two postings still merge', async () => {
+    await twoCompanies();
+    await addPosting(client, 1, 1, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager (Hybrid)', workplace_raw: 'Remote' });
+    await addPosting(client, 2, 2, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager', workplace_raw: 'Remote' });
+    await recomputeCompanyClusters(client, 1);
+    expect(await readKeys(client)).toEqual({ 1: 'c1', 2: 'c1' });
+  });
+
+  test('the location list stands in when nothing else says the mode: two all-remote lists merge, a remote list and a hybrid title do not', async () => {
+    await twoCompanies();
+    await addPosting(client, 1, 1, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager', location_raw: 'Remote (US)', locations_raw: ['Remote (US)', 'Remote (Canada)'] });
+    await addPosting(client, 2, 2, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager', location_raw: 'Remote', locations_raw: [] });
+    await addPosting(client, 3, 2, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager (Hybrid)', location_raw: 'Remote', locations_raw: [] });
+    await recomputeCompanyClusters(client, 1);
+    expect(await readKeys(client)).toEqual({ 1: 'c1', 2: 'c1', 3: 'c3' });
+  });
+
+  test('a second recompute over the same rows writes nothing (the classified work mode is deterministic)', async () => {
+    await twoCompanies();
+    await addPosting(client, 1, 1, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager (Remote)' });
+    await addPosting(client, 2, 2, { requisition_id: 'R-1', title_raw: 'Content Marketing Manager', workplace_raw: 'remote' });
+    await recomputeCompanyClusters(client, 1);
+    expect((await recomputeCompanyClusters(client, 1)).changed).toBe(0);
   });
 });

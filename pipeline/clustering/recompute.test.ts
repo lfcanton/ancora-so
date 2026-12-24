@@ -43,10 +43,32 @@ describe('memberFromRow', () => {
     expect(memberFromRow(row(overrides)).titleClean).toBe(expected);
   });
 
-  test('the work-mode seam is ONE function and today returns the raw stored workplace', () => {
-    expect(workModeOf({ workplace_raw: 'Remote' })).toBe('Remote');
-    expect(workModeOf({ workplace_raw: null })).toBeNull();
-    expect(memberFromRow(row({ workplace_raw: 'Hybrid' })).workMode).toBe('Hybrid');
+  test('the work-mode seam is ONE function and returns the CLASSIFIED work mode (row D10b): the feed vocabulary, then the title, then the locations', () => {
+    const fields = (overrides: Partial<ClusterRow>) => workModeOf({ title_raw: 'Designer', location_raw: null, locations_raw: [], workplace_raw: null, ...overrides });
+    // The feeds' own words, whatever their case, are one value.
+    for (const [raw, expected] of [['Remote', 'remote'], ['remote', 'remote'], ['Hybrid', 'hybrid'], ['hybrid', 'hybrid'], ['OnSite', 'onsite'], ['on_site', 'onsite'], ['onsite', 'onsite']] as const) {
+      expect(fields({ workplace_raw: raw }), raw).toBe(expected);
+    }
+    expect(fields({ workplace_raw: null })).toBeNull();
+    expect(fields({ workplace_raw: 'unspecified' })).toBeNull();
+    expect(fields({ workplace_raw: 'something new' })).toBeNull();
+    expect(fields({ workplace_raw: '  ' })).toBeNull();
+    // The title segment and the location list stand in when the feed says nothing, and a null workplace now compares equal to an Ashby `Remote`.
+    expect(fields({ title_raw: 'Designer (Remote)' })).toBe('remote');
+    expect(fields({ title_raw: 'Designer - Hybrid' })).toBe('hybrid');
+    expect(fields({ location_raw: 'Remote (US)', locations_raw: ['Remote (US)', 'Remote (Canada)'] })).toBe('remote');
+    expect(fields({ workplace_raw: 'Remote', title_raw: 'Designer (Hybrid)' })).toBe('remote');
+    expect(fields({ title_raw: 'Remote Sensing Engineer' })).toBeNull();
+    expect(memberFromRow(row({ workplace_raw: 'Hybrid' })).workMode).toBe('hybrid');
+    expect(memberFromRow(row({ title_raw: 'Marketing Manager (Remote)', workplace_raw: null })).workMode).toBe('remote');
+    expect(memberFromRow(row({ title_raw: 'Marketing Manager (Remote)', workplace_raw: null })).workMode).toBe(memberFromRow(row({ workplace_raw: 'Remote' })).workMode);
+  });
+
+  test('the work mode is the classified rules value only: the module reads no model value and no place index', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('./recompute.ts', import.meta.url), 'utf8');
+    expect(source).toContain("from '../fields/workMode.ts'");
+    expect(source).not.toMatch(/fields\/(?:classify|index|places|location)/u);
   });
 
   test('the description flag and the requisition id are carried as loaded', () => {
