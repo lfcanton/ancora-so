@@ -145,6 +145,8 @@ export interface RigOptions extends Omit<FakeWorkdayOptions, 'now'> {
   /** Use the REAL limiter over a memory permit store (so the 2 s gap is enforced, with the injected clock) instead of the recording fake. */
   readonly realPermits?: boolean;
   readonly now?: Date | string;
+  /** The time the run has left (D15b), in ms, read when the adapter asks: a function of the fake clock. Absent: the context carries none. */
+  readonly timeLeftMs?: (clock: FakeClock) => number;
 }
 
 export interface Rig {
@@ -193,6 +195,7 @@ export function rig(options: RigOptions = {}): Rig {
     signal: options.signal ?? new AbortController().signal,
     permits,
     robots,
+    ...(options.timeLeftMs === undefined ? {} : { timeLeftMs: () => (options.timeLeftMs as (clock: FakeClock) => number)(clock) }),
     ...(options.known === undefined ? {} : { known: fakeKnown(options.known) }),
   };
   const adapter = createWorkdayAdapter(

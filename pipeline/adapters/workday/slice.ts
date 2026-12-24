@@ -1,0 +1,35 @@
+/**
+ * The detail slice sized from the time a run has left (row D15b, backlog 244e). PURE. `MAX_DETAILS_PER_RUN` bounds a run in COUNT; the shard budget and the lease bound it in TIME,
+ * and the two do not agree when a tenant states a longer `Crawl-delay`, when the run starts late (a second wave of the shard), or when the list itself was slow: a run that asks for
+ * more details than the time left was ABORTED with nothing saved and repeated the same requests for ever. The slice is therefore the largest number of details whose requests still
+ * fit before the deadline, never more than the count cap, never below 0:
+ *
+ *   slice = min(MAX_DETAILS_PER_RUN, floor((timeLeft - margin) / gap))
+ *
+ * `gap` is the time between two request starts: the adapter's own 2 s, or, when the list pages showed a larger spacing (a `Crawl-delay` of 3 s, a slow host), the spacing the list
+ * walk actually took. The brief's formula subtracts the list pages from the time left; the slice is sized AFTER the list walk, when the time left no longer contains them.
+ */
+
+/** The time kept clear of the deadline: one request budget (the guard's 20 s timeout), so the last request is never one the deadline would refuse. */
+export const DETAIL_TIME_MARGIN_MS = 20_000;
+
+/** The spacing of request STARTS as the list walk showed it: the walk's duration over its gaps (pages - 1), never below `minGapMs`. One page shows nothing: `minGapMs`. */
+export function observedGapMs(walkMs: number, pages: number, minGapMs: number): number {
+  if (!Number.isFinite(walkMs) || pages < 2) return minGapMs;
+  return Math.max(minGapMs, Math.ceil(walkMs / (pages - 1)));
+}
+
+export function detailSliceSize(input: { readonly timeLeftMs: number | undefined; readonly gapMs: number; readonly max: number; readonly marginMs?: number }): number {
+  if (input.timeLeftMs === undefined) return input.max;
+  const margin = input.marginMs ?? DETAIL_TIME_MARGIN_MS;
+  const fits = Math.floor((input.timeLeftMs - margin) / input.gapMs);
+  return Math.max(0, Math.min(input.max, Number.isFinite(fits) ? fits : 0));
+}
+
+/**
+ * True when the time left does not hold one more request (its gap and the margin) but the commit can still be made (some time is left). With NO time left the dispatch deadline
+ * (`deadlineFetch`) ends the poll as `aborted`, as in D15a: a poll that is already past its lease must not be committed as if it were polite.
+ */
+export function noTimeForAnother(timeLeftMs: number | undefined, gapMs: number, marginMs: number = DETAIL_TIME_MARGIN_MS): boolean {
+  return timeLeftMs !== undefined && timeLeftMs > 0 && timeLeftMs < marginMs + gapMs;
+}

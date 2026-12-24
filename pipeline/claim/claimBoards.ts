@@ -29,7 +29,7 @@
  * Any error: ROLLBACK and rethrow; a connection whose ROLLBACK failed is destroyed, never reused.
  *
  * Boards not claimed (beyond `maxBoards`) are not touched: they keep `next_due_at` and are due
- * again, later in ratio, at the next run (the carry-over). Reasons: `retry` when the board has
+ * again, later in ratio, at the next run, and first inside their CLASS (the carry-over; the class order of D15b-3: active boards, then watching and dormant, then candidates). Reasons: `retry` when the board has
  * failed in a row, else `cadence` (`recheck` is D18's). Every statement is parameterised; the
  * only text built at run time comes from fixed constants (`dueSql.ts`).
  *

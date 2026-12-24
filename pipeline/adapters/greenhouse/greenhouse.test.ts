@@ -628,3 +628,51 @@ describe('preconditions throw (a programmer or data error, never a board failure
     expect(adapter.isDefinitiveNotFound).toBe(isDefinitiveNotFound);
   });
 });
+
+describe('D15b (backlog 244e): a first poll that would outlast its time stops politely and defers the rest', () => {
+  const MINUTE = 60_000;
+
+  test('a 40-job board at 27 s a request with 5 minutes left: the details stop before the deadline, the rest is deferred, nothing is aborted', async () => {
+    const { routes } = generatedBoard(40);
+    let clock: { advance(ms: number): void; now(): Date } | null = null;
+    const r: Rig = rig({
+      routes,
+      timeLeftMs: (c) => {
+        clock = c;
+        return Math.max(0, 5 * MINUTE - (c.now().getTime() - new Date('2026-12-22T10:00:00.000Z').getTime()));
+      },
+      fetch: async (input, init) => {
+        clock?.advance(27_000);
+        return r.fetcher(input, init);
+      },
+    });
+    const { result, classification } = await r.poll();
+    const body = parsed(result);
+    // the time left is read before each detail: 300 s, 27 s per request, 20 s margin: after the index and 9 details 30 s are left (asked), after the tenth 3 s are left (under the margin, not yet past the deadline): stop
+    expect(body.postings.length).toBeGreaterThan(0);
+    expect(body.postings.length).toBeLessThan(40);
+    expect(body.details).toEqual({ required: body.postings.length, succeeded: body.postings.length, deferred: 40 - body.postings.length });
+    expect(classification).toMatchObject({ outcome: 'failed', reason: 'details_deferred', receiptAdvance: false });
+    expect(r.clock.now().getTime() - new Date('2026-12-22T10:00:00.000Z').getTime()).toBeLessThanOrEqual(5 * MINUTE);
+  });
+
+  test('plenty of time, or no time known: every owed detail is fetched, exactly as before (no `deferred` key)', async () => {
+    const { routes } = generatedBoard(12);
+    const withTime = rig({ routes, timeLeftMs: () => 15 * MINUTE });
+    expect(parsed((await withTime.poll()).result).details).toEqual({ required: 12, succeeded: 12 });
+    const without = rig({ routes });
+    expect(parsed((await without.poll()).result).details).toEqual({ required: 12, succeeded: 12 });
+  });
+
+  test('the next run, with the first one\'s jobs known, fetches only the rest and completes', async () => {
+    const { routes, jobs } = generatedBoard(10);
+    const first = rig({ routes, timeLeftMs: () => 15 * MINUTE });
+    // 6 saved, 4 owed: simulate the first run's slice by telling the second what it already has
+    const known = Object.fromEntries(jobs.slice(0, 6).map((job) => [String(job.id), String(job.updated_at)]));
+    const second = rig({ routes, known, timeLeftMs: () => 15 * MINUTE });
+    const body = parsed((await second.poll()).result);
+    expect(body.postings).toHaveLength(4);
+    expect(body.unchanged).toHaveLength(6);
+    void first;
+  });
+});

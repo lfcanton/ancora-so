@@ -1017,7 +1017,7 @@ describe('pipeline/runner (D15a) is pure where it says so and pg-free everywhere
 
   test('the scan covers the files of the row', () => {
     for (const name of ['classification.ts', 'clusters.ts', 'constants.ts', 'deadline.ts', 'env.ts', 'inScope.ts', 'index.ts', 'ledger.ts', 'meter.ts', 'options.ts', 'pool.ts', 'production.ts', 'registry.ts', 'runBoard.ts', 'runShard.ts', 'sanitize.ts', 'summary.ts', 'types.ts', 'versions.ts']) expect(names, name).toContain(name);
-    expect(names.length).toBe(19);
+    expect(names.length).toBe(26); // the 19 files of D15a and the 7 of `cost/` (D15b: scanned by its own, narrower describe below as well)
   });
 
   test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself and the packages the runner composes (no pg, no node:*, no db/, no lib/, no scripts/)', (_name, file) => {
@@ -1067,6 +1067,64 @@ describe('pipeline/runner (D15a) is pure where it says so and pg-free everywhere
     expect(findImpurities(ts.createSourceFile('x.ts', 'const a = new Date(); Date.now(); process.env.X; setTimeout(f, 1); fetch(u); AbortSignal.timeout(5);', ts.ScriptTarget.ES2022, true))).toEqual(
       expect.arrayContaining(['new Date()', 'Date.now', 'process.env', 'setTimeout', 'fetch()', 'AbortSignal.timeout']),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// pipeline/runner/cost (D15b): the cost model, the schedule model, the shard plan and the read-only statements that feed them. NARROWER than the runner around it: it imports itself, the
+// runner's constants, the claim's hash and due-order pieces and the scheduling policy only; no `pg` (a structural client), no `node:*`, no `db/`, no `lib/`, no adapter; it reads no
+// clock, randomness, environment, timer or network (the instant of every read is an argument); no job family is named in code; and every statement of `load.ts` is read-only.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('pipeline/runner/cost (D15b) is pure and reads without writing', () => {
+  const COST = join(CORE, '../runner/cost');
+  const own = sourceFilesOf(COST);
+  const names = own.map((file) => relative(COST, file).split('\\').join('/'));
+  const ALLOWED = [COST, join(CORE, '../runner/constants.ts'), join(CORE, '../claim/shard.ts'), join(CORE, '../claim/dueSql.ts'), join(CORE, '../scheduling/policy.ts')];
+  const costProblem = (file: string, name: string): string | null => {
+    if (!name.startsWith('.')) return `${name} is not allowed in pipeline/runner/cost`;
+    const target = join(file, '..', name);
+    const inside = ALLOWED.some((entry) => target === entry || (entry === COST && !relative(COST, target).startsWith('..')));
+    return inside ? null : `${name} leaves pipeline/runner/cost and its closed list`;
+  };
+
+  test('the scan covers the files of the row', () => {
+    for (const name of ['constants.ts', 'env.ts', 'estimate.ts', 'index.ts', 'load.ts', 'plan.ts', 'schedule.ts']) expect(names, name).toContain(name);
+    expect(names.length).toBe(7);
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s imports only itself, the runner constants, the claim hash and due pieces and the scheduling policy', (_name, file) => {
+    parse(file).forEachChild((node) => {
+      if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) return;
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      expect(costProblem(file, specifier.text), `${relative(COST, file)}: ${specifier.text}`).toBeNull();
+    });
+  });
+
+  test.each(names.map((name, index) => [name, own[index] as string]))('%s reads no clock, randomness, environment, timer or network, and names no job family', (_name, file) => {
+    expect(findImpurities(parse(file))).toEqual([]);
+    expect(codeTokens(file).filter((token) => /design/i.test(token))).toEqual([]);
+  });
+
+  test('the statements write nothing: no INSERT, UPDATE, DELETE, TRUNCATE, ALTER, DROP, CREATE, LOCK or FOR UPDATE in any text of load.ts', () => {
+    const strings: string[] = [];
+    walkTree(parse(join(COST, 'load.ts')), (node) => {
+      if (ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node) || ts.isStringLiteral(node)) strings.push(node.text);
+    });
+    expect(strings.length).toBeGreaterThan(0);
+    expect(strings.filter((value) => /\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|DROP|CREATE|GRANT|REVOKE|COPY|VACUUM|ANALYZE|LOCK|FOR\s+UPDATE|FOR\s+SHARE)\b/i.test(value))).toEqual([]);
+  });
+
+  test('the detector would refuse pg, a node module, a db file and an adapter', () => {
+    expect(costProblem(join(COST, 'load.ts'), 'pg')).toMatch(/not allowed/);
+    expect(costProblem(join(COST, 'load.ts'), 'node:fs')).toMatch(/not allowed/);
+    expect(costProblem(join(COST, 'load.ts'), '../../../db/schema/boards.ts')).toMatch(/leaves pipeline\/runner\/cost/);
+    expect(costProblem(join(COST, 'estimate.ts'), '../../adapters/workday/adapter.ts')).toMatch(/leaves pipeline\/runner\/cost/);
+    expect(costProblem(join(COST, 'plan.ts'), '../../claim/shard.ts')).toBeNull();
+    expect(costProblem(join(COST, 'plan.ts'), '../../claim/claimBoards.ts')).toMatch(/leaves pipeline\/runner\/cost/);
+    expect(costProblem(join(COST, 'load.ts'), '../../claim/dueSql.ts')).toBeNull();
+    expect(costProblem(join(COST, 'env.ts'), '../constants.ts')).toBeNull();
+    expect(costProblem(join(COST, 'env.ts'), '../runShard.ts')).toMatch(/leaves pipeline\/runner\/cost/);
   });
 });
 

@@ -10,10 +10,19 @@ import type { LeaseLedger, RunnerPool } from './types.ts';
 
 export const CLEANUP_ATTEMPTS = 2;
 
-export function createLeaseLedger(pool: RunnerPool, claimed: readonly ClaimedBoard[]): LeaseLedger {
+export interface LedgerOptions {
+  /** Keep a lease the run no longer needs until the final cleanup (D15b: a board is claimed ONCE per run). Default: release it at once, as D15a did. */
+  readonly hold?: boolean;
+}
+
+export function createLeaseLedger(pool: RunnerPool, claimed: readonly ClaimedBoard[], options: LedgerOptions = {}): LeaseLedger {
   const pending = new Map<string, ClaimedBoard>(claimed.map((board) => [board.lease.token, board]));
   return {
+    add(boards) {
+      for (const board of boards) pending.set(board.lease.token, board);
+    },
     async release(board) {
+      if (options.hold === true) return pending.has(board.lease.token); // still pending: `cleanup` frees it, with every other, in ONE statement
       try {
         await releaseLease(pool, { boardId: board.id, token: board.lease.token });
         pending.delete(board.lease.token);

@@ -167,7 +167,8 @@ describe('D15a-8: the drain obeys the shard budget statement group by statement 
     const log = rig.counted.log;
     const upsert = log.findIndex((entry) => entry.startsWith('INSERT INTO company_cluster_state'));
     expect(upsert).toBeGreaterThan(0);
-    expect(log.slice(upsert + 1), 'a statement group started after the budget').toEqual(['RESET lock_timeout']);
+    // (the run's last statement is the read-only carry-over count after the final cleanup: budget-exempt like the cleanup itself, D15b)
+    expect(log.slice(upsert + 1).filter((entry) => !entry.startsWith('SELECT count(*)::int AS due')), 'a statement group started after the budget').toEqual(['RESET lock_timeout']);
     expect(log[upsert - 1]).toBe('SET lock_timeout = ' + log[upsert - 1]?.split('= ')[1]);
     expect(Number(log[upsert - 1]?.split('= ')[1])).toBeLessThanOrEqual(120);
     expect(await rig.rows(`SELECT retry_reason FROM company_cluster_state`)).toEqual([{ retry_reason: 'pending' }]); // the mark is untouched: the next shard repeats it

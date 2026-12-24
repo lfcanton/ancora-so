@@ -7,7 +7,8 @@
  * them is ever folded into `uncoveredAfter: 0`.
  */
 import { REOPENED_LISTED_MAX } from './constants.ts';
-import type { BoardReport, LifecycleCounts, ParkRecord, ReopenedEvent, RunSummary, SweepReport } from './types.ts';
+import type { CarryOver } from './cost/load.ts';
+import type { BoardReport, LifecycleCounts, ParkRecord, ReopenedEvent, RunSummary, SweepReport, WaveReport } from './types.ts';
 
 export interface SummaryInput {
   readonly runId: string;
@@ -28,6 +29,10 @@ export interface SummaryInput {
   readonly repairs: { readonly sweeps: readonly SweepReport[]; readonly failed: number };
   readonly robots: { readonly requests: number; readonly rateLimited: number; readonly parks: readonly ParkRecord[] };
   readonly leasesUnreleased: readonly number[];
+  /** The waves of the run, in order (D15b). */
+  readonly waves?: readonly WaveReport[];
+  /** What the run leaves due, or null when the statement that counts it failed or was not asked (D15b). */
+  readonly carryOver?: CarryOver | null;
 }
 
 const add = (a: LifecycleCounts, b: LifecycleCounts): LifecycleCounts => ({
@@ -174,5 +179,7 @@ export function buildSummary(input: SummaryInput): RunSummary {
     parkedBoards,
     leasesUnreleased: input.leasesUnreleased,
     versions: input.versions,
+    waves: (input.waves ?? []).map((wave) => ({ claimed: wave.claimed, estimatedMs: wave.estimatedMs, actualMs: wave.actualMs })),
+    carryOver: input.carryOver === undefined || input.carryOver === null ? null : { due: input.carryOver.due, overdue8h: input.carryOver.overdue8h },
   };
 }

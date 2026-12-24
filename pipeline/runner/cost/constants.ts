@@ -1,0 +1,142 @@
+/**
+ * Every number of the cost model, the waves and the shard plan (row D15b) is a named constant here, in data. NOTHING in this file is a measurement: no real fetch duration exists
+ * yet (backlog 235e). Each default says how it was derived and is replaced, per ATS, by the history of real durations as soon as an ATS has `MIN_HISTORY_SAMPLES` of them.
+ */
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
+
+/** UNMEASURED ASSUMPTION: one request to an ATS API, headers to last byte, as it appears in a poll's duration (typical public JSON feeds answer in 0.2 to 0.8 s; 1 s keeps it conservative). */
+export const ASSUMED_REQUEST_MS = SECOND;
+
+/** UNMEASURED ASSUMPTION: everything of a board that is not a feed request: the claim's share, the known-postings read, the commit transaction, the scoped sweeps and the cluster recompute. */
+export const PROCESSING_OVERHEAD_MS = SECOND;
+
+/** The ATS history is used only from this many completed fetches on; below it the default table decides (a handful of samples is an anecdote). */
+export const MIN_HISTORY_SAMPLES = 5;
+
+/** How many of the most recent completed fetches of each ATS the loader reads. */
+export const HISTORY_SAMPLES = 50;
+
+/** The loader looks at fetches started in this window only (it bounds the index range scan; older durations say nothing about today's feeds). */
+export const HISTORY_WINDOW_MS = 3 * 24 * 60 * MINUTE;
+
+/** A duration is read only when the board's last fetch finished at most this long after the fetch started: a lease (30 min) is the longest a poll can run (D6). */
+export const MAX_SAMPLE_MS = 30 * MINUTE;
+
+/** The estimate is the larger of the 90th percentile and this multiple of the median (the median alone ignores the heavy polls; the p90 alone is one sample at 10 to 50 samples). */
+export const MEDIAN_MULTIPLE = 1.5;
+
+/** No estimate is below this (a poll always costs a claim, a commit and a request). */
+export const MIN_BOARD_COST_MS = 500;
+
+/**
+ * How a host constrains the boards that share it:
+ *  - `shared`   many boards of the ATS live on ONE host (`boards-api.greenhouse.io`): the permit store allows 4 live permits per host ACROSS every shard and process, so a shard
+ *               can count on `floor(4 / shardCount)` of them (at least 1);
+ *  - `private`  one host per board (`{company}.recruitee.com`): nothing to share;
+ *  - `serial`   the adapter spaces the request STARTS of a host (Workday: 2 s): two boards of one tenant host run one after the other.
+ */
+export type HostModel = 'shared' | 'private' | 'serial';
+
+export interface AtsCostDefault {
+  /** The cost of the first poll of a board (never healthy yet): the WORST the adapter can do, because an unmeasured default is a safety number and not a typical case (D15b-1). */
+  readonly firstPollMs: number;
+  /** The cost of a later poll, with no history to say otherwise, and the floor under any estimate taken from the history. */
+  readonly repeatPollMs: number;
+  /**
+   * The cost of a later poll of a board whose jobs were ALL re-stamped (D15b-1): for an index-then-detail feed whose revision is a stamp the feed can move for every job at once, every
+   * listed job is owed a detail again, so the repeat poll costs as much as the first. Absent for a feed that cannot do it (one request returns everything). The runner cannot know a
+   * re-stamp before it has read the index, so it prices a board with this only when asked (`EstimateOptions.restamp`); the history (p90) and the polite stop cover it in a run.
+   */
+  readonly restampPollMs?: number;
+  readonly hostModel: HostModel;
+}
+
+/**
+ * Greenhouse (`adapters/greenhouse/adapter.ts`): the index is ONE request and EVERY owed detail is ONE request, in series, with NO cap. First poll: robots.txt + index + one detail per job.
+ * The default is the LARGEST BOARD RECORDED: `docs/research.md` §2.1a (S3a, Greenhouse row, 2026-12-21) saw a board of 732 jobs (`boards-api.greenhouse.io/v1/boards/stripe/jobs`), so the
+ * planning figure is 750 jobs: 752 requests plus the overhead (D15b-1; the first version assumed 100 and under-estimated the real worst case seven times). Repeat poll: the index + about 5 new
+ * or changed details. RE-STAMP (`restampPollMs`): a feed whose `updated_at` moves for every job (the revision is exactly that stamp, `known` compares it for equality) owes every job a detail
+ * again, so the worst repeat poll is the first poll again: 750 jobs.
+ */
+const GREENHOUSE_PLANNING_JOBS = 750;
+const GREENHOUSE_FIRST_REQUESTS = 1 + 1 + GREENHOUSE_PLANNING_JOBS;
+const GREENHOUSE_REPEAT_REQUESTS = 1 + 5;
+
+/**
+ * Lever, Ashby, Recruitee and Personio return the whole board in ONE request (`indexThenDetail: false` in the registry; each adapter calls `guardedFetch` exactly once: checked in D15b-1),
+ * so no board size changes the request count: only its bytes, which the 5 MiB cap bounds. First poll adds the robots.txt read (cached 24 h afterwards). A request that the guard retries
+ * (2 retries, 1 s and 3 s apart, 20 s each) can take a minute: that is a failure, priced by the history and cut by the deadlines, not a planning figure.
+ */
+const SINGLE_REQUEST_FIRST = 1 + 1;
+const SINGLE_REQUEST_REPEAT = 1;
+
+/**
+ * Workday (`adapters/workday/adapter.ts`, `paging.ts`): the request STARTS of a tenant are 2 s apart (`MIN_REQUEST_GAP_MS`). The WORST FIRST POLL is the adapter's own worst case (D15b-1,
+ * pinned by a test to its constants): the robots.txt read, the list walked TWICE when the count drifts mid-walk (`WORKDAY_MAX_RERUNS` 1) up to `WORKDAY_MAX_PAGES` (200 pages over both
+ * walks: two walks of the largest accepted total, `WORKDAY_MAX_TOTAL` 2,000 at 20 per page), and `MAX_DETAILS_PER_RUN` (300) details: 1 + 200 + 300 = 501 requests. The seeded tenant of 727
+ * postings with a re-walk is 1 + 74 + 300 = 375, which is what the Checker counted. Repeat poll of a converged tenant of 727: two walks of 37 pages + about 5 new details = 79 requests.
+ */
+export const WORKDAY_GAP_MS = 2 * SECOND;
+const WORKDAY_MAX_LIST_PAGES = 200;
+const WORKDAY_DETAILS_PER_RUN = 300;
+const WORKDAY_REPEAT_PAGES = 2 * 37;
+const WORKDAY_REPEAT_DETAILS = 5;
+
+const feed = (requests: number): number => requests * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
+
+export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Object.freeze({
+  greenhouse: { firstPollMs: feed(GREENHOUSE_FIRST_REQUESTS), repeatPollMs: feed(GREENHOUSE_REPEAT_REQUESTS), restampPollMs: feed(GREENHOUSE_FIRST_REQUESTS), hostModel: 'shared' },
+  lever: { firstPollMs: feed(SINGLE_REQUEST_FIRST), repeatPollMs: feed(SINGLE_REQUEST_REPEAT), hostModel: 'shared' },
+  ashby: { firstPollMs: feed(SINGLE_REQUEST_FIRST), repeatPollMs: feed(SINGLE_REQUEST_REPEAT), hostModel: 'shared' },
+  recruitee: { firstPollMs: feed(SINGLE_REQUEST_FIRST), repeatPollMs: feed(SINGLE_REQUEST_REPEAT), hostModel: 'private' },
+  personio: { firstPollMs: feed(SINGLE_REQUEST_FIRST), repeatPollMs: feed(SINGLE_REQUEST_REPEAT), hostModel: 'private' },
+  workday: {
+    firstPollMs: (1 + WORKDAY_MAX_LIST_PAGES + WORKDAY_DETAILS_PER_RUN) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
+    repeatPollMs: (WORKDAY_REPEAT_PAGES + WORKDAY_REPEAT_DETAILS) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
+    restampPollMs: (1 + WORKDAY_MAX_LIST_PAGES + WORKDAY_DETAILS_PER_RUN) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
+    hostModel: 'serial',
+  },
+});
+
+/** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */
+export const FALLBACK_COST: AtsCostDefault = Object.freeze({ firstPollMs: feed(SINGLE_REQUEST_FIRST), repeatPollMs: feed(SINGLE_REQUEST_REPEAT), hostModel: 'private' });
+
+/** The permit store allows this many live permits per host across every shard (`etiquette/policy.ts`, `maxPermitsPerHost`; a test pins the equality). */
+export const PERMITS_PER_HOST = 4;
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Waves (runShard)
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** A wave is planned to take at most this share of the budget that is left: the other share is the slack for estimates that are wrong, and for the next wave. */
+export const WAVE_TARGET_FRACTION = 0.6;
+
+/** A wave starts only when the budget left minus this still holds the board it would add (the commit, the post-commit phases and the final cleanup are not budgeted otherwise). */
+export const WAVE_SAFETY_MS = 30 * SECOND;
+
+/** No board is estimated above this share of the shard budget: a board that costs more than the budget could never be admitted, and would sit at the head of the order for ever. */
+export const MAX_BOARD_COST_FRACTION = 0.9;
+
+/** A run claims in at most this many waves (each wave claims at least one board and a claimed board is not claimed again by its own run: this is only the last guard). */
+export const MAX_WAVES = 50;
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The shard plan (planShards, `npm run plan:shards`)
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** Architecture §4.4: N = 4 to start. The plan of a database with no due board, and the default of the workflow. */
+export const DEFAULT_SHARD_COUNT = 4;
+export const MIN_SHARDS = 1;
+/** The largest matrix the plan asks for (the same cap as D17's workflow: more jobs would only multiply the Neon connections and the Actions minutes). */
+export const MAX_SHARDS = 8;
+/** The busiest shard of a plan must fit this share of the shard budget. */
+export const PLAN_BUDGET_FRACTION = 0.8;
+/** The plan counts the boards that are due now and those that fall due within this window (one cycle of the active tier: 2 h). */
+export const PLAN_LOOKAHEAD_MS = 2 * 60 * MINUTE;
+/** The time between two runs of one shard (12 runs a day), the unit of the plan's lateness estimate. */
+export const PLAN_CYCLE_MS = 2 * 60 * MINUTE;
+/** The most due boards the plan reads (a hard cap that fails loudly): about three times the largest world this product plans for (10,000 candidates and the active boards). */
+export const PLAN_MAX_BOARDS = 50_000;
+/** A shard count is "as good as the best" when its busiest shard is within this share of the best busiest shard of any count: more shards than that add nothing (the shared host permits are the limit). */
+export const PLAN_GAIN_TOLERANCE = 0.01;

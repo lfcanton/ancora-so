@@ -1,6 +1,6 @@
 /**
  * The due rule and the due order of `pipeline/scheduling` (`isDue`, `DUE_ORDER`), written in SQL
- * (D6, decision 3). The ORDER BY is BUILT FROM `DUE_ORDER` (one term per key, in its order, in its
+ * (D6, decision 3; the class rank is D15b-3). The ORDER BY is BUILT FROM `DUE_ORDER` (one term per key, in its order, in its
  * direction), so the two cannot name different keys; a parity test on a seeded population proves
  * the SQL order equals `selectDueBoards`' order.
  *
@@ -25,7 +25,7 @@
  * come from the fixed `CADENCE_TIERS` / `TIER_PRIORITY` constants. Pure: builds text and values.
  */
 import { CADENCE_TIERS, DEFAULT_SCHEDULE_POLICY, type SchedulePolicy } from '../scheduling/policy.ts';
-import { DUE_ORDER, TIER_PRIORITY, type DueOrderKey } from '../scheduling/selectDue.ts';
+import { CLASS_RANK, DUE_ORDER, TIER_PRIORITY, type DueOrderKey } from '../scheduling/selectDue.ts';
 import { boardIdDomainSql } from './boardId.ts';
 import { InvalidClaimInputError } from './errors.ts';
 import { shardExpressionSql } from './shard.ts';
@@ -52,6 +52,9 @@ const CANDIDATE_CADENCE_SQL = `$${DUE_PLACEHOLDERS.cadenceFirst + CADENCE_TIERS.
 /** `CASE boards.tier WHEN 'active' THEN 0 …`: the index of the tier in `TIER_PRIORITY`. */
 const PRIORITY_SQL = `CASE boards.tier ${TIER_PRIORITY.map((tier, index) => `WHEN '${tier}' THEN ${index}`).join(' ')} ELSE ${TIER_PRIORITY.length} END`;
 
+/** `CASE boards.tier WHEN 'active' THEN 0 ...`: the class of the tier in `CLASS_RANK` (D15b-3), built from the table; a tier that is not in it (never due: `gone`) sorts last. */
+const CLASS_SQL = `CASE boards.tier ${CADENCE_TIERS.map((tier) => `WHEN '${tier}' THEN ${CLASS_RANK[tier]}`).join(' ')} ELSE ${Math.max(...Object.values(CLASS_RANK)) + 1} END`;
+
 /**
  * `overdueRatio` in SQL: a scheduled board is `(now - next_due_at) / cadence`; a never-scheduled one
  * (`next_due_at` null; the due rule guarantees `last_fetch_at` null too) is
@@ -60,6 +63,7 @@ const PRIORITY_SQL = `CASE boards.tier ${TIER_PRIORITY.map((tier, index) => `WHE
 const RATIO_SQL = `COALESCE(CASE WHEN boards.next_due_at IS NULL THEN GREATEST(1::float8, (${epochMs(NOW)} - ${epochMs('boards.created_at')}) / ${CANDIDATE_CADENCE_SQL}) ELSE (${epochMs(NOW)} - ${epochMs('boards.next_due_at')}) / (${CADENCE_SQL}) END, 0::float8)`;
 
 const TERM_SQL: Readonly<Record<DueOrderKey, string>> = {
+  class_rank: CLASS_SQL,
   overdue_ratio: RATIO_SQL,
   tier_priority: PRIORITY_SQL,
   next_due_at: 'boards.next_due_at',

@@ -71,7 +71,8 @@ function slowPool(when: (text: string) => boolean, after: () => void): RunnerPoo
   };
 }
 const SHORT_LEASE = makeClaimPolicy({ leaseMs: 4 * MINUTE, minRemainingLeaseMs: MINUTE });
-const RELEASE_ONE = (text: string) => text.includes('lease_owner = NULL') && text.includes('lease_token = $2');
+/** The FINAL cleanup's statement (D15b: a lease the run no longer needs is kept until it, so a board is claimed once per run). */
+const RELEASE_RUN = (text: string) => text.includes('lease_owner = NULL') && text.includes('ANY($2::uuid[])');
 const RELEASE_ANY = (text: string) => text.includes('lease_owner = NULL');
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -88,8 +89,8 @@ describe('D15a-1: a lease is released or reported', () => {
     return rig.shard({}, { ...(deps as object), claim, claimPolicy: SHORT_LEASE } as never);
   };
 
-  test('the first release fails (fault injection): the token stays pending and the final cleanup returns it; nothing is left set and nothing is reported unreleased', async () => {
-    const pool = faulty((text, nth) => RELEASE_ONE(text) && nth > 0 && pool.failed() === 0);
+  test('the first cleanup statement fails (fault injection): the tokens stay pending and the second try of the final cleanup returns them; nothing is left set and nothing is reported unreleased', async () => {
+    const pool = faulty((text) => RELEASE_RUN(text) && pool.failed() === 0);
     const summary = await dropTwo(rig.deps({ pool }));
     expect(pool.failed()).toBe(1);
     expect(summary).toMatchObject({ claimed: 2, leasesUnreleased: [] });
@@ -111,7 +112,7 @@ describe('D15a-1: a lease is released or reported', () => {
 
   test('a board that threw out of runBoard keeps its token pending until it is confirmed too', async () => {
     await leverBoards(rig, 1, DESIGN_TITLES);
-    const pool = faulty((text) => RELEASE_ONE(text));
+    const pool = faulty((text) => RELEASE_RUN(text));
     const summary = await rig.shard({}, rig.deps({ pool, hooks: { afterCommit: () => Promise.reject(new Error('died')) } }));
     // the commit released the lease itself: the thrown hook leaves nothing to release, and nothing is reported
     expect(summary).toMatchObject({ claimed: 1, leasesUnreleased: [], failed: [{ boardId: 1, kind: 'board_threw' }] });

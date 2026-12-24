@@ -4,10 +4,13 @@
  * "succeeds" (a healthy observation, nothing in scope changes, no jitter) through the REAL
  * `selectDueBoards` and `applyObservation`.
  *
- *  - Below capacity: nothing is ever more than a small fraction of its cadence late.
- *  - Above capacity (`maxBoards` shrunk): lateness spreads over the tiers in proportion to their
- *    cadence (the ratio order), instead of one tier starving. A counterfactual run with a strict
- *    "tier first, oldest first" order is measured next to it to show the difference.
+ *  - Below capacity: nothing is ever more than a small fraction of its cadence late, and the
+ *    order is work-conserving: a candidate is claimed in every run that has room for it.
+ *  - Above capacity (`maxBoards` shrunk), D15b-3: the order is CLASS first (active, then watching
+ *    and dormant, then candidates), and the ratio inside the class. The active boards keep their
+ *    cadence while any capacity is left for them; the lower classes absorb the overload, and under
+ *    PERMANENT overload the candidates wait (the intended product behaviour: the boards that show
+ *    postings come first). There is no quota, so nothing is reserved for the candidates.
  *
  * The measured maximum lateness per tier is printed once (see the test output).
  */
@@ -17,7 +20,7 @@ import { parsedBody } from '../core/fixtures/postings.ts';
 import { applyObservation } from './applyObservation.ts';
 import { boardRefOf, fakeBoardState } from './fakes.ts';
 import { CADENCE_TIERS, DEFAULT_SCHEDULE_POLICY, type CadenceTier } from './policy.ts';
-import { selectDueBoards, TIER_PRIORITY } from './selectDue.ts';
+import { selectDueBoards } from './selectDue.ts';
 import type { BoardState, DueCandidate } from './types.ts';
 
 const MINUTE = 60_000;
@@ -78,18 +81,6 @@ type Select = (candidates: DueCandidate[], now: Date, maxBoards: number) => DueC
 
 const fairSelect: Select = (candidates, now, maxBoards) => [...selectDueBoards(candidates, now, { maxBoards }, POLICY).selected];
 
-/** The order the scheduler must NOT have: tier first, oldest first. Only the counterfactual run uses it. */
-const strictTierSelect: Select = (candidates, now, maxBoards) =>
-  candidates
-    .filter((board) => board.tier !== 'gone' && (board.nextDueAt === null ? board.lastFetchAt === null : board.nextDueAt.getTime() <= now.getTime()))
-    .sort(
-      (a, b) =>
-        TIER_PRIORITY.indexOf(a.tier as CadenceTier) - TIER_PRIORITY.indexOf(b.tier as CadenceTier) ||
-        (a.nextDueAt?.getTime() ?? Number.NEGATIVE_INFINITY) - (b.nextDueAt?.getTime() ?? Number.NEGATIVE_INFINITY) ||
-        a.id - b.id,
-    )
-    .slice(0, maxBoards);
-
 interface TierStats {
   /** The largest `now - next_due_at` seen when a board was selected, or still waiting at the end. */
   maxLateMs: number;
@@ -149,21 +140,16 @@ function table(title: string, measure: Measure): string {
   return [title, ...rows].join('\n');
 }
 
-/** Candidates are left out: a never-scheduled board has no due time, and the first healthy fetch makes it a watching board. */
-const ratios = (measure: Measure) => (['active', 'watching', 'dormant'] as const).map((tier) => measure[tier].maxRatio);
-
 describe('starvation property: 1,000 boards, a run every 15 min, 14 simulated days', () => {
   const below = simulate(60, fairSelect);
-  const above = simulate(12, fairSelect);
-  const aboveStrict = simulate(12, strictTierSelect);
+  const above = simulate(15, fairSelect);
 
   test('measured maximum lateness (printed)', () => {
     console.info(
       [
-        'D4 starvation test, measured:',
+        'D4 starvation test, measured (class order, D15b-3):',
         table('below capacity (maxBoards 60: about 29 % load)', below.measure),
-        table('above capacity, ratio order (maxBoards 12: about 145 % load)', above.measure),
-        table('above capacity, strict tier-first order (counterfactual, NOT the scheduler)', aboveStrict.measure),
+        table('above capacity (maxBoards 15: the active boards use 12.5 of the 15 slots of a run)', above.measure),
       ].join('\n'),
     );
     expect(true).toBe(true);
@@ -185,66 +171,54 @@ describe('starvation property: 1,000 boards, a run every 15 min, 14 simulated da
     }
   });
 
-  test('above capacity every tier is still served: nothing starves', () => {
-    for (const tier of CADENCE_TIERS) expect(above.measure[tier].served, tier).toBeGreaterThan(0);
-    // Every one of the 1,000 boards was fetched at least once in 14 days (the dormant ones too).
-    expect(above.fetchesPerBoard.size).toBe(1000);
+  test('above capacity the ACTIVE boards keep their cadence (within a quarter of it), served first; the lower classes take the overload', () => {
+    expect(above.measure.active.maxRatio).toBeLessThanOrEqual(0.25);
+    expect(above.measure.active.maxLateMs).toBeLessThanOrEqual(30 * MINUTE);
+    const lower = Math.max(above.measure.watching.maxRatio, above.measure.dormant.maxRatio);
+    expect(lower).toBeGreaterThan(above.measure.active.maxRatio * 4);
   });
 
-  test('above capacity lateness is spread over the tiers by ratio: no tier is more than 3x another in cadences', () => {
-    const [low, high] = [Math.min(...ratios(above.measure)), Math.max(...ratios(above.measure))];
-    expect(high / low).toBeLessThanOrEqual(3);
-  });
-
-  test('the ratio order beats the strict tier-first order where it matters: the worst tier is better off', () => {
-    expect(Math.max(...ratios(above.measure))).toBeLessThan(Math.max(...ratios(aboveStrict.measure)));
+  test('above capacity the order is class first: inside the lower class the ratio still spreads the wait (watching and dormant are both served)', () => {
+    expect(above.measure.watching.served).toBeGreaterThan(0);
+    expect(above.measure.dormant.served).toBeGreaterThan(0);
   });
 });
 
 /**
- * Backlog 178 (fixed in D6): a never-scheduled board's ratio is `max(1, age / candidate cadence)`, not the
- * constant 1. Under sustained overload the scheduled boards' steady-state ratio sits above 1, so
- * under the old constant a new candidate never reached the front. The counterfactual below is the
- * OLD rule expressed with the new code (a never-scheduled board is given `createdAt = now`, which
- * makes its ratio exactly 1 at every run).
+ * D15b-3: a candidate never outranks an active board, and there is no quota. Two measured facts, one per side:
+ *  - WITH SPARE CAPACITY candidates ARE claimed: the order only decides who goes first, so every run that has room takes the candidates too (work-conserving), in the first runs;
+ *  - UNDER PERMANENT OVERLOAD (more active boards due than the run holds) the candidates WAIT. That is the intended product behaviour, not a defect: the boards that show postings come first.
  */
-describe('never-scheduled candidates under sustained overload (backlog 178), 45 simulated days', () => {
-  const DAYS = 45;
-  const isCandidate = (id: number) => makeBoards()[id - 1].tier === 'candidate';
+describe('candidates in the class order (D15b-3)', () => {
   const candidateIds = makeBoards().filter((board) => board.tier === 'candidate').map((board) => board.id);
+  const spare = simulate(60, fairSelect, 3);
+  const overload = simulate(5, fairSelect, 45);
+  const served = (result: ReturnType<typeof simulate>) => candidateIds.filter((id) => result.fetchesPerBoard.has(id)).length;
+  const firstDay = (result: ReturnType<typeof simulate>) => Math.max(...candidateIds.map((id) => (result.firstServedRun.get(id) ?? Number.POSITIVE_INFINITY) * RUN_EVERY)) / DAY;
 
-  /** The previous rule: a never-scheduled board counts as ratio 1 forever. */
-  const constantRatioSelect: Select = (candidates, now, maxBoards) =>
-    [...selectDueBoards(candidates.map((board) => (board.nextDueAt === null && board.lastFetchAt === null ? { ...board, createdAt: now } : board)), now, { maxBoards }, POLICY).selected];
-
-  const fixed = simulate(5, fairSelect, DAYS);
-  const previous = simulate(5, constantRatioSelect, DAYS);
-  const unserved = (result: ReturnType<typeof simulate>) => candidateIds.filter((id) => !result.fetchesPerBoard.has(id)).length;
-  const lastServedDay = (result: ReturnType<typeof simulate>) => Math.max(...candidateIds.map((id) => (result.firstServedRun.get(id) ?? Number.POSITIVE_INFINITY) * RUN_EVERY)) / DAY;
-
-  test('measured (printed): candidates never served out of 100, at 5 boards per run (about 350 % load)', () => {
-    console.info(
-      [
-        'D6 backlog 178, measured over 45 simulated days, 1,000 boards, 5 per 15-min run:',
-        `  previous rule (never-scheduled ratio constant 1): ${unserved(previous)} of ${candidateIds.length} candidates never served`,
-        `  new rule (ratio max(1, age / candidate cadence)): ${unserved(fixed)} of ${candidateIds.length} candidates never served; the last one was first served on day ${lastServedDay(fixed).toFixed(1)}`,
-        table('  per-tier maximum lateness, new rule (5 per run):', fixed.measure),
-      ].join('\n'),
-    );
+  test('with spare capacity every candidate is claimed in the first runs, next to the boards that are due (60 per run, 29 % load)', () => {
     expect(candidateIds).toHaveLength(100);
+    expect(served(spare)).toBe(100);
+    expect(firstDay(spare)).toBeLessThanOrEqual(0.25); // within the first 6 hours: the due boards of the first runs leave room
   });
 
-  test('under the new rule every candidate is served at least once; under the previous constant some starve', () => {
-    expect(isCandidate(candidateIds[0])).toBe(true);
-    expect(unserved(fixed)).toBe(0);
-    expect(unserved(previous)).toBeGreaterThan(0);
+  test('work-conserving: in EVERY run a candidate is left unclaimed only when the run is full; a run with room takes it', () => {
+    let candidates = makeBoards().filter((board) => board.tier === 'candidate').map((board) => ({ id: board.id, tier: board.tier, nextDueAt: null, lastFetchAt: null, leaseUntil: null, createdAt: board.createdAt }) satisfies DueCandidate);
+    const others = makeBoards().filter((board) => board.tier !== 'candidate').map((board) => ({ id: board.id, tier: board.tier, nextDueAt: board.nextDueAt, lastFetchAt: board.lastFetchAt, leaseUntil: null, createdAt: board.createdAt }) satisfies DueCandidate);
+    for (let run = 0; run < 40 && candidates.length > 0; run += 1) {
+      const now = new Date(START.getTime() + run * RUN_EVERY);
+      const selection = selectDueBoards([...others, ...candidates], now, { maxBoards: 60 }, POLICY);
+      const takenCandidates = selection.selected.filter((board) => board.tier === 'candidate').length;
+      if (candidates.length > takenCandidates) expect(selection.selected.length, `run ${run}`).toBe(60); // a candidate left behind means the run was full
+      candidates = candidates.filter((board) => !selection.selected.some((taken) => taken.id === board.id));
+    }
+    expect(candidates).toHaveLength(0);
   });
 
-  test('no other tier starves under the new rule either (every board of the 1,000 is fetched at least once in 45 days)', () => {
-    expect(fixed.fetchesPerBoard.size).toBe(1000);
-  });
-
-  test('a candidate waits a bounded time to its first fetch: the last of the 100 is served within 3 days at this extreme load (measured: day 1.1)', () => {
-    expect(lastServedDay(fixed)).toBeLessThanOrEqual(3);
+  test('under PERMANENT overload (5 per run, 100 active boards due every 2 h) the candidates wait: only the few of the start-up runs (when almost nothing else is due yet) are claimed in 45 days, while every active board is', () => {
+    expect(served(overload)).toBeLessThanOrEqual(10);
+    expect(candidateIds.length - served(overload)).toBeGreaterThanOrEqual(90);
+    const activeIds = makeBoards().filter((board) => board.tier === 'active').map((board) => board.id);
+    expect(activeIds.every((id) => overload.fetchesPerBoard.has(id))).toBe(true);
   });
 });

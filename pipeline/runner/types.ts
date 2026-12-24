@@ -11,6 +11,8 @@ import type { CommitPool } from '../commit/types.ts';
 import type { PlaceIndex } from '../fields/places/index.ts';
 import type { Mapper } from '../rollout/mapper.ts';
 import type { SchedulePolicy } from '../scheduling/policy.ts';
+import type { CarryOver } from './cost/load.ts';
+import type { CostDefaults } from './cost/estimate.ts';
 import type { DispatchGuard } from './deadline.ts';
 
 /** What the runner takes of the database: connections. A `pg.Pool` satisfies it. Satisfies `ClaimPool` and `CommitPool` too. */
@@ -43,6 +45,8 @@ export interface RunnerOptions {
   readonly unchangedRetries: number;
   readonly maxCandidateVersions: number;
   readonly clusterDrainLimit: number;
+  /** The most waves one run claims (D15b); 1 is the single claim of D15a. */
+  readonly maxWaves: number;
   /** The batch size of the scoped sweeps (rollout's default when absent). */
   readonly sweepBatchSize?: number;
 }
@@ -84,6 +88,8 @@ export interface RunnerDeps {
   /** Test seam: the claim (default `claimBoards`). */
   readonly claim?: ClaimFn;
   readonly hooks?: RunnerHooks;
+  /** The default cost table of the wave planner (D15b); absent: `DEFAULT_COSTS`. A test seam. */
+  readonly costs?: CostDefaults;
 }
 
 /** A park of a host (a 429, or a 503 with `Retry-After`, or the classifier's longer decision), as the summary lists it: the host name only. */
@@ -123,7 +129,13 @@ export interface RunContext {
 
 /** The leases a run still owes back. A token leaves the ledger only when its release is confirmed. */
 export interface LeaseLedger {
-  /** `releaseLease` by token: true when it ran (the lease is cleared, or was not ours any more: both confirm), false when it threw (the token stays pending). */
+  /** A wave's claim enters the ledger (D15b): every claimed token stays pending until its release is confirmed. */
+  add(boards: readonly ClaimedBoard[]): void;
+  /**
+   * The board needs no more of this run (D15b). In HOLD mode (the shard's) the lease is kept until the final cleanup releases it with the others, so a board this run could not
+   * commit (skipped, failed, dropped, stale, already applied) is not claimed AGAIN by the next wave of the same run; otherwise `releaseLease` by token: true when it ran (the lease is
+   * cleared, or was not ours any more: both confirm), false when it threw (the token stays pending).
+   */
   release(board: ClaimedBoard): Promise<boolean>;
   /** The commit released it in its own transaction. */
   committed(board: ClaimedBoard): void;
@@ -232,6 +244,13 @@ export interface BoardReport {
   readonly parks: readonly ParkRecord[];
 }
 
+/** One wave of a run (D15b): how many boards it claimed, how long the planner estimated the pool would take on them and how long it did (the injected clock). */
+export interface WaveReport {
+  readonly claimed: number;
+  readonly estimatedMs: number;
+  readonly actualMs: number;
+}
+
 export interface RunSummary {
   readonly runId: string;
   readonly shard: { readonly index: number; readonly count: number };
@@ -292,4 +311,11 @@ export interface RunSummary {
   /** Boards whose lease could not be released even by the final cleanup: the lease expires by itself (30 minutes) and the board is claimable again then. */
   readonly leasesUnreleased: readonly number[];
   readonly versions: { readonly active: string; readonly candidates: readonly string[] };
+  /** The waves of the run, in order (D15b): `claimed` of all of them adds up to the run's `claimed`. */
+  readonly waves: readonly WaveReport[];
+  /**
+   * What the run leaves due, counted after the final lease cleanup in one read-only statement (D15b): the boards of THIS shard that are due, and those more than 8 h overdue. Counts
+   * only, no board names. `null` when the statement failed: never a guess.
+   */
+  readonly carryOver: CarryOver | null;
 }

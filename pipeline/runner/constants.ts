@@ -51,3 +51,7 @@ export const REOPENED_LISTED_MAX = 5000;
 
 /** The longest `RUN_ID` (it becomes `boards.lease_owner` and `fetches.run_id`; the claim refuses a longer one). */
 export const MAX_RUN_ID_LENGTH_CHARS = 200;
+
+/** The most waves one run claims (D15b): each wave claims at least one board and a board claimed by this run is not claimed again by it, so this is only the last guard. `cost/constants.ts` names the same number for the planner. */
+export const DEFAULT_MAX_WAVES = 50;
+export const MAX_WAVES_LIMIT = 1000;

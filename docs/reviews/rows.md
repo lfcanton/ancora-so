@@ -6410,3 +6410,191 @@ The taken shoulds D26d-4, 8 and 9 hold. D26d-11 and 12 are shoulds and open no n
 **Evidence:** real PostgreSQL end to end: healthy, challenged, 8 h later hidden but still open, healthy again shown; a partial run changes nothing; no date was ever stored from a relative phrase; migration 0014 (two columns on `postings`, up/down) leaves every `input_hash` unchanged. Unproven and not claimed: everything marked UNVERIFIED in research §2.1c (all fixtures are synthetic), real 404/422 bodies, the list cap, memory and time at real size. The first live run needs the checklist in backlog 244 h.
 
 **Amendments by the Lead:** C2 "Workday adapter and the challenge class as built" (amendment bp) in `docs/contracts.md`; J128; backlog 244. Nothing runs in production: no Workday board row exists.
+
+## Row D15b (Checker, 2026-12-24)
+
+Fresh FULL check of row D15b (waves, the cost model, the shard plan, the detail slice, the simulation) by **Opus 5.5**, because Codex has no quota. The Builder was Sonnet 5.5, the same family, so I reproduced every probe myself. No network request. My probes were a temporary DB test file (copied into `pipeline/runner/`, run alone through `npm run test:db`, deleted at once) and Node scripts in the scratchpad that import the repo's own modules. Each Postgres I used was started and stopped by `test:db` itself (PIDs 21140, 31796, 33508); PID 62673 (another project) was never touched. No process and no scratch file is left. I wrote only this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | exit 0 (50 of 50) |
+| `npm test -- --maxWorkers=2` | 248 files: 12,317 passed, 1 skipped; exit 0 |
+| `npm run test:db` (full) | 55 files, 1,464 passed, exit 0, no flake |
+| probes P1 to P6 (`test:db`, one temporary file) | 6 passed; output quoted below (one of my own P2 assertions was wrong the first time: an `aborted` poll is "committed" with no `fetches` row by D15a design; corrected, not a finding) |
+| simulation reproduction (scratch copy of `testing/simulate.ts`, plus one switch: active boards ordered before candidates) | tables below |
+| `planShards` probe (scratch script, 500 actives plus 0 to 100 due candidates, N = 1 to 8) | below |
+| host guard probe of `plan:shards` (`parsePlanEnv` plus `checkHost`, no connection opened) | below |
+
+### Real-data results
+
+- **Five recorded feeds, waves, twice (P1).** Run 1 with a cap of 2: waves `[2, 2, 1]`, the first estimated at 103 s (the Greenhouse first poll), 5 committed, 12 requests, `carryOver {0, 0}`, no lease left. Run 2 a day later: one wave of 5, 5 requests (Greenhouse sends its index and no details), identity holds, no lease left. The durations the loader derives are right for what they measure: 0.7 s and 1.4 s for run 2, and run 1's rows (25 h older than `last_fetch_at`) are excluded by the 30-minute bound.
+- **SIGTERM mid-wave (P2, `input.signal`).** 12 boards, a cap of 3, the abort fired on the fifth Lever request. Waves `[3, 3, 3]`, claimed 9 = 5 committed (4 healthy, 1 aborted) + 3 skipped + 1 dropped `shard_aborted`; no 4th wave; `leasesUnreleased []`, no lease held, `carryOver.due` 8.
+- **Hard kill mid-wave (P3: the run stopped inside a fetch and its state was read from the database).** It held 4 leases: boards 1 to 3 (skipped, no adapter, in wave 1) and board 6 (in flight). Under D15a, boards 1 to 3 would have been released at once; now they are held until their 30-minute expiry. After 31 minutes they are claimable again. When the dead run resumed, it reported board 6 as `staleLease`, its identity held (6 = 2 + 1 + 3), and its token-fenced cleanup did not touch a lease another run had taken meanwhile.
+- **Two shards concurrently on the same partition (P4).** 40 boards, 4 workers each, a cap of 4: 20 + 20 committed in 5 waves each. No board was fetched twice, no `40P01`, no lease left.
+- **500 mixed boards, two runs, checked against MY OWN due-order SQL (P5).** There were 200 active, 150 never-scheduled candidates and 150 watching boards, at 10 s per fetch on one worker. Before every one of the 9 claims of both runs, I ran my own ordering, written from `DUE_ORDER`'s definition and not from `dueSql.ts`. 0 mismatches. Run 1 claimed `[60, 60]` and committed 90; the other 30 were dropped (the estimate was 2 s against 10 s real). Run 2's first claim was exactly my top 5 (`[65, 119, 173, 54, 108]`), and its first wave began with the 30 boards run 1 dropped. `carryOver.due` equals my own count. The carry-over keeps `DUE_ORDER`.
+- **Simulation, reproduced.** Every number of the Builder's table comes out the same: no import 4.01 h with waves and 6.05 h on the D6 placeholder; all at once 14 h at 5,000 and 10,000; 10 per run 5.85 h; 15 per run 5.98 h; 20 per run 8.00 h; 25 per run 10 h; 10 per run at 1.5 x 6.02 h. Three more runs change what it means:
+
+  | Scenario (500 actives, planned shards unless noted) | Max active lateness | Commits past 8 h |
+  |---|---|---|
+  | 5,000 at once, 3-day horizon | 8.0 h | 675 |
+  | 5,000 at once, 6 days (the Builder's) | 14 h | 3,675 |
+  | 5,000 at once, 10 days | 22 h | 5,925 |
+  | 5,000 at once, active boards ordered before candidates | **4.01 h** | 0 |
+  | 10,000 at once, active first, planned (8) or 4 shards | **4.01 h** | 0 |
+  | 10,000 at 10 per run, polls 3 x their estimate | 16 h | 5,421 |
+
+  The "14 h" is `2 + 2 x days of horizon`: it grows without bound. The cause is the due order, not the permits (D15b-3).
+- **Shard plan (probe).** On 500 actives the plan picks 1 shard. With 10 due Greenhouse first polls it picks 2, but N = 3, 5, 6 and 7 do not fit (the plan is not monotone in N). With 20 due candidates, every N overflows (busiest shard 735 to 1,145 s against 720 s) and the answer is `{8, overflow: true, worstLatenessHours: 0}`, which contradicts itself. In the simulation the plan overflowed in 120 of 120 runs even at 10 per run, while 4 fixed shards kept actives at 5.8 h.
+- **Loaders (P6: 2,000 boards, 72,000 fetches over 3 days).**
+  - `HISTORY_SQL`: 437 ms; 288,199 primary-key probes; 869,891 buffer hits. For every ATS with fewer than 50 qualifying rows (Workday 3, Ashby, Recruitee and Personio 0), the backward scan walks the whole 3-day window: about 48,000 rows per loop.
+  - `CARRY_OVER_SQL` and the peek: a bitmap on `boards_tier_next_due_at_idx`, 0.02 ms.
+  - `PLAN_BOARDS_SQL`: reads every due board (2,000 rows, 0.5 ms).
+  - `plan:shards` against that database printed one line (`{8, overflow, 62 h}`); the boards hash and the `fetches` count were unchanged.
+- **Host guard.** It accepts `localhost`, `127.0.0.1` and `[::1]`. It refuses `*.neon.tech`, `localhost.evil.com`, `127.0.0.1.nip.io`, `0.0.0.0`, `127.1`, a `?host=` or `?hostaddr=` parameter, an empty value and a malformed one. It is the shared `checkHost` of `ingest.ts`, the same guard `purge.ts` uses.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15b-1 | **must** | `pipeline/runner/cost/constants.ts:51-56`, `pipeline/adapters/greenhouse/adapter.ts:103` | **The Greenhouse first-poll default under-estimates the real request count.** The adapter fetches EVERY owed detail (1 robots + 1 index + J details, no cap). The default assumes J = 100 (102 requests, 103 s), and the comment says the scope has "0 to 200 jobs" and that 152 is "the largest seen". But `docs/research.md` (S3a row) recorded Stripe's board at **732 jobs** (734 requests, 7 x the default), and the captured figma board has 152 (154). A board still converging through `details_deferred` stays never-healthy and keeps the 103 s estimate while it really uses all the time left. The budget is not overrun (the polite stop and the deadline guard hold), but the planner over-admits and the tail of the wave is dropped `shard_budget`. The same holds, smaller, for Workday: a drift re-run doubles the list walk, so a first poll can be 1 + 74 + 300 = 375 requests against the 338 assumed. Price the first poll from what is known (`last_job_count`, the index total once read) or at the board cap, and correct the comment. |
+| D15b-2 | **must** | `pipeline/runner/simulation.test.ts:30,40` | **The simulation test asserts its own model, and its title states a cause my probe disproves.** `expect(planned.dropped + planned.aborted).toBe(0)` runs with actual cost = estimate (`actualFactor` 1): `planWave` admits only what `listSchedule` says fits, and the simulation replays the same `listSchedule`, so the check cannot fail. The test title ("waves are not enough, the import must be throttled") and its `> 8 h` assertions encode "capacity is the cause". The same simulation with active boards ordered first keeps actives at 4.01 h at 10,000 all at once. Replace the tautology (assert it at `actualFactor > 1`, or drop it), add the active-first control, report the horizon dependence (`2 + 2 x days`), and do not present 14 h as a lateness. |
+| D15b-3 | **must, pre-existing (D6), for the Lead before D18: not counted against this row** | `pipeline/scheduling/selectDue.ts:78`, `pipeline/claim/dueSql.ts:60` | **A never-scheduled candidate outranks active boards: a real defect in `DUE_ORDER`.** A candidate's ratio is `max(1, age / 1 day)`; an active board's is `overdue / 2 h`. A candidate A days old outranks every active board less than 2A hours overdue, so a backlog of candidates three or more days old pushes active boards past the 8 h window (8 h at 3 days, 14 h at 6, 22 h at 10). Ordering active boards before candidates removes it entirely (4.01 h). P5 shows the effect on real SQL: a candidate with ratio 3.15 sits among active boards in the leftovers. The D18 throttle (10 to 15 per run) is a workaround with a cost: 10,000 candidates at 10 per run take 1,000 runs (about 83 days). The Lead should fix the order (a candidate never ahead of an active board inside its window, or a cap on the candidate ratio) rather than rely on the throttle alone. |
+| D15b-4 | should (grouped) | see the list | 13 issues on inputs a normal run reaches rarely, or on docs and tests; listed below. |
+
+**D15b-4, the grouped should:**
+
+- a. **The shard plan is unusably pessimistic in practice** (`cost/plan.ts:60-68`, `cost/schedule.ts:36`). About 20 due Greenhouse first polls already overflow at every N, and the answer is then always 8. By the model's own dilation (`N / 4` on a shared host), 8 shards buy no more Greenhouse throughput than 4. `overflow: true` comes with `worstLatenessHours: 0` (the fit test uses 0.8 x budget, the runs count uses budget minus 30 s), and the plan is not monotone in N. D17 must not run 8 shards on `overflow` blindly: cap at 4, or treat overflow as "throttle the import".
+- b. **`HISTORY_SQL` does not "stop after the 50th"** (`cost/load.ts:9`). For a rare or absent ATS it walks the whole 3-day window, with one primary-key probe per row: 288,000 probes and 437 ms at 72,000 fetches, linear in the fetches. It is bounded by the window, so this is not a must; fix the docstring, or read per board through `fetches_board_id_started_at_idx`.
+- c. **`PLAN_BOARDS_SQL` has no LIMIT** (`cost/load.ts:129`). It must read every due board; say so, or aggregate in SQL.
+- d. **The duration derivation under-counts.** `boards.last_fetch_at` is the observation's `observedAt`, stamped before classification and the commit, so a history-based estimate leaves out the commit, the scoped sweeps and the recompute. Short failed fetches pull the median down. NULL and negative differences (`blocked`, `defer`) are correctly excluded, and the lease wait is not included. A `duration_ms` column is a **should**: the derivation is correct for what it measures, and a column would not add the post-commit phases either.
+- e. **Lease hold (departure 1).** A hard-killed run now holds the leases of every board it skipped, failed, found stale or found already applied in earlier waves, until the 30-minute expiry (P3). D15a released them at once. They are detectable and expire before the next 2 h run, but a re-run within 30 minutes skips them, and retention (`retention/rules.ts:73`) leaves boards with a live lease alone. Committed boards release in the commit, so a "fetched early" board does not keep its lease.
+- f. **A budget above the lease** (allowed: `MAX_SHARD_BUDGET_MS` 60 min, lease 30 min) lets a held lease expire mid-run. The re-claim branch (`runShard.ts:215`) then ends the waves early when a claim returns only such boards. The test of that branch (`waves.db.test.ts:179`, `calls === 1`) never reaches it.
+- g. **Prefix-only waves (departure 3).** A dear board at the head that does not fit ends the run, with up to its estimate plus 30 s unused. It goes first next run, so the delay is bounded and there is no starvation. Skip-ahead belongs in the backlog.
+- h. **The bound row of the README** ("Budget (D15a-8)") still says only the cleanup runs after the budget; the carry-over count now runs after it too.
+- i. **Two clocks.** The peek, the carry-over and the history use the app clock (`runShard.ts:123`) while the production claim uses the database clock. Skew can make the peek's prefix differ slightly from the claim's.
+- j. **The Greenhouse repeat-poll default** (index + 5 details) under-estimates a board whose jobs were all re-stamped; the history absorbs it after 5 samples.
+- k. **The throttle's cost.** At 10 per run, a 10,000-candidate import takes about 83 days; at 15 per run, about 55. This belongs in the D18 brief next to D15b-3.
+- l. **Departure 4** (per-wave recompute of marked companies) costs one `markedAmong` per wave: fine.
+- m. **Departure 9** (`timeLeftMs`): the adapters read it through `ctx` and import no clock (the neutrality scan passes). Departure 10 (the Workday slice formula) is right; it is sized after the walk, with an observed gap that only over-estimates.
+
+### Checked and fine
+
+- **Claim identity.** `claimed = committed + alreadyApplied + staleLease + skipped + failed + dropped` holds in every probe (P1 to P5) and after SIGTERM and a hard kill.
+- **Terminal states and leases.** One terminal state per board. No board claimed twice in a run. No lease lost or double-released. The cleanup is one token-fenced statement. No lock is held across a sleep or a fetch, and no `40P01` occurred under concurrency.
+- **Deadlines.** No request leaves after the lease or the budget: the polite stops (Greenhouse 20 s, Workday margin plus gap) fire only while time is left, and with none left `deadlineFetch` aborts as in D15a.
+- **Greenhouse polite stop.** It is `failed` / `details_deferred`, `seen_only`, with no receipt. `unchanged` and known entries keep the D7a semantics. A partial run is never `healthy`, because `deferred` is greater than 0 whenever it stops.
+- **Workday.** The 6-minute and `Crawl-delay: 3` cases converge (257, 257, 213; slice tests).
+- **Hash.** `planShards` imports `shardOf`, the claim's own hash.
+- **Read-only CLI.** `plan:shards` is read-only (a READ ONLY transaction, verified) and refuses non-local URLs.
+- **Simulation fidelity.** It uses the real `selectDueBoards`, `shardOf`, `planWave` and `listSchedule`. Its only shortcuts: the order is computed once per run, and boards that fall due mid-run are not added. Both make it slightly pessimistic.
+- **Host model.** `PERMITS_PER_HOST` 4 equals `maxPermitsPerHost`; the shared, private and serial classes match the adapters.
+- **Unverified labels.** Every default is labelled UNMEASURED; nothing is reported as measured.
+
+### Verdict
+
+**BLOCKED** on D15b-1 and D15b-2. D15b-3 is a pre-existing D6 defect that the Lead must fix before D18; it does not count against this row. D15b-4 goes to the backlog.
+
+## Row D15b (Re-check, 2026-12-24)
+
+A short re-check by **Opus 5.5**, the same thread as the full check, after the one fix round (`docs/briefs/fix-row-d15b.md`). I reproduced every probe myself. No network request.
+- My probes were one temporary DB test file: copied into `pipeline/runner/`, run alone through `npm run test:db`, then deleted.
+- I also ran Node scripts in the scratchpad that import the repo's own modules.
+- Each Postgres I used was started and stopped by `test:db` itself (PIDs 77576 and 86663); PID 62673 was not touched.
+- No process and no scratch file is left. I wrote only this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `typecheck` / `check:stories` | exit 0 / 0 / 0 (0 warnings; 50 of 50 stories) |
+| `npm test -- --maxWorkers=2` | 248 files: 12,320 passed, 1 skipped; exit 0 |
+| `npm run test:db` (full) | 55 files, 1,470 passed, exit 0, no flake |
+| probes R1 to R3 (`test:db`, one temporary file) | 3 passed; quoted below |
+| simulation reproduction (scratch copy of the new `testing/simulate.ts`) and a `planShards` probe | tables below |
+
+### Results per finding
+
+**D15b-3 (class order): closed.**
+- **Parity.** On 5 random populations of 400 boards (seeds 1, 7, 42, 99, 2026), the SQL due order of `buildDueQuery` equals `selectDueBoards` exactly. The populations covered every tier including `gone`, never-scheduled and parked boards, live and expired leases, and deliberate ratio ties (whole cadences overdue, equal `created_at`). The class is monotone in every order, and `gone` never appears (284 to 296 boards due per seed).
+- **No new cost in the claim.**
+  - The claim's due query has the same plan shape with and without the new leading key: a seq scan, a quicksort of the due rows, then `LockRows` / `LIMIT`. The old order already sorted all due rows, because the ratio is an expression and no index serves it.
+  - Measured: 5,000 boards, 3.5 ms new against 3.2 ms old; 50,000 boards, 40.0 ms against 34.9 ms (9,009 due rows each).
+  - Two concurrent claims of one shard took 60 + 60 distinct boards at both sizes, with no deadlock.
+  - The full suite covers `SKIP LOCKED`, the lease, the hash and the 500-board carry-over test against the new order.
+- **Watching and dormant boards.** They are not on the 8 h promise: architecture §4.1 says "every visible posting comes from an active board", and AC-F2 binds visible postings only. Under permanent active overload, a watching board's poll waits. That delays a promotion (a new in-scope role at a watching company) and the second 404 of the `gone` rule. It never makes `gone` premature: the two 24 h-apart confirmations still have to happen, so the delay is in the safe direction.
+- **A first-discovery candidate** (the company's only board) shows nothing before its first healthy fetch and promotion, so its wait makes nothing on screen false. The spec makes no discovery-time promise: "Suggest a company" says only "We'll add it if it posts roles we cover". The "within a few hours" recheck promise applies to postings on screen, which come from active boards (class 0).
+
+**D15b-1 (defaults): closed.**
+- **Greenhouse.** Robots + index + 750 details = 752 requests (753 s), at or above the largest recorded board (Stripe, 732).
+- **Workday.** 1 + 200 + 300 = 501 requests at 2 s = 1,003 s. This is the adapter's real cap: `WORKDAY_MAX_PAGES` 200 counts over both walks (`paging.ts:23,71`), plus `MAX_DETAILS_PER_RUN`. The planner caps any estimate at 810 s (0.9 x budget).
+- **The single-request feeds.** Lever, Ashby, Recruitee and Personio each call `guardedFetch` once (confirmed), so 2 requests first and 1 repeat.
+- **Floor.** `estimateBoardCost` takes the max of the repeat default, the p90 and 1.5 x the median, so it is never below the repeat default.
+- **`restamp`.** It is never passed by the runner: dead in production, only tested. That is acceptable as a documented knob, because the runner cannot know about a re-stamp before it reads the index. Remove it or wire it later (backlog).
+
+**D15b-2 (simulation): closed.**
+- **Class order.** The simulation orders through the real `selectDueBoards`, which imports `CLASS_RANK`. Only the counterfactual `ratioFirst` is retyped, which is legitimate for an "old order" control.
+- **Cost factors.** The assertion `dropped + aborted > 0` at cost factors above 1 is real: at x2 it is 55 of 15,680 claimed.
+- **Two tautological invariants.** `claimed = committed + dropped + aborted` and `maxShardRunMs <= budget` cannot fail: each board goes to exactly one branch of a `forEach`, and `elapsed` is clamped by `Math.min(budgetMs, …)` (`testing/simulate.ts:245`). They are harmless bookkeeping. The real budget and identity guarantees are proven by `waves.db.test.ts` and my own probes, so this is a should.
+- **Reproduced numbers:**
+
+  | Scenario (500 actives, planned shards) | Lateness by day (h) | Max | Commits past 8 h | Candidates fetched |
+  |---|---|---|---|---|
+  | 5,000 or 10,000 at once, class order, cost x1 | 5.82 4 4 4 4 4 | 5.82 | 0 | 4 |
+  | 5,000 or 10,000 at once, class order, cost x2 | 6.36 5.92 5.91 5.91 5.93 6 | 6.36 | 0 | 2 |
+  | 5,000 or 10,000 at once, OLD (ratio) order, cost x1 | 7.82 6 8.02 10 12 14 | 14 | 3,445 | 108 |
+  | 10,000, class, estimate x1, real x1, 10 days | flat 4 after day 0 | 5.82 | 0 | **4** |
+  | 10,000, class, estimate x1, real x0.14, 10 days | 4 | 4 | 0 | **524** |
+  | 10,000, class, estimate x0.14, real x0.14, 10 days | 4 | 4 | 0 | **5,925** |
+  | same as row 4 but 4 fixed shards (my extra row) | 4.04 then 4 | 4.04 | 0 | **483** |
+
+**D15b-4 (taken parts): closed.**
+- **`HISTORY_SQL`.** It is now two LATERALs, bounded: for each ATS, the 50 boards fetched last (a seq scan of `boards` and a top-N sort, since there is no `(ats, last_fetch_at)` index), then one `fetches_board_id_started_at_idx` backward probe each. Measured: 103 probes, 525 buffers, **1.5 ms** (it was 288,199 probes and 437 ms).
+- **`PLAN_BOARDS_SQL`.** It has `LIMIT $2`, and `PlanTooLargeError` fires above 50,000 rows (verified with a cap of 10). Failing loudly is right only if D17 treats exit 1 as "plan unknown: run the default 4", not as "skip ingest". That belongs in the D17 brief.
+- **`overflow`.** It now implies at least 2 runs, so the lateness is at least 2 h; verified in code and on the outputs `{1, overflow, 100 h, budget}` and `{4, overflow, 8 h, budget}`.
+- **Small sets.** 30 due boards plan 1 shard (probe) or 2 (CLI); 500 actives plan 1; never 8.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D15b-R1 | **Lead decision before D18** (not a must for this row: it breaks no guarantee and active boards are fine) | `cost/schedule.ts:105-126`, `runShard.ts:166-180` | **Candidates barely move: the Builder's new finding is the TRUE behaviour, not a simulation artefact.** The simulation calls the same `planWave` on the same prefix the peek returns. A never-healthy Greenhouse board is priced at 753 s forever: its first-poll floor never yields to history, because `firstPoll` is always applied while it stays never-healthy, and a converging (`details_deferred`) board stays never-healthy. So it is admitted only when the time left minus 30 s holds 753 s. Under the class order the actives take the start of each run. Once a Greenhouse candidate heads the remaining queue and does not fit, the run stops, and the cheap Lever, Ashby and Recruitee candidates behind it wait too. Result: 4 candidates in 10 days. See the recommendation below. |
+| D15b-R2 | should (grouped) | see the list | Six issues, synthetic or for D17. |
+
+**D15b-R2, the grouped should:**
+
+- a. **The 1 % rule picks few shards exactly when there is a backlog.** The busiest-shard metric is flat in N on shared hosts, so "the smallest N within 1 % of the best" chooses 1 shard for 500 actives plus 10,000 candidates. With 1 shard the simulation fetched 4 candidates in 10 days; with 4 fixed shards, 483. The model counts makespan, not throughput or the number of fresh wave starts. D17 should not plan below the architecture's 4 while `overflow` is true.
+- b. **`limitedBy` says `budget` on worlds whose flatness in N comes from the shared hosts** (all-Greenhouse and Lever sets): the test is "would it fit without the host limit", and with a large backlog nothing fits. The label is accurate for the test and misleading for a reader.
+- c. **The two simulation invariants are tautological** (see D15b-2 above).
+- d. **`HISTORY_SQL` now picks the 50 boards with the latest `last_fetch_at`.** Within one run these are the boards that finished last, so the sample leans toward slow polls. That is the conservative direction; state it in the comment.
+- e. **A never-scheduled board whose tier is not `candidate`** (a board inserted as `active`) is ranked by its tier: it competes with the active class, with a ratio of at least 1. It is synthetic until D18 decides the seed tier; say so in the D18 brief.
+- f. **`restamp` is a dead option in production** (see D15b-1 above).
+
+### Recommendation for D15b-R1 (the Lead decides)
+
+**(a) True behaviour.** See D15b-R1: the same `planWave`, prefix-only, and a never-healthy floor of 753 s.
+
+**(b) The smallest safe change.** Admit an unseen index-then-detail board (Greenhouse, Workday) whenever a **minimum useful slice** remains: for example the time left minus 30 s holds at least the index plus about 60 s of details. Price it in `planWave` at `min(its estimate, the time left minus the safety margin)`, as an elastic board, and only after the class-0 boards of the wave have been placed.
+- It is safe because both adapters stop politely before the deadline (Greenhouse 20 s, Workday margin plus gap). The stop commits `failed` / `details_deferred` in `seen_only` mode, which is never `healthy`: in the Greenhouse adapter `deferred` is always above 0 when it stops (`adapter.ts:103-130`), and the classifier answers `details_deferred` before any healthy branch (`classifyFetch.ts:266`). The board is invisible anyway until its first healthy run, so a partial run makes nothing false. It converges over runs as `known` grows.
+- What it could break:
+  - an elastic board takes one Greenhouse slot until the deadline, so the actives of that shard on `boards-api.greenhouse.io` must be placed first, which the class order already does;
+  - a board whose adapter does NOT stop politely must never be elastic: today these are the single-request feeds, which cost 2 s and never need it.
+- Bounded skip-ahead alone is the weaker fix. It moves the cheap boards, but a dear Greenhouse candidate would still never fit after the actives, so it would starve for good instead of waiting. A skip-ahead window over the head (for example the next 60 of the peek) can be added on top.
+- **Before D18: yes.** With the current rule a 10,000-candidate seed advances at about 0.4 boards a day under the pessimistic estimate, and the import would be pointless. It can be D18's first row, or a small D15c, but before any seed is loaded.
+
+### Verdict
+
+**ACCEPTED** under J117. D15b-1 to D15b-4 are closed on real data. The full and short checks found no regression of a D4, D6 or D15a guarantee: claim identity, one terminal state, no double claim, `SKIP LOCKED`, leases, the hash, the deadlines, and the due order in parity on random populations. D15b-R1 is a Lead decision before D18. D15b-R2 goes to the backlog.
+
+## Row D15b (Lead acceptance, 2026-12-24)
+
+**Accepted by the Lead under J117 and J129** after one full check by a fresh **Opus 5.5** (Codex had no quota; BLOCKED on three musts), one fix round to the same Sonnet builder, and a short re-check by the same Opus thread (ACCEPTED, no musts; every simulation row reproduced).
+
+**Musts fixed:** D15b-1 the Greenhouse first-poll default assumed 100 jobs while the largest recorded board has 732 (now 750; Workday derived from the adapter's constants, 1,003 s); D15b-2 the simulation could not fail (real cost equalled the estimate; "14 h" was day 6 of a line growing 2 h a day); **D15b-3 (an older D6 defect, found here)**: a never-scheduled candidate's overdue ratio grew 1 per day against 1 per 2 h for an active board, so candidates outranked active boards and active lateness grew without bound under a seed import; the due order is now class rank first (active, watching and dormant, candidate), SQL and pure twin tied by a property test. With the fixed order active lateness stays at 4 h even with 10,000 candidates imported at once (cost x1, x1.5, x2 all under 8 h), so the earlier "throttle D18 to about 15 per run" is withdrawn.
+
+**Built:** cost model and bounded history query (437 ms to 1.5 ms), waves in `runShard`, `FetchContext.timeLeftMs` with a Workday slice and a Greenhouse polite stop, `npm run plan:shards`, simulation tests. **Open (backlog 245, Lead decision J129 f):** under the pessimistic estimate a never-fetched candidate rarely fits a wave (4 fetched in 10 days at worst case, 5,925 when the estimate is right): row D15c before D18. All costs are assumptions until the first real run. Times: not recorded from the thread list for this row (builder about 12:55 to 13:30 UTC, Opus about 13:30 to 15:00 UTC, approximate).
+
+**Amendments by the Lead:** C3 "Waves, cost model, class order and shard plan as built" (amendment bq) in `docs/contracts.md`; J129; backlog 245. Not edited: `docs/briefs/row-d4.md` and `row-d6.md` (historic briefs).

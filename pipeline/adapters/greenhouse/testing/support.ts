@@ -36,6 +36,8 @@ export interface RigOptions {
   readonly board?: Partial<BoardRef>;
   readonly policy?: Partial<EtiquettePolicy>;
   readonly autoTimeout?: readonly number[];
+  /** The time the run has left (D15b), in ms, read when the adapter asks: a function of the fake clock. Absent: the context carries none. */
+  readonly timeLeftMs?: (clock: FakeClock) => number;
 }
 
 export interface Rig {
@@ -63,6 +65,7 @@ export function rig(options: RigOptions = {}): Rig {
     signal: options.signal ?? new AbortController().signal,
     permits,
     robots: options.robots ?? fakeRobots(),
+    ...(options.timeLeftMs === undefined ? {} : { timeLeftMs: () => (options.timeLeftMs as (clock: FakeClock) => number)(clock) }),
     ...(options.known === undefined ? {} : { known: fakeKnown(options.known) }),
   };
   const adapter = createGreenhouseAdapter({ breaker: createHostBreaker({ now: clock.now, policy }), policy, sleep: autoSleeper(clock), timeoutSignal: timeouts.timeoutSignal });

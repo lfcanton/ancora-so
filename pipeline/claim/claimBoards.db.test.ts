@@ -212,24 +212,36 @@ describe('the lease', () => {
 });
 
 describe('the order of a claim is DUE_ORDER', () => {
-  test('crafted: ratio first, then tier, then older due date, then id', async () => {
+  test('crafted: class rank first (D15b-3), then ratio, then tier priority, then older due date, then id', async () => {
     const seeds = [
-      lateBoard(1, 'active', 2 * HOUR), // ratio 1
-      lateBoard(2, 'active', 6 * HOUR), // ratio 3
-      lateBoard(3, 'watching', DAY), // ratio 1
-      lateBoard(4, 'dormant', 8 * DAY), // ratio 8/7
-      lateBoard(5, 'active', 3 * HOUR), // ratio 1.5
-      { id: 6, tier: 'candidate' as const, createdAt: at(-DAY) }, // never scheduled, ratio exactly 1: ties with 1 and 3, tier priority puts it after them
+      lateBoard(1, 'active', 2 * HOUR), // class 0, ratio 1
+      lateBoard(2, 'active', 6 * HOUR), // class 0, ratio 3
+      lateBoard(3, 'watching', DAY), // class 1, ratio 1
+      lateBoard(4, 'dormant', 8 * DAY), // class 1, ratio 8/7
+      lateBoard(5, 'active', 3 * HOUR), // class 0, ratio 1.5
+      { id: 6, tier: 'candidate' as const, createdAt: at(-DAY) }, // class 2, never scheduled
     ];
     for (const seed of seeds) await insertBoard(session, seed);
-    expect(ids(await claim('run-a'))).toEqual([2, 5, 4, 1, 3, 6]);
+    expect(ids(await claim('run-a'))).toEqual([2, 5, 1, 4, 3, 6]);
   });
 
-  test('backlog 178: a never-scheduled candidate that has waited 3 days is ahead of a board 2 cadences late', async () => {
+  test('D15b-3: a never-scheduled candidate NEVER outranks an active board, however long it has waited; among candidates the oldest is first', async () => {
     await insertBoard(session, lateBoard(1, 'active', 4 * HOUR));
     await insertBoard(session, { id: 2, tier: 'candidate', createdAt: at(-3 * DAY) });
     await insertBoard(session, { id: 3, tier: 'candidate', createdAt: at(0) });
-    expect(ids(await claim('run-a'))).toEqual([2, 1, 3]);
+    await insertBoard(session, { id: 4, tier: 'candidate', createdAt: at(-400 * DAY) });
+    await insertBoard(session, lateBoard(5, 'watching', 20 * DAY));
+    expect(ids(await claim('run-a'))).toEqual([1, 5, 4, 2, 3]);
+  });
+
+  test('D15b-3: with spare capacity the candidates ARE claimed (no quota, the class only decides who goes first): maxBoards 20 takes 3 active, 2 watching and 15 candidates', async () => {
+    for (let id = 1; id <= 3; id += 1) await insertBoard(session, lateBoard(id, 'active', 3 * HOUR));
+    for (let id = 4; id <= 5; id += 1) await insertBoard(session, lateBoard(id, 'watching', 2 * DAY));
+    for (let id = 6; id <= 40; id += 1) await insertBoard(session, { id, tier: 'candidate', createdAt: at(-5 * DAY) });
+    const claimed = await claim('run-a', { maxBoards: 20 });
+    expect(ids(claimed).slice(0, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(claimed.filter((board) => board.state.tier === 'candidate' || board.state.tier === 'watching' || board.state.tier === 'active')).toHaveLength(20);
+    expect(claimed.filter((board) => board.state.lastFetchAt === null && board.state.nextDueAt === null)).toHaveLength(15);
   });
 
   test('the cadences come from the schedule policy passed in (a 14 d dormant cadence halves the urgency)', async () => {
@@ -276,6 +288,29 @@ describe('PARITY: the SQL claim order equals selectDueBoards on a seeded populat
         count(*) FILTER (WHERE next_due_at IS NULL AND last_fetch_at IS NOT NULL)::int AS parked, count(*) FILTER (WHERE lease_until > $1)::int AS leased,
         count(*) FILTER (WHERE lease_until <= $1)::int AS expired FROM boards`, [T0])).rows[0];
     for (const [shape, count] of Object.entries(shapes)) expect(count as number, shape).toBeGreaterThan(10);
+  });
+
+  test('PROPERTY (D15b-3): over 12 random populations of every tier (never-scheduled, parked, gone, leased and expired included) the SQL order equals the pure order, and no candidate is ever claimed before a due active board', async () => {
+    let compared = 0;
+    for (let seed = 1; seed <= 12; seed += 1) {
+      await resetTables(session);
+      for (const board of populationSeeds(900 + seed, 80)) await insertBoard(session, board);
+      const candidates = await candidatesOf(session);
+      for (const now of [T0, at(3 * HOUR + seed), at(2 * DAY), at(11 * DAY + 7)]) {
+        const expected = selectDueBoards(candidates, now, { maxBoards: 1000 }, DEFAULT_SCHEDULE_POLICY).selected;
+        clock.set(now);
+        const claimed = await claim('property-run', { maxBoards: 1000 });
+        expect(ids(claimed), `seed ${seed} now ${now.toISOString()}`).toEqual(ids(expected));
+        const tiers = claimed.map((board) => board.state.tier);
+        const firstCandidate = tiers.indexOf('candidate');
+        if (firstCandidate >= 0) expect(tiers.slice(firstCandidate).includes('active'), `seed ${seed}: an active board after a candidate`).toBe(false);
+        const firstLower = tiers.findIndex((tier) => tier !== 'active');
+        if (firstLower >= 0) expect(tiers.slice(firstLower).includes('active'), `seed ${seed}: an active board after a lower class`).toBe(false);
+        compared += 1;
+        await session.query(`UPDATE boards SET lease_owner = NULL, lease_token = NULL, lease_until = NULL WHERE lease_owner = 'property-run'`);
+      }
+    }
+    expect(compared).toBe(48);
   });
 
   test('the same holds with a non-default schedule policy (cadences come from the parameters)', async () => {
@@ -707,21 +742,22 @@ describe('the poll due time is the persisted one (D6-2)', () => {
 // ---------------------------------------------------------------------------------------
 
 describe('the never-scheduled ratio divides by the candidate cadence (D6-3)', () => {
-  test('a never-scheduled ACTIVE board aged 10 h scores 1 (not 5): a watching board 30 h late (1.25) goes first', async () => {
+  // D15b-3: the ratio orders boards INSIDE a class (active; watching and dormant; candidate), so each case compares boards of one class.
+  test('a never-scheduled ACTIVE board aged 10 h scores 1 (not 5): an active board 3 h late (1.5) goes first', async () => {
     await insertBoard(session, { id: 1, tier: 'active', createdAt: at(-10 * HOUR) });
-    await insertBoard(session, lateBoard(2, 'watching', 30 * HOUR));
+    await insertBoard(session, lateBoard(2, 'active', 3 * HOUR));
     expect(ids(await claim('run-a'))).toEqual([2, 1]);
   });
 
-  test('a never-scheduled candidate aged 48 h scores 2: it goes ahead of an active board 3 h late (1.5)', async () => {
-    await insertBoard(session, { id: 1, tier: 'candidate', createdAt: at(-48 * HOUR) });
-    await insertBoard(session, lateBoard(2, 'active', 3 * HOUR));
-    await insertBoard(session, { id: 3, tier: 'active', createdAt: at(-10 * HOUR) });
+  test('a never-scheduled WATCHING board aged 48 h scores 2: it goes ahead of a watching board 1.5 days late (1.5), which is ahead of one aged 10 h (1)', async () => {
+    await insertBoard(session, { id: 1, tier: 'watching', createdAt: at(-48 * HOUR) });
+    await insertBoard(session, lateBoard(2, 'watching', 1.5 * DAY));
+    await insertBoard(session, { id: 3, tier: 'watching', createdAt: at(-10 * HOUR) });
     expect(ids(await claim('run-a'))).toEqual([1, 2, 3]);
   });
 
   test('the candidate cadence comes from the schedule policy passed in', async () => {
-    await insertBoard(session, { id: 1, tier: 'active', createdAt: at(-4 * DAY) });
+    await insertBoard(session, { id: 1, tier: 'watching', createdAt: at(-4 * DAY) });
     await insertBoard(session, lateBoard(2, 'watching', 3 * DAY)); // ratio 3
     expect(ids(await claim('run-a'))).toEqual([1, 2]); // default: the never-scheduled board is 4 cadences old
     await session.query('UPDATE boards SET lease_owner = NULL, lease_token = NULL, lease_until = NULL');

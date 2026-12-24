@@ -97,6 +97,13 @@ export interface FetchContext {
    * Absent means "nothing is known": every listed posting is fetched in full.
    */
   readonly known?: ReadonlyMap<string, string>;
+  /**
+   * D15b (backlog 244e): how much time this poll still has, in milliseconds, on the clock that decides it: the nearer of the board's request deadline (its lease minus the commit
+   * margin) and the end of the shard budget. A FUNCTION, read when the adapter needs it (a number would be stale by the time the details start); never negative. Absent means "no
+   * deadline known" (a test, or a caller that bounds the poll only by `signal`): the adapter then uses its own cap alone. An adapter whose work grows with the feed (the details of an
+   * index-then-detail feed) sizes what it asks for from this, so a late or slow run converges instead of being aborted with nothing saved.
+   */
+  readonly timeLeftMs?: () => number;
 }
 
 /**

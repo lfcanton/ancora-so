@@ -39,6 +39,7 @@ import { walkList, WORKDAY_PAGE_SIZE, type PageStep } from './paging.ts';
 import { listStamp, parseDetail, parseListPage, type ParseResult } from './parse.ts';
 import { externalIdOf, toRawPosting, WORKDAY_SOURCE } from './posting.ts';
 import { siteRobotsStop } from './robots.ts';
+import { detailSliceSize, noTimeForAnother, observedGapMs } from './slice.ts';
 import { findTenant, SITE_PATTERN, TENANT_HOST_PATTERN, tenantOf } from './tenants.ts';
 
 /**
@@ -151,6 +152,7 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
 
     // 2. The list, paged and checked against its own total.
     let listStatus = 200;
+    const listStartedAt = ctx.now().getTime();
     const walked = await walkList(
       async (offset): Promise<PageStep> => {
         const body = JSON.stringify({ appliedFacets: {}, limit: pageSize, offset, searchText: '' });
@@ -183,11 +185,20 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
       else owed.push(item);
     }
 
-    // 4. The details, one at a time, in list order, at most `MAX_DETAILS_PER_RUN` (the first slice by `externalPath` when more are owed).
-    const slice = owed.length <= MAX_DETAILS_PER_RUN ? owed : [...owed].sort((a, b) => (a.externalPath < b.externalPath ? -1 : a.externalPath > b.externalPath ? 1 : 0)).slice(0, MAX_DETAILS_PER_RUN);
+    // 4. The details, one at a time, at most `MAX_DETAILS_PER_RUN` AND at most what the time left holds (D15b): the first slice by `externalPath` when more are owed than fit.
+    // The gap is the larger of ours and the one the list walk showed (a tenant that states `Crawl-delay: 3`), so a late or slow run saves a smaller slice instead of being aborted.
+    const gapMs = observedGapMs(ctx.now().getTime() - listStartedAt, walked.pagesFetched, MIN_REQUEST_GAP_MS);
+    const allowed = detailSliceSize({ timeLeftMs: ctx.timeLeftMs?.(), gapMs, max: MAX_DETAILS_PER_RUN });
+    const slice = owed.length <= allowed ? owed : [...owed].sort((a, b) => (a.externalPath < b.externalPath ? -1 : a.externalPath > b.externalPath ? 1 : 0)).slice(0, allowed);
     const postings: RawPosting[] = [];
+    let outOfTime = false;
     for (const item of slice) {
       if (ctx.signal.aborted) return { kind: 'aborted' };
+      // The gap may have been larger than the walk showed: stop politely when the next request no longer fits, and let the next run take the rest.
+      if (noTimeForAnother(ctx.timeLeftMs?.(), gapMs)) {
+        outOfTime = true;
+        break;
+      }
       const sent = await send(`${base}${item.externalPath}`, { method: 'GET', headers: { accept: 'application/json' } }, 'detail');
       if (sent.kind === 'end') return sent.result;
       if (sent.kind === 'soft') break; // stop politely, report what we have; the classifier says details_failed
@@ -202,6 +213,8 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
       if (externalId === null) return bodyOutcome(sent.status, { kind: 'schema_changed', message: 'a posting has no requisition id (no jobReqId, no bulletFields entry, none in externalPath)' });
       postings.push(toRawPosting(board.host, board.slug, item, detail, externalId, item.readAt));
     }
+    // A run that stopped for time asked for what it fetched: the rest is deferred, not failed (the classifier answers `details_deferred`, the commit saves it `seen_only`).
+    const attempted = outOfTime ? postings.length : slice.length;
 
     return {
       kind: 'ok',
@@ -211,7 +224,7 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
         postings,
         unchanged,
         pagination: { pagesFetched: walked.pagesFetched, totalReported: walked.total, complete: true, skippedByAdapter: 0 },
-        details: { required: slice.length, succeeded: postings.length, deferred: owed.length - slice.length },
+        details: { required: attempted, succeeded: postings.length, deferred: owed.length - attempted },
       },
     };
   }

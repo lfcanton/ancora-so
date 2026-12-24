@@ -7,7 +7,7 @@ import { classifyFetch } from '../core/classifyFetch.ts';
 import { applyObservation } from './applyObservation.ts';
 import { boardRefOf, fakeBoardState, fakeDueCandidate } from './fakes.ts';
 import { DEFAULT_SCHEDULE_POLICY, makeSchedulePolicy } from './policy.ts';
-import { DUE_ORDER, isDue, overdueRatio, selectDueBoards, TIER_PRIORITY } from './selectDue.ts';
+import { CLASS_RANK, DUE_ORDER, isDue, overdueRatio, selectDueBoards, TIER_PRIORITY } from './selectDue.ts';
 import type { BoardPatch, BoardState, BoardTier, DueCandidate } from './types.ts';
 
 const NOW = new Date('2026-12-22T10:00:00.000Z');
@@ -111,7 +111,8 @@ describe('overdueRatio', () => {
 
 describe('the order (DUE_ORDER)', () => {
   test('DUE_ORDER is data, most significant first', () => {
-    expect(DUE_ORDER.map((term) => `${term.key} ${term.direction}`)).toEqual(['overdue_ratio desc', 'tier_priority asc', 'next_due_at asc', 'id asc']);
+    expect(DUE_ORDER.map((term) => `${term.key} ${term.direction}`)).toEqual(['class_rank asc', 'overdue_ratio desc', 'tier_priority asc', 'next_due_at asc', 'id asc']);
+    expect(CLASS_RANK).toEqual({ active: 0, watching: 1, dormant: 1, candidate: 2 });
     expect(TIER_PRIORITY).toEqual(['active', 'watching', 'candidate', 'dormant']);
   });
 
@@ -119,30 +120,35 @@ describe('the order (DUE_ORDER)', () => {
     expect(order([late(1, 'dormant', DAY), late(2, 'active', 4 * HOUR)])).toEqual([2, 1]);
   });
 
-  test('...but a weekly board that has waited past 2 cadences DOES (nothing starves)', () => {
-    expect(order([late(1, 'dormant', 15 * DAY), late(2, 'active', 4 * HOUR)])).toEqual([1, 2]);
-    // exactly 2 cadences late ties with the active board (ratio 2): the tier priority decides
-    expect(order([late(1, 'dormant', 14 * DAY), late(2, 'active', 4 * HOUR)])).toEqual([2, 1]);
+  test('...and however long a weekly board has waited it NEVER outranks an active board (class rank, D15b-3); inside its class the ratio serves it', () => {
+    expect(order([late(1, 'dormant', 100 * DAY), late(2, 'active', HOUR)])).toEqual([2, 1]);
+    expect(order([late(1, 'dormant', 15 * DAY), late(2, 'watching', DAY)])).toEqual([1, 2]); // class 1: ratio 2.14 against 1
+    expect(order([late(1, 'dormant', 14 * DAY), late(2, 'watching', 2 * DAY)])).toEqual([2, 1]); // ratio 2 each: the tier priority puts watching first
   });
 
-  test('ratio descending beats tier priority: a daily board 3 days late is ahead of an active board 1 h late', () => {
-    expect(order([late(1, 'active', HOUR), late(2, 'watching', 3 * DAY)])).toEqual([2, 1]);
+  test('class rank beats the ratio: an active board 1 h late is ahead of a watching board 3 days late, which is ahead of a candidate 30 days old', () => {
+    expect(order([late(2, 'watching', 3 * DAY), late(1, 'active', HOUR), fakeDueCandidate({ id: 3, tier: 'candidate', createdAt: at(-30 * DAY) })])).toEqual([1, 2, 3]);
   });
 
-  test('equal ratio: tier priority decides (active, watching, candidate, dormant)', () => {
+  test('equal ratio: the class decides first, then the tier priority (active, watching, dormant; the candidate is last)', () => {
     const boards = [late(1, 'dormant', 7 * DAY), late(2, 'candidate', DAY), late(3, 'watching', DAY), late(4, 'active', 2 * HOUR)];
-    expect(order(boards)).toEqual([4, 3, 2, 1]);
+    expect(order(boards)).toEqual([4, 3, 1, 2]);
   });
 
   test('equal ratio and tier: a never-scheduled board (ratio 1, oldest) goes before a scheduled one exactly one cadence late', () => {
     expect(order([late(1, 'active', 2 * HOUR), fakeDueCandidate({ id: 2, tier: 'active', createdAt: NOW })])).toEqual([2, 1]);
   });
 
-  test('a never-scheduled candidate that has waited gets ahead of boards less late than its age (backlog 178)', () => {
-    // 3 days old = 3 cadences; the scheduled board is 2 cadences late: the waiting candidate is first.
-    expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: at(-3 * DAY) })])).toEqual([2, 1]);
-    // ...and a brand new one is not: ratio 1 is below the 2-cadence-late board.
+  test('a candidate NEVER outranks an active board, however long it has waited (D15b-3; before it a candidate 3 days old outranked an active board 4 h late)', () => {
+    expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: at(-3 * DAY) })])).toEqual([1, 2]);
+    expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: at(-400 * DAY) })])).toEqual([1, 2]);
     expect(order([late(1, 'active', 4 * HOUR), fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: NOW })])).toEqual([1, 2]);
+  });
+
+  test('among candidates the one that has waited longest is first (backlog 178 still holds inside the class)', () => {
+    const young = fakeDueCandidate({ id: 1, tier: 'candidate', createdAt: at(-DAY) });
+    const old = fakeDueCandidate({ id: 2, tier: 'candidate', createdAt: at(-5 * DAY) });
+    expect(order([young, old])).toEqual([2, 1]);
   });
 
   test('everything equal: the lower id first', () => {
@@ -176,15 +182,15 @@ describe('the order (DUE_ORDER)', () => {
 
 describe('maxBoards and the carry-over', () => {
   const boards = [late(1, 'active', 2 * HOUR), late(2, 'active', 6 * HOUR), late(3, 'watching', DAY), late(4, 'dormant', 8 * DAY), late(5, 'active', 3 * HOUR)];
-  // ratios: 1 -> 1, 2 -> 3, 3 -> 1, 4 -> 8/7, 5 -> 1.5.  Order: 2, 5, 4, 1, 3.
+  // ratios: 1 -> 1, 2 -> 3, 3 -> 1, 4 -> 8/7, 5 -> 1.5.  Class 0 (active): 2, 5, 1; class 1 (watching, dormant): 4, 3.  Order: 2, 5, 1, 4, 3.
 
   it.each([
-    [0, [], [2, 5, 4, 1, 3]],
-    [1, [2], [5, 4, 1, 3]],
-    [2, [2, 5], [4, 1, 3]],
-    [4, [2, 5, 4, 1], [3]],
-    [5, [2, 5, 4, 1, 3], []],
-    [60, [2, 5, 4, 1, 3], []],
+    [0, [], [2, 5, 1, 4, 3]],
+    [1, [2], [5, 1, 4, 3]],
+    [2, [2, 5], [1, 4, 3]],
+    [4, [2, 5, 1, 4], [3]],
+    [5, [2, 5, 1, 4, 3], []],
+    [60, [2, 5, 1, 4, 3], []],
   ] as const)('maxBoards %s selects %j and carries over %j, both in order', (maxBoards, selected, carried) => {
     const selection = selectDueBoards(boards, NOW, { maxBoards });
     expect(ids(selection.selected)).toEqual(selected);
@@ -198,8 +204,8 @@ describe('maxBoards and the carry-over', () => {
 
   test('the next run picks the carried-over boards FIRST (their ratio only grew)', () => {
     const first = selectDueBoards(boards, NOW, { maxBoards: 2 });
-    const next = selectDueBoards([...first.carriedOver, late(10, 'active', 0)], at(15 * MINUTE), { maxBoards: 2 });
-    expect(ids(next.selected)).toEqual([4, 1]);
+    const next = selectDueBoards([...first.carriedOver, late(10, 'watching', 0)], at(15 * MINUTE), { maxBoards: 2 });
+    expect(ids(next.selected)).toEqual([1, 4]);
   });
 
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])('maxBoards %s is refused', (maxBoards) => {
@@ -254,10 +260,11 @@ describe('determinism', () => {
     expect(selectDueBoards(copy, NOW, { maxBoards: 40 })).toEqual(first);
   });
 
-  test('the order is the documented total order: ratio desc, tier priority, due date, id (checked pairwise)', () => {
+  test('the order is the documented total order: class rank, ratio desc, tier priority, due date, id (checked pairwise)', () => {
     const { selected, carriedOver } = selectDueBoards(boards, NOW, { maxBoards: 100 });
     const all = [...selected, ...carriedOver];
     const rank = (board: DueCandidate) => [
+      CLASS_RANK[board.tier as keyof typeof CLASS_RANK],
       -overdueRatio(board, NOW, DEFAULT_SCHEDULE_POLICY),
       TIER_PRIORITY.indexOf(board.tier as (typeof TIER_PRIORITY)[number]),
       board.nextDueAt === null ? Number.NEGATIVE_INFINITY : board.nextDueAt.getTime(),

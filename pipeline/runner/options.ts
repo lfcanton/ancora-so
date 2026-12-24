@@ -1,5 +1,5 @@
 /** The ONE place the runner's options are built and checked (row D15a). Throws `RangeError` on a nonsensical value, like `makeSchedulePolicy` and `makeClaimPolicy`. */
-import { CLASSIFICATION_DRAIN_LIMIT, CLUSTER_DRAIN_LIMIT, COMMIT_MARGIN_MS, DEFAULT_WORKERS, MAX_CANDIDATE_VERSIONS, MAX_SHARD_BUDGET_MS, MAX_WORKERS, MIN_FETCH_WINDOW_MS, REQUEST_BUDGET_MS, SHARD_BUDGET_MS, UNCHANGED_RETRIES } from './constants.ts';
+import { CLASSIFICATION_DRAIN_LIMIT, CLUSTER_DRAIN_LIMIT, COMMIT_MARGIN_MS, DEFAULT_MAX_WAVES, DEFAULT_WORKERS, MAX_CANDIDATE_VERSIONS, MAX_SHARD_BUDGET_MS, MAX_WAVES_LIMIT, MAX_WORKERS, MIN_FETCH_WINDOW_MS, REQUEST_BUDGET_MS, SHARD_BUDGET_MS, UNCHANGED_RETRIES } from './constants.ts';
 import type { RunnerOptions } from './types.ts';
 
 export const DEFAULT_RUNNER_OPTIONS: RunnerOptions = Object.freeze({
@@ -12,6 +12,7 @@ export const DEFAULT_RUNNER_OPTIONS: RunnerOptions = Object.freeze({
   unchangedRetries: UNCHANGED_RETRIES,
   maxCandidateVersions: MAX_CANDIDATE_VERSIONS,
   clusterDrainLimit: CLUSTER_DRAIN_LIMIT,
+  maxWaves: DEFAULT_MAX_WAVES,
 });
 
 function assertInteger(name: string, value: number, min: number, max: number): void {
@@ -29,6 +30,7 @@ export function makeRunnerOptions(overrides: Partial<RunnerOptions> = {}): Runne
   assertInteger('unchangedRetries', options.unchangedRetries, 0, 3);
   assertInteger('maxCandidateVersions', options.maxCandidateVersions, 0, 8);
   assertInteger('clusterDrainLimit', options.clusterDrainLimit, 0, 1000);
+  assertInteger('maxWaves', options.maxWaves, 1, MAX_WAVES_LIMIT);
   if (options.sweepBatchSize !== undefined) assertInteger('sweepBatchSize', options.sweepBatchSize, 1, 5000);
   return Object.freeze(options);
 }

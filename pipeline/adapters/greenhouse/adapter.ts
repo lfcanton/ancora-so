@@ -40,6 +40,13 @@ export const SLUG_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 const REQUEST_INIT: RequestInit = { headers: { accept: 'application/json' } };
 
+/**
+ * D15b (backlog 244e): the time kept clear of the deadline before another detail is asked for: one request budget (the guard's 20 s timeout). A first poll of a very large board
+ * (hundreds of details, one at a time) that would run past the lease or the shard budget stops POLITELY here and defers the rest to the next run (`details.deferred`: the commit saves
+ * what was fetched in `seen_only` mode and the next run finds those jobs in `known`), instead of being aborted with nothing saved and repeating the same requests for ever.
+ */
+export const DETAIL_TIME_MARGIN_MS = 20_000;
+
 type Ok = Extract<FetchResult, { kind: 'ok' }>;
 
 function assertBoard(board: BoardRef): void {
@@ -92,8 +99,15 @@ export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
 
     // 3. The details, one at a time, in index order.
     const postings: RawPosting[] = [];
+    let outOfTime = false;
     for (const job of owed) {
       if (ctx.signal.aborted) return { kind: 'aborted' };
+      // Only while the commit can still be made: with NO time left at all the dispatch deadline (`deadlineFetch`) ends the poll as `aborted`, as in D15a.
+      const left = ctx.timeLeftMs?.();
+      if (left !== undefined && left > 0 && left < DETAIL_TIME_MARGIN_MS) {
+        outOfTime = true;
+        break;
+      }
       const detailResult = await guardedFetch(ctx, board, `${base}/jobs/${encodeURIComponent(String(job.id))}`, REQUEST_INIT, deps);
       if (detailResult.kind !== 'response') return detailResult;
       const response = detailResult.response;
@@ -116,7 +130,7 @@ export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
       postings,
       unchanged,
       pagination: { pagesFetched: 1, totalReported: total, complete: true, skippedByAdapter: 0 },
-      details: { required: owed.length, succeeded: postings.length },
+      details: outOfTime ? { required: postings.length, succeeded: postings.length, deferred: owed.length - postings.length } : { required: owed.length, succeeded: postings.length },
     });
   }
 

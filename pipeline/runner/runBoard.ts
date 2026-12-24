@@ -152,6 +152,8 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
       signal: AbortSignal.any([run.signal, boardAbort.signal, deadlineTimer]),
       permits,
       robots,
+      // D15b: the time this poll has left, on the lease's own clock and the shard's budget, whichever ends first. The adapters that fetch a slice of details size it from this.
+      timeLeftMs: (): number => Math.max(0, Math.min(limit.getTime() - run.leaseNow(board).getTime(), run.budgetEndsAt.getTime() - deps.clock().getTime())),
       ...(known === undefined ? {} : { known }),
     };
 

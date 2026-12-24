@@ -6,7 +6,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { CADENCE_TIERS, DEFAULT_SCHEDULE_POLICY, makeSchedulePolicy } from '../scheduling/policy.ts';
-import { DUE_ORDER, TIER_PRIORITY } from '../scheduling/selectDue.ts';
+import { CLASS_RANK, DUE_ORDER, TIER_PRIORITY } from '../scheduling/selectDue.ts';
 import { InvalidClaimInputError } from './errors.ts';
 import { buildDueQuery, DUE_PLACEHOLDERS, DUE_WHERE_SQL, dueOrderTerms } from './dueSql.ts';
 
@@ -18,7 +18,7 @@ describe('the ORDER BY is DUE_ORDER', () => {
     const terms = dueOrderTerms();
     expect(terms.map((term) => term.key)).toEqual(DUE_ORDER.map((term) => term.key));
     expect(terms.map((term) => term.direction)).toEqual(DUE_ORDER.map((term) => term.direction));
-    expect(terms.map((term) => term.sql.endsWith(' DESC') || term.sql.endsWith(' ASC') || term.sql.endsWith(' NULLS FIRST'))).toEqual([true, true, true, true]);
+    expect(terms.map((term) => term.sql.endsWith(' DESC') || term.sql.endsWith(' ASC') || term.sql.endsWith(' NULLS FIRST'))).toEqual([true, true, true, true, true]);
   });
 
   test('the text of the query lists the terms in that order (each term appears once, after the previous one)', () => {
@@ -32,8 +32,10 @@ describe('the ORDER BY is DUE_ORDER', () => {
     }
   });
 
-  test('the four terms say what DUE_ORDER defines', () => {
-    const [ratio, priority, due, id] = dueOrderTerms().map((term) => term.sql);
+  test('the five terms say what DUE_ORDER defines', () => {
+    const [classRank, ratio, priority, due, id] = dueOrderTerms().map((term) => term.sql);
+    // the class of the tier from CLASS_RANK, ascending (D15b-3): active 0, watching and dormant 1, candidate 2
+    expect(classRank).toBe(`CASE boards.tier ${CADENCE_TIERS.map((tier) => `WHEN '${tier}' THEN ${CLASS_RANK[tier]}`).join(' ')} ELSE 3 END ASC`);
     // overdue ratio, descending; scheduled: (now - next_due_at) / cadence; never scheduled: max(1, (now - created_at) / cadence)
     expect(ratio).toMatch(/GREATEST\(1::float8, [\s\S]*boards\.created_at[\s\S]*\)/);
     expect(ratio).toMatch(/boards\.next_due_at/);
@@ -46,11 +48,11 @@ describe('the ORDER BY is DUE_ORDER', () => {
   });
 
   test('DUE_ORDER defines the never-scheduled ratio as brief decision 3 says: divided by the CANDIDATE cadence (the definition text moved with the code)', () => {
-    expect(DUE_ORDER[0].definition).toContain('max(1, (now - created_at) / cadence_ms(candidate))');
+    expect(DUE_ORDER[1].definition).toContain('max(1, (now - created_at) / cadence_ms(candidate))');
   });
 
   test('the never-scheduled branch divides by the candidate cadence parameter; the scheduled branch by the CASE on the board\'s own tier', () => {
-    const ratio = dueOrderTerms()[0].sql;
+    const ratio = dueOrderTerms()[1].sql;
     const candidate = `$${DUE_PLACEHOLDERS.cadenceFirst + CADENCE_TIERS.indexOf('candidate')}::float8`;
     const [neverScheduled, scheduled] = ratio.split(' ELSE (');
     expect(neverScheduled.endsWith(`/ ${candidate})`)).toBe(true);
