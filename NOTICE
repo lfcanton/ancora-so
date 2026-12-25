@@ -13,4 +13,4 @@ https://creativecommons.org/licenses/by/4.0/
 - **Changes:** filtered to cities of at least 15,000 inhabitants, reformatted to TSV and reduced to the columns needed to match locations to countries and cities.
 
 GeoNames supplies the place names we use to match locations to countries and
-cities. See also `pipeline/fields/places/README.md`.
+cities.
