@@ -17,6 +17,7 @@
  * NOT MAPPED ON PURPOSE (no field on `RawPosting`): a location's `address` and `zip`.
  */
 import { buildRawPosting } from '../../core/normalize.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
 import type { TeamtailorItem, TeamtailorLocation } from './parse.ts';
 
@@ -63,7 +64,8 @@ export function locationTexts(locations: readonly TeamtailorLocation[]): string[
   return texts;
 }
 
-export function toRawPosting(item: TeamtailorItem): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `pubDate` later than its day plus one day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(item: TeamtailorItem, observedAt: Date): RawPosting {
   const places = locationTexts(item.locations);
   return buildRawPosting({
     source: TEAMTAILOR_SOURCE,
@@ -80,7 +82,7 @@ export function toRawPosting(item: TeamtailorItem): RawPosting {
     departmentRaw: item.department === null || item.department.trim() === '' ? null : item.department,
     teamRaw: null,
     descriptionText: item.descriptionText,
-    postedAt: { value: item.pubDate, precision: 'exact' },
+    postedAt: isPlausiblePostedDate(item.pubDate, observedAt) ? { value: item.pubDate, precision: 'exact' } : { value: null, precision: 'unknown' },
     requisitionId: null,
     listed: true,
     revision: null,

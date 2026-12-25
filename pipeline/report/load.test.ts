@@ -1,7 +1,7 @@
 // Row D20, part B without a database: the loader's transaction, savepoints and error codes against a stub client. The real queries are in `load.db.test.ts`.
 import { describe, expect, test } from 'vitest';
 import { failureCode, loadReportInput, type ReportClient } from './load.ts';
-import { HOLD_MIN_AGE_MS, MAX_STATEMENTS } from './constants.ts';
+import { HEALTHY_STATEMENTS, HOLD_MIN_AGE_MS, MAX_STATEMENTS, REPORT_SECTIONS } from './constants.ts';
 import { STALE_SENT_MS } from '../spend/reconcile.ts';
 import { BOARD_TIERS } from '../../db/schema/boards.ts';
 import { TIERS } from './constants.ts';
@@ -33,7 +33,7 @@ describe('the transaction', () => {
     expect(calls[0]).toBe(`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL TIME ZONE 'UTC'; SET LOCAL statement_timeout = 30000; SET LOCAL lock_timeout = 2000; SET LOCAL jb.as_of = '2026-12-28T06:00:00.000Z'`);
     expect(calls.at(-1)).toBe('ROLLBACK');
     expect(calls.filter((text) => /^BEGIN/.test(text))).toHaveLength(1);
-    expect(calls.length).toBeLessThanOrEqual(MAX_STATEMENTS);
+    expect(calls.length).toBeLessThanOrEqual(HEALTHY_STATEMENTS);
   });
 
   test('every statement is a read: only SELECT, WITH and the transaction and savepoint commands', async () => {
@@ -70,6 +70,42 @@ describe('the transaction', () => {
     expect(input.retention).toEqual({ ok: false, code: 'RangeError' });
     expect(input.policy).toEqual({ ok: false, code: 'RangeError' });
     expect(input.money.ok).toBe(true);
+  });
+
+  // Row D27c (backlog 254 c): the loader's statement count is a constant of the code, pinned from both sides. The stub answers every statement a section needs to reach its last one.
+  const reaching = (fail: RegExp | null): ((text: string) => Row[] | Error) => (text) => {
+    if (fail !== null && fail.test(text)) return new Error('stub: this statement fails');
+    if (/FROM visibility_settings/.test(text)) return [{ secs: 8 * 3600 }];
+    if (/^SELECT ats, enabled, disabled_at/.test(text)) return [{ ats: 'lever', enabled: false, disabled_at: new Date('2026-12-27T08:30:00Z'), disabled_reason: 'a reason' }];
+    if (/FROM visible_postings/.test(text)) return [{ visible: 0, cards: 0, fresh: 0 }];
+    if (/pg_database_size/.test(text)) return [{ bytes: 1024 }];
+    if (/FROM active_policy_version/.test(text)) return [{ version: 'rules-1', activated_at: new Date('2026-12-01T00:00:00Z') }];
+    return [];
+  };
+  // the LAST statement of each of the seven sections
+  const LAST_OF_EACH_SECTION = /FROM counters WHERE kind = 'view'|CROSS JOIN LATERAL|AND f\.outcome = 'healthy'|SELECT 'first_seen' AS what|ORDER BY a\.created_at, a\.attempt_id LIMIT|pg_database_size|FROM policy_activations/;
+
+  test('the healthy path (a source switched off included) runs EXACTLY HEALTHY_STATEMENTS: a new statement is a deliberate change of that number', async () => {
+    const { client, calls } = stub(reaching(null));
+    const input = await loadReportInput(client, { now: NOW });
+    for (const section of [input.engagement, input.boards, input.fetches, input.postings, input.money, input.retention, input.policy]) expect(section.ok).toBe(true);
+    expect(calls.filter((text) => text === 'SAVEPOINT report_section')).toHaveLength(REPORT_SECTIONS);
+    expect(calls).toHaveLength(HEALTHY_STATEMENTS);
+  });
+
+  test('every section failing at its LAST statement runs exactly MAX_STATEMENTS (one rollback to the savepoint more per section), and never more', async () => {
+    const lastStatements: string[] = [];
+    const base = reaching(LAST_OF_EACH_SECTION);
+    const { client, calls } = stub((text) => {
+      if (LAST_OF_EACH_SECTION.test(text)) lastStatements.push(text);
+      return base(text);
+    });
+    const input = await loadReportInput(client, { now: NOW });
+    for (const section of [input.engagement, input.boards, input.fetches, input.postings, input.money, input.retention, input.policy]) expect(section.ok).toBe(false);
+    expect(lastStatements).toHaveLength(REPORT_SECTIONS);
+    expect(calls.filter((text) => text === 'ROLLBACK TO SAVEPOINT report_section')).toHaveLength(REPORT_SECTIONS);
+    expect(calls).toHaveLength(MAX_STATEMENTS);
+    expect(MAX_STATEMENTS).toBe(HEALTHY_STATEMENTS + REPORT_SECTIONS);
   });
 
   test('a connection that dies at a savepoint leaves every later section `connection_lost`, and the loader still answers', async () => {

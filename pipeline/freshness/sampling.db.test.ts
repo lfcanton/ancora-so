@@ -222,7 +222,7 @@ describe('a population of more than 50 (every visible posting copied 15 times)',
     for (const [ats, n] of Object.entries(bySource)) expect(Math.abs(n - (50 * (population[ats] as number)) / visible.length)).toBeLessThanOrEqual(1.01);
   });
 
-  test('the same seed and data give the same 50, pinned by the ids; another seed gives another', async () => {
+  test('the same seed and data give the same 50 postings in the same order; another seed gives another draw', async () => {
     const a = await loadSample(fx.rig.session, { now: fx.now, seed: 'big' });
     const b = await loadSample(fx.rig.session, { now: fx.now, seed: 'big' });
     const c = await loadSample(fx.rig.session, { now: fx.now, seed: 'other' });

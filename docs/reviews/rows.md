@@ -7740,3 +7740,112 @@ No must.
 **Accepted by the Lead under J117 and J138** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 08:00 to 10:30 UTC (approximate).
 
 **Built:** `pipeline/scheduling/fleetGuard.ts` (pure: the second counted definitive not-found is HELD when at least 3 boards and a quarter of the source's live boards have not-found streaks, for at most 7 days from the first sighting, then `gone`), one commit statement that runs only for the observation that would reach `gone` (the healthy commit stays at 11 statements), `fetches.error` prefixed `fleet_guard_hold:`, `fleetHeld` in the run summary, report lines (boards held, boards gone in the last 7 days), `npm run board -- reinstate` (a `gone` board back to `candidate`, one board or all of a source up to 500, reason required, local-only guard, writes only `boards`, no audit table: the JSON line carries the previous state). Full `test:db` 1,727 tests green. **Not built:** a live re-probe before a board goes `gone` (needs the network: D17), an audit table for reinstate. Contract amendment bw. **Open:** backlog 254.
+
+## Row D27c (Checker, 2026-12-25)
+
+Fresh FULL check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, same family, so every probe below is my own). The review covers the uncommitted tree under `pipeline/`. I wrote no code. I worked in a scratch copy outside the repo, on my own Postgres (`JB_PGDATA=/tmp/jbchk-pg`, PID 87386, stopped by its PID). `ancora-d12-full` was not touched. No network request was made.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 282 files, 14,086 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 have a story |
+| `npm run db:generate` | "No schema changes"; `db/` unchanged |
+| `npm run test:db` (FULL) | 76 files, **1,735 passed**, no flake this run |
+| own probes (scratch copy, own Postgres) | fleet table with never-healthy boards (13 cases); the Teamtailor real feed then the real 404 twice through the runner path, plus the report; a seed lock wait; commit statement sequences at HEAD and in the tree; pure probes of the title rule (22 bodies), the reason rule (35 inputs) and the date rule (13 edges) |
+| 26 mutations (scratch copy) | 25 caught; 1 survives the unit tests but is caught by the Teamtailor e2e (below) |
+
+### Real-data results
+
+- **Teamtailor fleet, real data.** 13 boards. Board 1 was polled with the REAL 7-item feed; boards 2 and 3 with generated feeds on their own hosts, so three boards were once healthy. Boards 4 to 13 were never-healthy candidates. All 13 then got the REAL 404 capture (`docs/briefs/row-d26b-samples/not-found-tenant.sample.txt`, byte-identical to the adapter fixture) twice, 24 h apart.
+  - Result: the 3 once-healthy boards were **held**: `active`, count 1, first sighting kept, due in 24 h. The audit said `3 of 3 live teamtailor boards were in a not-found streak and looked at within 48 h …`.
+  - The 10 never-healthy boards went `gone` with count 2, and none carries the marker.
+  - The report read: "3 boards held … ends in 5.8 days", "10 boards went gone in the last 7 days" with the reinstate hint, and the table cell "5.8 days".
+- **Report, one disabled source and one enabled source, both overdue.** The lever board was 102 h late and disabled with the reason "Señora asked: stop 🙏". The ashby board was equally late, with no `ats_terms` row.
+  - Overdue line: "1 board … (1 active, worst 102 h late)", which is ashby only.
+  - The "no healthy fetch in 24 h" line names ashby and teamtailor, not lever.
+  - lever appears once, in its own line: "switched off since … : Señora asked: stop 🙏. Its boards are not fetched (2 boards paused) …". The 2 are an active and a dormant board. Non-ASCII text and the emoji are printed as stored.
+- **Fleet table with never-healthy boards mixed in** (real commit, controlled clock, never-healthy boards observed first):
+
+  | Case | Once-healthy boards | Never-healthy boards |
+  |---|---|---|
+  | 2 of 100 (+20 never, not-found) | gone | gone |
+  | 3 of 100 (+20) | gone | gone |
+  | 3 of 12 (+30 never, not-found) | **held** | gone |
+  | 3 of 13 (+30) | gone | gone |
+  | 4 of 16, exactly a quarter (+8 never, live) | **held** | – |
+  | 4 of 17 (+8) | gone | gone |
+  | 3 of 3 (+5) | **held** | gone |
+  | single board (+10) | gone | gone |
+  | 2 once-healthy + 10 never-healthy | gone | gone |
+  | 3 of 12 + 40 never-healthy live | **held** (at HEAD: 3 of 52, not held) | – |
+
+  My own SQL just before the second look (3 of 12 + 30 never) gave 12 once-healthy live of 42, and 3 of 33 not-found. The statement returned `{live 12, not_found 3, self_once_healthy true}` for board 1, and `self_once_healthy false` for a never-healthy board. A once-healthy board in tier `candidate` (a reinstated board) and dormant boards count as live.
+  - **The answer to the brief's questions:** never-healthy boards can no longer dilute a real vendor move; the last row shows the dilution D27b had. With 2 once-healthy and 10 never-healthy boards, all 12 now go `gone`. That is RIGHT by the rule: below `FLEET_MIN` a source is judged board by board. At HEAD the same fleet would have held all 12.
+- **Hot path:** commit statement sequences on HEAD (`git archive`) and on the tree, with the same probe:
+  - a healthy commit runs 11 statements, a first not-found 9, and a not-found that reaches `gone` 10;
+  - the sequences are identical line for line, except the text of the counts statement;
+  - `commitObservation.ts` is unchanged.
+- **The EXPLAIN pin** (`fleetGuard.db.test.ts`, 6,000 boards, 1 in 7 once healthy) passes in the full run: `boards_ats_host_slug_uq`, no sequential scan, no `postings`.
+- **Seed lock wait (own probe):** another session held `LOCK TABLE boards IN ACCESS EXCLUSIVE MODE`. Both companies failed `55P03` in about 2 s each and were rolled back. `companies` stayed empty and the sequence was not even called. The session's `lock_timeout` was `0` afterwards (`SET LOCAL` does not leak).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27c-1 | should (grouped; synthetic or operator-typed inputs that no real run produces) | as listed | (a) **Title rule edges** (`teamtailor/notFound.ts:45-55`). The rule MATCHES the vendor string when it sits inside a whole `<title>…</title>` in a script string, inside an SVG `<title>` with no head title, inside a `<textarea>`, or in a `<title>` nested in a `<title>`. The rule REFUSES a real-looking page that adds a second, unrelated `<title>` (an SVG icon title, for example). The refusal fails safe: the board is not made `gone`. Every match still needs the exact URL, a 404, `text/html` and a UUID request id. The real capture, upper or mixed case, `<title >`, an h1, a comment, a plain script string and the string twice are all handled as the brief asks. (b) **Reason rule** (`sources/switch.ts:31`). It accepts U+2028 and U+2029 (LINE and PARAGRAPH SEPARATOR, which are line breaks by name; CommonMark and the JSON line do not break on them), bidi overrides (U+202E) and the soft hyphen. It refuses emoji ZWJ sequences (👨‍👩‍👧), which follows from the brief's ZWJ rule. Accents, CJK, simple emoji, flags and `|` are accepted. (c) **Seed import** (`importSeed.ts:163`). The `ats_terms` read before the company loop runs without `lock_timeout`, so only an `ACCESS EXCLUSIVE` lock on `ats_terms` could stall it. (d) **Wording.** A file that was read but is not JSON now reads "freshness file could not be read". That is the existing `unreadable` state of `scripts/report.ts:50-55`, and the README states it, but "could not be read" is loose for a truncated file. |
+
+No must.
+
+**Candidate backlog line (outside this row, before it):** Greenhouse, Lever, Personio, Ashby and Recruitee still map their posted date with no future-date rule (`*/posting.ts`, `postedAt:`). `isPlausiblePostedDate` is now the shared home to apply it from.
+
+### Checked and fine
+
+- **Item 4, fleet evidence.**
+  - Both counts are filtered on `last_healthy_fetch_at IS NOT NULL`. This is the column the claim (`runner/cost/load.ts:107`) and the report (`report/load.ts:135`) read as "never healthy", and nothing ever sets it back to null.
+  - The observed board counts once, and only when it was once healthy itself. A never-healthy board hands over 0 and is never held.
+  - The constants and the pure rule are unchanged.
+  - The D27b tests that changed are the hold-note wording and the counts-statement shape, and `addBoards` now defaults to once healthy (the 4-of-10 test already set it).
+  - The relaxed `RangeError` (`live >= 0`) is right: a source with no once-healthy boards gives 0.
+- **Item 9, dates.**
+  - The rule compares UTC days: "tomorrow" passes, "+2 days" is nulled, 9999 is nulled, an invalid clock trusts nothing.
+  - Workable day strings: at 23:59:59.999 UTC, "+2" is nulled; at 00:01 UTC the next day it passes. That is correct: the +1 day allowance covers UTC+14, so no true local "today" is refused.
+  - `ctx.now()` reaches both call sites. These are the only production callers; the tests pass a fixed `OBSERVED` after every captured date, and the real Teamtailor feed through my probe kept all 7 dates.
+  - Teamtailor "9999-12-31 23:59:59 now stores null" is the intended change and correct under principle 1.
+  - No adapter had a future-date rule before, so none changes behaviour except Workable and Teamtailor. Workday is always `unknown` (W-AC4), so I agree with leaving it alone.
+  - A Workable date nulled at first sight stays null until the list stamp changes ("Not stated", never false).
+- **Item 1.** The overdue count uses the one `sourceEnabledSql` leaf; the silent line uses the switch rows. A source with no `ats_terms` row stays on, and switching back on restores both lines. `pausedBoards` is the not-gone boards of the source, read from the tier counts, with no new statement. The `neutral.test.ts` allow-list widening (the pure leaf only) is a sound departure.
+- **Item 5.** `HEALTHY_STATEMENTS` (40), `REPORT_SECTIONS` (7) and `MAX_STATEMENTS` (47) cannot hide a failing section. The healthy test requires every section to be `ok` with an exact count of 40, and the all-fail test requires 7 rollbacks and exactly 47. Both constants are pinned.
+- **Items 2, 3, 6, 7, 8, 10, 11** behave as specified.
+  - The reason table test covers every class the brief names.
+  - The departed wording is in `readers.test.ts`, which is where the string lives; `cut.ts` holds no such text.
+  - The cap test now counts exactly 500 and 501.
+  - "1 day" is singular in the line and in the cell.
+  - The two golden diffs are only "4.8 days" and "(325 boards paused)".
+  - `tenantOf` imports only `tenants.json`, so there is no cycle.
+  - The dry run has no `created` key anywhere (the overloads type it).
+  - `SET LOCAL lock_timeout = 2000` is the second statement of every company transaction, dry runs included (2 s matches the retention default).
+  - The freshness README and the renamed sampling test are fine.
+- **Mutations caught (25):**
+  - fleet: live filter, not-found filter, self count, old note wording;
+  - report: overdue switch, silent switch (unit and database), paused counting gone boards, limit back to 40, healthy count 41, "1 days", unreadable read as malformed;
+  - reason: forbidden check off;
+  - title rule: element ignored, a second title allowed, comments not stripped;
+  - dates: allowance +2 days, Teamtailor rule off, Workable rule off, Workable adapter on a wrong clock;
+  - seed: `lock_timeout` removed, dry run says `created`, `tenantOf` changed;
+  - reinstate cap `>` changed to `>=`.
+- **Caught only by the database run:** the Teamtailor adapter on a wrong clock survives the unit tests and is caught by the e2e 9999 test.
+- **Clean-up:** no live process of mine. `/tmp/jbchk-pg` was removed, and no scratch file is in the repo. `git status` shows the same paths as at the start, plus `docs/briefs/row-d27d.md`, which someone else staged during the check, and this file.
+
+### Verdict
+
+**ACCEPTED.** No must under J117. Never-healthy candidates no longer open or dilute a hold, and a never-healthy board is never held. The D27b boundaries hold on once-healthy boards with never-healthy ones mixed in, the real Teamtailor 404 still matches, and the hot path is the same 11 statements. D27c-1 goes to the backlog as one grouped should. The other adapters' future dates are a candidate line.
+
+## Row D27c (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J140** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 11:00 to 13:00 UTC (approximate).
+
+**Built (cleanup of eleven triaged shoulds):** the report no longer calls a switched-off source overdue (one line "switched off ... N boards paused"); `--reason` refuses line breaks, control and zero-width characters; the fleet guard counts only boards that were once healthy (a never-healthy wrong-slug batch no longer opens or dilutes a hold, and a never-healthy board is never held); report statement limit as named constants (40 healthy, 7 sections, 47 maximum); the "exactly 500" test tests 500 and 501; wording ("looked at within 48 h", "1 day"); Teamtailor's 404 title must be the one `<title>` element; a future posted date (more than the observation day plus one) reads "Not stated" (shared `pipeline/adapters/common/postedDate.ts`, applied to Workable and Teamtailor); seed import takes `tenantOf` from the Workday adapter, dry run says `wouldCreate`, `lock_timeout` 2 s per company transaction; READMEs. Full `test:db` 1,735 green, 26 mutations, 25 caught by their item's own tests and 1 by the Teamtailor e2e. **Not built:** the grouped should D27c-1 (backlog 255).

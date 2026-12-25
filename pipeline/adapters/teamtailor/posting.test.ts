@@ -19,8 +19,10 @@ function items(text: string): readonly TeamtailorItem[] {
   if (parsed.kind !== 'ok') throw new Error(`expected ok, got ${parsed.kind}: ${parsed.message}`);
   return parsed.value.items;
 }
+/** The observation instant of the mapping tests: after every `pubDate` of the real capture (the latest is 2026-12-22). */
+const OBSERVED = new Date('2026-12-26T10:00:00.000Z');
 const real = items(fixture('real-feed.xml'));
-const map = (spec = {}) => toRawPosting(items(pageOfItems([itemXml(1, spec)]))[0]);
+const map = (spec = {}) => toRawPosting(items(pageOfItems([itemXml(1, spec)]))[0], OBSERVED);
 
 const SIX = ['Amsterdam, Netherlands', 'Barcelona, Spain', 'Berlin, Germany', 'Bonn, Germany', 'London, United Kingdom', 'Oslo, Norway'];
 const SIX_HYBRID = ['Amsterdam, Netherlands', 'Barcelona, Spain', 'Oslo, Norway', 'London, United Kingdom', 'Berlin, Germany', 'Bonn, Germany'];
@@ -39,7 +41,7 @@ describe('the 7 real items, the whole RawPosting each (what the pipeline gets, f
 
   test.each(EXPECTED.map((expected, index) => [expected.titleRaw, expected, index] as const))('%s', (_title, expected, index) => {
     const { posted, ...fields } = expected;
-    const posting = toRawPosting(real[index]);
+    const posting = toRawPosting(real[index], OBSERVED);
     expect(posting).toEqual({
       ...base,
       ...fields,
@@ -53,7 +55,7 @@ describe('the 7 real items, the whole RawPosting each (what the pipeline gets, f
   });
 
   test('the guid is the identity, NOT the number in the link: the two are different values and the link\'s number is never read', () => {
-    for (const posting of real.map(toRawPosting)) {
+    for (const posting of real.map((item) => toRawPosting(item, OBSERVED))) {
       expect(posting.externalId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       expect(posting.url).toMatch(/\/jobs\/\d+-/);
       expect(posting.externalId).not.toContain(/\d{7}/.exec(posting.url)?.[0] as string);
@@ -61,18 +63,18 @@ describe('the 7 real items, the whole RawPosting each (what the pipeline gets, f
   });
 
   test('url and applyUrl are the same link (the feed has one URL per job; the apply form is on that page)', () => {
-    for (const posting of real.map(toRawPosting)) expect(posting.applyUrl).toBe(posting.url);
+    for (const posting of real.map((item) => toRawPosting(item, OBSERVED))) expect(posting.applyUrl).toBe(posting.url);
   });
 
   test('the posted date is exact (the feed gives an instant with an offset), never a day it does not have', () => {
-    for (const posting of real.map(toRawPosting)) {
+    for (const posting of real.map((item) => toRawPosting(item, OBSERVED))) {
       expect(posting.postedAt.precision).toBe('exact');
       expect(posting.postedAt.value).toBeInstanceOf(Date);
     }
   });
 
   test('the descriptions read as text, nothing is stored of the markup', () => {
-    for (const posting of real.map(toRawPosting)) {
+    for (const posting of real.map((item) => toRawPosting(item, OBSERVED))) {
       expect(posting.descriptionText.length).toBeGreaterThan(900);
       expect(posting.descriptionText.length).toBeLessThanOrEqual(100_000);
       expect(posting.descriptionText).not.toMatch(/<\/?[a-z][^>]*>/i);
@@ -154,7 +156,7 @@ describe('the locations of one item: locationRaw is the first, locationsRaw all 
     ['only a country', fixture('synthetic-locations-country-only.xml'), 'Germany', []],
     ['only a name', fixture('synthetic-locations-name-only.xml'), 'Head office', []],
   ])('%s', (_name, body, first, all) => {
-    const posting = toRawPosting(items(body)[0]);
+    const posting = toRawPosting(items(body)[0], OBSERVED);
     expect(posting.locationRaw).toBe(first);
     expect(posting.locationsRaw).toEqual(all);
     expect(rawPostingSchema.safeParse(posting).success).toBe(true);
@@ -200,7 +202,7 @@ describe('the fields the feed does not have are null, and a blank department is 
 describe('what the shared rules make of the 7 real postings (REPORTED, not fixed: the corpus is 7 items of one tenant)', () => {
   const places = buildPlaceIndex(parseCitiesTsv(readText(new URL('../../fields/places/cities.tsv', import.meta.url), 'utf8')));
   const fieldsOf = (index: number) => {
-    const posting = toRawPosting(real[index]);
+    const posting = toRawPosting(real[index], OBSERVED);
     return classifyFields({ titleRaw: posting.titleRaw, locationRaw: posting.locationRaw, locationsRaw: posting.locationsRaw, workplaceRaw: posting.workplaceRaw, employmentTypeRaw: posting.employmentTypeRaw, salary: posting.salary }, places);
   };
 
@@ -226,7 +228,7 @@ describe('what the shared rules make of the 7 real postings (REPORTED, not fixed
   });
 
   test('cleanTitle over the 7 real titles changes only a double space (the corpus is too small to say more: no gender marker, no trailing location)', () => {
-    const changed = real.map(toRawPosting).filter((posting) => posting.titleClean !== posting.titleRaw).map((posting) => [posting.titleRaw, posting.titleClean]);
+    const changed = real.map((item) => toRawPosting(item, OBSERVED)).filter((posting) => posting.titleClean !== posting.titleRaw).map((posting) => [posting.titleRaw, posting.titleClean]);
     expect(changed).toEqual([['Freelance  — Product Designers', 'Freelance — Product Designers']]);
   });
 });
@@ -234,7 +236,7 @@ describe('what the shared rules make of the 7 real postings (REPORTED, not fixed
 describe('D26b-3: `none` is "not stated", so the title and the location speak (a structured value would have beaten them)', () => {
   const places = buildPlaceIndex(parseCitiesTsv(readText(new URL('../../fields/places/cities.tsv', import.meta.url), 'utf8')));
   const fieldsOfTitle = (title: string, remoteStatus: string | null) => {
-    const posting = toRawPosting(items(pageOfItems([itemXml(1, { title, remoteStatus, locations: [{ city: 'Amsterdam', country: 'Netherlands' }] })]))[0]);
+    const posting = toRawPosting(items(pageOfItems([itemXml(1, { title, remoteStatus, locations: [{ city: 'Amsterdam', country: 'Netherlands' }] })]))[0], OBSERVED);
     return { posting, fields: classifyFields({ titleRaw: posting.titleRaw, locationRaw: posting.locationRaw, locationsRaw: posting.locationsRaw, workplaceRaw: posting.workplaceRaw, employmentTypeRaw: null, salary: null }, places) };
   };
 
@@ -251,5 +253,30 @@ describe('D26b-3: `none` is "not stated", so the title and the location speak (a
 
   test('a `none` item with no marker anywhere has no work mode (Not stated), never on-site', () => {
     expect(fieldsOfTitle('Product Designer', 'none').fields.workMode).toBeNull();
+  });
+});
+
+// Row D27c (backlog 251 f, checked here for Teamtailor): a `pubDate` later than the observation day plus one day is no date, the item is still mapped.
+describe('a pubDate in the future (row D27c)', () => {
+  const posted = (pubDate: string, observed: Date = OBSERVED) => toRawPosting(items(pageOfItems([itemXml(1, { pubDate })]))[0], observed).postedAt;
+
+  test('today, yesterday and tomorrow (the allowance) keep their instant, as exact', () => {
+    expect(posted('Sat, 26 Dec 2026 08:00:00 +0000')).toEqual({ value: new Date('2026-12-26T08:00:00.000Z'), precision: 'exact' });
+    expect(posted('Fri, 25 Dec 2026 08:00:00 +0000')).toEqual({ value: new Date('2026-12-25T08:00:00.000Z'), precision: 'exact' });
+    expect(posted('Sun, 27 Dec 2026 23:00:00 +0000')).toEqual({ value: new Date('2026-12-27T23:00:00.000Z'), precision: 'exact' });
+  });
+
+  test('the day after tomorrow, a month ahead and the end of year 9999 are no date: unknown, and the posting is otherwise whole', () => {
+    for (const pubDate of ['Mon, 28 Dec 2026 00:00:00 +0000', 'Tue, 26 Jan 2027 10:00:00 +0000', 'Fri, 31 Dec 9999 23:59:59 +0000']) {
+      expect(posted(pubDate)).toEqual({ value: null, precision: 'unknown' });
+    }
+    const whole = toRawPosting(items(pageOfItems([itemXml(1, { pubDate: 'Fri, 31 Dec 9999 23:59:59 +0000' })]))[0], OBSERVED);
+    expect(whole.titleRaw).toBeTruthy();
+    expect(rawPostingSchema.safeParse(whole).success).toBe(true);
+  });
+
+  test('the rule reads the observation instant it is given', () => {
+    expect(posted('Sat, 26 Dec 2026 08:00:00 +0000', new Date('2026-12-24T23:59:59.999Z'))).toEqual({ value: null, precision: 'unknown' });
+    expect(posted('Sat, 26 Dec 2026 08:00:00 +0000', new Date('2026-12-25T00:00:00.000Z')).value).toEqual(new Date('2026-12-26T08:00:00.000Z'));
   });
 });

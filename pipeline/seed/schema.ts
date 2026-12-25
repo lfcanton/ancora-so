@@ -1,6 +1,6 @@
 /**
  * The seed file of approved boards (row D18, architecture §4.8): `seed/boards.json`. PURE: no I/O, no clock unless the caller passes one, nothing imported but the adapter registry's data
- * (its slug shapes and host tables, which are the adapters' own: nothing is retyped here). One strict validator; a fault is a typed issue with a path, never a thrown string.
+ * (its slug shapes and host tables, which are the adapters' own: nothing is retyped here) and Workday's `tenantOf` (row D27c: no copy). One strict validator; a fault is a typed issue with a path, never a thrown string.
  *
  * Shape (version 1):
  *   { "version": 1, "companies": [ { "name", "canonicalDomain", "country" (ISO alpha-2 or null), "website"?, "boards": [
@@ -13,6 +13,7 @@
  * `Acme` and `acme` as one board, UNVERIFIED, and two rows would fetch it twice); `evidence` and `approvedBy` are required; no LinkedIn address in `evidence` or `website` (principle 9);
  * a Workday board must sit on a tenant of the adapter's curated list (J128 h) and its evidence must name the tenant and `tenants.json`.
  */
+import { tenantOf } from '../adapters/workday/tenants.ts';
 import { ADAPTER_ROWS } from '../runner/registry.ts';
 
 export const SEED_VERSION = 1;
@@ -141,9 +142,6 @@ function keyIssues(value: Record<string, unknown>, path: string, allowed: readon
   }
 }
 
-/** The tenant name of a Workday host: its first label (the adapter's `tenantOf`, which is a one-liner on the same host shape). */
-const tenantLabel = (host: string): string => host.split('.', 1)[0];
-
 function validateBoard(board: unknown, path: string, issues: SeedIssue[]): SeedBoard | null {
   if (!isObject(board)) {
     issues.push({ path, code: 'not_object', message: 'a board must be an object' });
@@ -201,8 +199,8 @@ function validateBoard(board: unknown, path: string, issues: SeedIssue[]): SeedB
   }
   if (row?.ats === 'workday' && host !== null && evidenceOk) {
     const text = (evidence as string).toLowerCase();
-    if (!text.includes(tenantLabel(host)) || !text.includes('tenants.json')) {
-      issues.push({ path: `${path}.evidence`, code: 'workday_evidence', message: `a Workday board's evidence must name its tenant ("${tenantLabel(host)}") and the curated list (tenants.json): the approval of the tenant (J128 h)` });
+    if (!text.includes(tenantOf(host)) || !text.includes('tenants.json')) {
+      issues.push({ path: `${path}.evidence`, code: 'workday_evidence', message: `a Workday board's evidence must name its tenant ("${tenantOf(host)}") and the curated list (tenants.json): the approval of the tenant (J128 h)` });
     }
   }
 

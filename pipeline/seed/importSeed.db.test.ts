@@ -8,7 +8,7 @@ import { createTestDatabase, type TestDatabase } from '../../db/testing/testData
 import { claimBoards } from '../claim/claimBoards.ts';
 import { makeClaimPolicy } from '../claim/policy.ts';
 import { HOUR } from '../claim/testing/support.ts';
-import { DEFAULT_MAX_NEW, importSeed, SeedTermsError, SeedValidationError, validateSeed, type SeedClient, type SeedFile } from './index.ts';
+import { DEFAULT_MAX_NEW, IMPORT_LOCK_TIMEOUT_MS, importSeed, SeedTermsError, SeedValidationError, validateSeed, type SeedClient, type SeedFile } from './index.ts';
 
 let db: TestDatabase;
 let session: pg.Client;
@@ -81,7 +81,7 @@ describe('a first import', () => {
       ),
     );
     expect(summary).toMatchObject({ dryRun: false, maxNew: DEFAULT_MAX_NEW, companiesInFile: 2, boardsInFile: 2, companies: { created: 2, existing: 0, failed: 0 }, boards: { created: 2, existing: 0, deferredByCap: 0, conflicts: 0 } });
-    expect(summary.plan).toBeUndefined();
+    expect('plan' in summary).toBe(false);
     const companies = await rows('SELECT name, canonical_domain, country, website, blocked, logo_blocked, industry FROM companies ORDER BY id');
     expect(companies).toEqual([
       { name: 'Ramp', canonical_domain: 'ramp.com', country: null, website: null, blocked: false, logo_blocked: false, industry: null },
@@ -261,9 +261,17 @@ describe('--dry-run', () => {
       { canonicalDomain: 'acme.com', company: 'existing', boards: [{ ats: 'greenhouse', host: 'boards-api.greenhouse.io', slug: 'acme', action: 'exists' }, { ats: 'ashby', host: 'api.ashbyhq.com', slug: 'acme', action: 'create' }] },
       { canonicalDomain: 'ramp.com', company: 'new', boards: [{ ats: 'ashby', host: 'api.ashbyhq.com', slug: 'ramp', action: 'create' }] },
     ]);
-    // and the real run does exactly what the dry run said
+    // row D27c: a dry run never says `created`: its counts are `wouldCreate`, on companies, boards and every terms line
+    expect(JSON.stringify(dry)).not.toMatch(/"(created|boardsCreated)"/);
+    expect(dry.companies).toEqual({ wouldCreate: 1, existing: 1, filled: 1, notCreated: 0, failed: 0 });
+    expect(dry.boards).toEqual({ wouldCreate: 2, existing: 1, discoveredViaFilled: 1, deferredByCap: 0, conflicts: 0 });
+    expect(dry.terms.map((line) => [line.ats, line.boardsInFile, line.boardsWouldCreate])).toEqual([['ashby', 2, 2], ['greenhouse', 1, 0]]);
+    expect(dry.terms.every((line) => !('boardsCreated' in line))).toBe(true);
+    // and the real run does exactly what the dry run said, under the real run's own names
     const real = await importSeed(client, seed);
-    expect({ ...real, dryRun: true, plan: dry.plan }).toEqual(dry);
+    expect(real.companies).toEqual({ created: dry.companies.wouldCreate, existing: 1, filled: 1, notCreated: 0, failed: 0 });
+    expect(real.boards).toEqual({ created: dry.boards.wouldCreate, existing: 1, discoveredViaFilled: 1, deferredByCap: 0, conflicts: 0 });
+    expect(real.terms.map((line) => [line.ats, line.boardsInFile, line.boardsCreated])).toEqual(dry.terms.map((line) => [line.ats, line.boardsInFile, line.boardsWouldCreate]));
     expect(await count('boards')).toBe(3);
   });
 
@@ -424,6 +432,45 @@ describe('one transaction per company', () => {
     await expect(importSeed(broken, faulty())).rejects.toThrow();
     await session.query('ROLLBACK'); // the real connection is still inside the failed transaction: clean it for the next test
     expect(await count('boards')).toBe(1);
+  });
+});
+
+describe('a lock another writer holds (row D27c, backlog 249 d)', () => {
+  test('each company transaction sets its own `lock_timeout` right after BEGIN, for the dry run too', async () => {
+    const statements: string[] = [];
+    const spy: SeedClient = {
+      query: (text, values) => {
+        statements.push(text.trim());
+        return client.query(text, values);
+      },
+    };
+    await importSeed(spy, seedOf(company('Acme', 'acme.com', [board()]), company('Ramp', 'ramp.com', [board({ ats: 'ashby', slug: 'ramp' })])));
+    const begins = statements.flatMap((text, index) => (text === 'BEGIN' ? [index] : []));
+    expect(begins).toHaveLength(2);
+    for (const index of begins) expect(statements[index + 1]).toBe(`SET LOCAL lock_timeout = ${IMPORT_LOCK_TIMEOUT_MS}`);
+    expect(IMPORT_LOCK_TIMEOUT_MS).toBe(2_000);
+    statements.length = 0;
+    await importSeed(spy, seedOf(company('Third', 'third.example', [board({ slug: 'third' })])), { dryRun: true });
+    expect(statements.slice(statements.indexOf('BEGIN READ ONLY'), statements.indexOf('BEGIN READ ONLY') + 2)).toEqual(['BEGIN READ ONLY', `SET LOCAL lock_timeout = ${IMPORT_LOCK_TIMEOUT_MS}`]);
+  });
+
+  test('a lock that is not granted in time fails THAT company with 55P03 (rolled back, listed), instead of waiting for ever; the same file imports once the lock is gone', async () => {
+    const other = await db.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query('LOCK TABLE companies IN ACCESS EXCLUSIVE MODE');
+      const started = Date.now();
+      const stuck = await importSeed(client, seedOf(company('Acme', 'acme.com', [board()])));
+      expect(Date.now() - started).toBeLessThan(IMPORT_LOCK_TIMEOUT_MS + 5_000);
+      expect(stuck.failures).toEqual([{ canonicalDomain: 'acme.com', error: '55P03' }]);
+      expect(stuck.companies).toMatchObject({ created: 0, failed: 1 });
+    } finally {
+      await other.query('ROLLBACK');
+      await other.end();
+    }
+    expect(await count('companies')).toBe(0);
+    const again = await importSeed(client, seedOf(company('Acme', 'acme.com', [board()])));
+    expect(again.companies).toMatchObject({ created: 1, failed: 0 });
   });
 });
 

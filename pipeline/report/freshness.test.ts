@@ -2,7 +2,7 @@
 // and shows no figure, never a crash and never a made-up number. Everything else of the report is unchanged by it (the existing goldens do not move).
 import { describe, expect, test } from 'vitest';
 import { fifty, resultOf } from '../freshness/testing/results.ts';
-import { buildReport, FRESHNESS_MALFORMED, FRESHNESS_STALE, UNAVAILABLE } from './build.ts';
+import { buildReport, FRESHNESS_MALFORMED, FRESHNESS_STALE, FRESHNESS_UNREADABLE, UNAVAILABLE } from './build.ts';
 import { renderMarkdown } from './render.ts';
 import { input, WINDOW } from './testing/inputs.ts';
 import { computeWindow } from './window.ts';
@@ -123,9 +123,12 @@ describe('a sample that cannot be shown', () => {
     expect(text).toContain('unavailable (malformed freshness file)');
   });
 
-  test('an unreadable file (not found, too big, not JSON) reads the same', () => {
+  test('an unreadable file (not found, too big, not JSON) reads "could not be read", never "malformed" (row D27c)', () => {
     const report = buildReport(input({ freshness: { state: 'unreadable' } }));
-    expect(report.freshness).toEqual({ state: 'unavailable', reason: 'malformed freshness file' });
+    expect(report.freshness).toEqual({ state: 'unavailable', reason: FRESHNESS_UNREADABLE });
+    expect(FRESHNESS_UNREADABLE).toBe('freshness file could not be read');
+    expect(report.unavailable.find((item) => item.id === 'freshness_sample')?.reason).toBe('freshness file could not be read');
+    expect(renderMarkdown(report)).not.toContain('malformed');
   });
 
   test('an empty sample of this week (no visible posting) is a section with an unavailable headline, not a number', () => {

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { pinStatistics } from '../../db/testing/stats.ts';
 import { LABEL, AS_OF, createSnapshotRig, type SnapshotRig } from '../snapshot/testing/rig.ts';
 import { AMSTERDAM, BERLIN, LONDON, NEW_YORK } from '../snapshot/testing/rows.ts';
-import { MAX_STATEMENTS } from './constants.ts';
+import { HEALTHY_STATEMENTS } from './constants.ts';
 import { loadReportInput, type ReportClient } from './load.ts';
 import { digestEverything } from './testing/db.ts';
 
@@ -128,7 +128,7 @@ describe('the report at volume', () => {
     const elapsedMs = Math.round(performance.now() - started);
     expect(await digestEverything(rig.session)).toEqual(before);
     for (const section of [input.engagement, input.boards, input.fetches, input.postings, input.money, input.retention, input.policy]) expect(section.ok, JSON.stringify(section)).toBe(true);
-    expect(statements.length).toBeLessThanOrEqual(MAX_STATEMENTS);
+    expect(statements.length).toBeLessThanOrEqual(HEALTHY_STATEMENTS);
     measured.loaderMs = elapsedMs;
     measured.statements = statements.length;
     expect(elapsedMs).toBeLessThan(20_000);

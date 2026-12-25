@@ -299,8 +299,8 @@ export interface BoardsReport {
   readonly receipts: readonly ReceiptRow[];
   readonly unreachable: UnreachableReport;
   readonly overdue: { readonly total: number; readonly afterHours: number; readonly byTier: readonly (OverdueRow & { readonly worstLateHours: number })[] };
-  /** The switch state per source (row D27a), by name. */
-  readonly switches: readonly SourceSwitchRow[];
+  /** The switch state per source (row D27a), by name; `pausedBoards` (row D27c) is the boards of the source that are not `gone`. */
+  readonly switches: readonly (SourceSwitchRow & { readonly pausedBoards: number })[];
   /** Sources with boards held by the fleet guard (row D27b): how many, the oldest hold, and the days left before the oldest hold expires (never below 0). */
   readonly fleetHolds: readonly (FleetHoldRow & { readonly oldestAgeHours: number; readonly daysLeft: number })[];
   /** Sources with boards that went `gone` in the last 7 days (row D27b). */

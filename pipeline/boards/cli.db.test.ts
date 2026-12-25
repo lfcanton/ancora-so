@@ -156,10 +156,22 @@ describe('npm run board -- reinstate', () => {
     expect(over.stderr.chunks.join('')).toContain(`more than ${REINSTATE_CAP} gone lever boards`);
     expect(Number((await session.query(`SELECT count(*) AS n FROM boards WHERE ats = 'lever' AND tier = 'gone'`)).rows[0].n)).toBe(REINSTATE_CAP + 2); // 501 bulk + board 4
 
-    await session.query(`DELETE FROM boards WHERE slug = 'bulk1' OR id = 4 OR slug = 'bulk2'`);
+    // row D27c (backlog 254 d): the edge itself. 501 is refused (a `>` that became `>=` would pass 499, which is why this test counts exactly), 500 goes through.
+    await session.query(`DELETE FROM boards WHERE id = 4`);
+    const gone = async (): Promise<number> => Number((await session.query(`SELECT count(*) AS n FROM boards WHERE ats = 'lever' AND tier = 'gone'`)).rows[0].n);
+    expect(await gone()).toBe(REINSTATE_CAP + 1);
+    const exactlyOver = await run(['reinstate', '--all-gone-of', 'lever', '--reason', 'one too many']);
+    expect(exactlyOver.code).toBe(1);
+    expect(exactlyOver.stdout.chunks).toEqual([]);
+    expect(exactlyOver.stderr.chunks.join('')).toContain(`more than ${REINSTATE_CAP} gone lever boards`);
+    expect(await gone()).toBe(REINSTATE_CAP + 1);
+
+    await session.query(`DELETE FROM boards WHERE slug = 'bulk1'`);
+    expect(await gone()).toBe(REINSTATE_CAP);
     const exact = await run(['reinstate', '--all-gone-of', 'lever', '--reason', 'exactly the cap']);
     expect(exact.code).toBe(0);
-    expect(exact.line).toMatchObject({ changed: true, reinstated: REINSTATE_CAP - 1 });
+    expect(exact.line).toMatchObject({ changed: true, reinstated: REINSTATE_CAP });
+    expect(await gone()).toBe(0);
   });
 
   test('the module itself (not only the argument parser) refuses --all-gone-of without a reason and writes nothing', async () => {

@@ -3,7 +3,8 @@
  * answers `404 text/html; charset=utf-8`, `server: nginx`, `x-request-id` (a UUID), 837 bytes of HTML whose `<title>` is `Teamtailor — 404 the page you are looking for could not be found`.
  *
  * THE EVIDENCE: the exact URL we asked for (the adapter hands a body only when the final URL equals the requested one; it follows no redirect), the media type token exactly `text/html`, the RAW body
- * holding the vendor's own title string ONCE and being complete (at most `PROBE_BODY_LIMIT` bytes), AND an `x-request-id` header that is a UUID. To be taken for a gone board a forger would have to
+ * holding the vendor's own title string ONCE, that one occurrence being the text of the page's one `<title>` element (not a heading, a comment or a script string; row D27c), and being complete (at most
+ * `PROBE_BODY_LIMIT` bytes), AND an `x-request-id` header that is a UUID. To be taken for a gone board a forger would have to
  * answer the very URL with a 404, `text/html`, a page that names Teamtailor in that exact title string, and a UUID request id. A CDN, a WAF, a proxy or a parked-domain page would not carry
  * the title (it is the vendor's own words and names the vendor, unlike Workable's generic `Not Found`); the header alone is weak (any Rails or nginx stack sets a request id), so it is a second
  * condition, never the first. JUDGEMENT: sufficient to say "Teamtailor's own generic error page answered this host". It is NOT proof of the stronger sentence "the tenant does not exist": a tenant whose feed
@@ -40,6 +41,20 @@ function occurrences(text: string, needle: string): number {
   return count;
 }
 
+/** The text of every `<title>` element of `html` outside HTML comments: the tag in any case, whitespace allowed before its `>`, no attribute (strict on purpose), no markup inside. Linear: a bounded body, no nested quantifier. */
+function titleElements(html: string): string[] {
+  let outside = '';
+  let from = 0;
+  for (let open = html.indexOf('<!--'); open !== -1; open = html.indexOf('<!--', from)) {
+    outside += html.slice(from, open);
+    const close = html.indexOf('-->', open + 4);
+    if (close === -1) return [...outside.matchAll(/<title\s*>([^<]*)<\/title\s*>/gi)].map((match) => match[1] ?? ''); // an unclosed comment swallows the rest
+    from = close + 3;
+  }
+  outside += html.slice(from);
+  return [...outside.matchAll(/<title\s*>([^<]*)<\/title\s*>/gi)].map((match) => match[1] ?? '');
+}
+
 export function isDefinitiveNotFound(probe: NotFoundProbe): boolean {
   if (probe.status !== NOT_FOUND_RULE.status) return false;
   if (probe.contentType === null || mediaType(probe.contentType) !== NOT_FOUND_RULE.mediaType) return false;
@@ -48,5 +63,8 @@ export function isDefinitiveNotFound(probe: NotFoundProbe): boolean {
   if (probe.headers === undefined) return false;
   const requestId = probe.headers.get(NOT_FOUND_RULE.originHeader.name)?.trim() ?? '';
   if (!NOT_FOUND_RULE.originHeader.value.test(requestId)) return false;
-  return occurrences(probe.bodyText, NOT_FOUND_RULE.title) === 1;
+  if (occurrences(probe.bodyText, NOT_FOUND_RULE.title) !== 1) return false;
+  // That one occurrence must BE the page's title: exactly one `<title>` element, and the vendor's string in it.
+  const titles = titleElements(probe.bodyText);
+  return titles.length === 1 && occurrences(titles[0] ?? '', NOT_FOUND_RULE.title) === 1;
 }

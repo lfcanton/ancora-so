@@ -147,7 +147,7 @@ export function createTeamtailorAdapter(deps: GuardDeps): Adapter {
       if (fresh.some((item) => seen.has(item.guid))) break;
       for (const item of fresh) {
         seen.add(item.guid);
-        postings.push(toRawPosting(item));
+        postings.push(toRawPosting(item, ctx.now()));
       }
 
       if (items.length === PAGE_SIZE) {

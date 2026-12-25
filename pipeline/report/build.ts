@@ -192,7 +192,8 @@ function buildBoards(raw: BoardsRaw, nowMs: number): BoardsReport {
       afterHours: hours(raw.overdueAfterSeconds),
       byTier: raw.overdue.map((row) => ({ ...row, worstLateHours: hours(row.worstLateSeconds) })),
     },
-    switches: [...raw.switches].sort((a, b) => a.ats.localeCompare(b.ats)),
+    // `pausedBoards`: the boards of the source that are not `gone` (a gone board was stopped before the switch); read from the tier counts, so no statement is added.
+    switches: [...raw.switches].sort((a, b) => a.ats.localeCompare(b.ats)).map((row) => ({ ...row, pausedBoards: raw.tiers.filter((tier) => tier.ats === row.ats && tier.tier !== 'gone').reduce((total, tier) => total + tier.n, 0) })),
     fleetHolds: [...raw.fleetHolds]
       .sort((a, b) => a.ats.localeCompare(b.ats))
       .map((row) => ({ ...row, oldestAgeHours: hours(row.oldestAgeSeconds), daysLeft: Math.max(0, round((FLEET_HOLD_MAX_MS / 1000 - row.oldestAgeSeconds) / 86_400, 1)) })),
@@ -292,6 +293,8 @@ function buildPolicy(raw: PolicyRaw): PolicyReport {
 
 const usd = (micro: number): string => `$${round(micro / 1_000_000, 6)}`;
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** Days with a correct singular: `1 day`, `4.8 days`, `0 days` (row D27c). */
+export const fmtDays = (days: number): string => `${days} ${days === 1 ? 'day' : 'days'}`;
 
 function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] {
   const items: NeedsHumanItem[] = [];
@@ -318,7 +321,9 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
 
   if (report.boards.status === 'ok' && report.fetches.status === 'ok') {
     const fetches = report.fetches.data;
-    const silent = report.boards.data.receipts.filter((receipt) => receipt.activeBoards > 0 && (fetches.perSource.find((row) => row.source === receipt.ats)?.healthyLast24h ?? 0) === 0).map((receipt) => receipt.ats);
+    // A source that is switched OFF (row D27a) is a deliberate stop, with its own line below: it is not "silent" (row D27c).
+    const off = new Set(report.boards.data.switches.filter((row) => !row.enabled).map((row) => row.ats));
+    const silent = report.boards.data.receipts.filter((receipt) => !off.has(receipt.ats) && receipt.activeBoards > 0 && (fetches.perSource.find((row) => row.source === receipt.ats)?.healthyLast24h ?? 0) === 0).map((receipt) => receipt.ats);
     items.push(
       silent.length > 0
         ? { code: 'source_without_healthy_fetch_24h', state: 'attention', count: silent.length, text: `${plural(silent.length, 'source', 'sources')} with active boards had no healthy fetch in the last 24 h: ${silent.join(', ')}.` }
@@ -358,7 +363,7 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
     for (const row of report.boards.data.switches) {
       if (row.enabled) continue;
       const since = row.disabledAt === null ? 'an unknown time' : `${row.disabledAt.slice(0, 10)} ${row.disabledAt.slice(11, 16)} UTC`;
-      items.push({ code: `source_disabled:${row.ats}`, state: 'attention', count: row.openPostings, text: `Source ${row.ats} is switched off since ${since}: ${row.disabledReason ?? 'no reason recorded'}. Its boards are not fetched and its postings are hidden (${plural(row.openPostings, 'open posting', 'open postings')} on its boards).` });
+      items.push({ code: `source_disabled:${row.ats}`, state: 'attention', count: row.openPostings, text: `Source ${row.ats} is switched off since ${since}: ${row.disabledReason ?? 'no reason recorded'}. Its boards are not fetched (${plural(row.pausedBoards, 'board', 'boards')} paused) and its postings are hidden (${plural(row.openPostings, 'open posting', 'open postings')} on its boards).` });
     }
   }
 
@@ -369,7 +374,7 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
         code: `fleet_guard_hold:${row.ats}`,
         state: 'attention',
         count: row.boards,
-        text: `Source ${row.ats}: ${plural(row.boards, 'board', 'boards')} held by the fleet guard (a quarter of the source answered "not found", so ${row.boards === 1 ? 'it was' : 'they were'} not made gone). The oldest hold is ${row.oldestAgeHours} h old and ends in ${row.daysLeft} days, after which the board goes gone anyway. Check whether the vendor moved its API path.`,
+        text: `Source ${row.ats}: ${plural(row.boards, 'board', 'boards')} held by the fleet guard (a quarter of the source answered "not found", so ${row.boards === 1 ? 'it was' : 'they were'} not made gone). The oldest hold is ${row.oldestAgeHours} h old and ends in ${fmtDays(row.daysLeft)}, after which the board goes gone anyway. Check whether the vendor moved its API path.`,
       });
     }
     for (const row of report.boards.data.goneRecent) {
@@ -406,7 +411,7 @@ export const UNAVAILABLE: readonly UnavailableItem[] = [
 /** The sample is this week's when it was taken inside the report's week and is not older than 8 days: anything else is stale, never shown as this week's. */
 function buildFreshness(input: FreshnessInput | undefined, window: ReportInput['window']): Slot<FreshnessReport> {
   if (input === undefined) return na(UNAVAILABLE.find((item) => item.id === 'freshness_sample')?.reason ?? 'no freshness sample was given');
-  if (input.state === 'unreadable') return na(FRESHNESS_MALFORMED);
+  if (input.state === 'unreadable') return na(FRESHNESS_UNREADABLE);
   const parsed = parseFreshnessResult(input.value);
   if (!parsed.ok) return na(FRESHNESS_MALFORMED);
   const takenMs = Date.parse(parsed.value.generatedAt);
@@ -417,6 +422,8 @@ function buildFreshness(input: FreshnessInput | undefined, window: ReportInput['
 }
 
 export const FRESHNESS_MALFORMED = 'malformed freshness file';
+/** The file could not be read at all (missing, too big, not JSON): not "malformed", which says it was read and was not a result (row D27c). */
+export const FRESHNESS_UNREADABLE = 'freshness file could not be read';
 export const FRESHNESS_STALE = 'stale sample';
 
 // ---------------------------------------------------------------------------------------------------------------------------------------

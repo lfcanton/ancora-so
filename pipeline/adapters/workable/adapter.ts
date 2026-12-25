@@ -146,7 +146,7 @@ export function createWorkableAdapter(deps: GuardDeps): Adapter {
       if (status >= 200 && status <= 299) {
         const parsed = parseDetail(await response.text(), job.shortcode);
         if (parsed.kind !== 'ok') return bodyOf(status, parsed);
-        postings.push(toRawPosting(job, parsed.value));
+        postings.push(toRawPosting(job, parsed.value, ctx.now()));
         continue;
       }
       // D26a-1: a 3xx is never followed (`redirect: 'none'`), so no request can reach a path or an account the adapter did not ask for: it is `unexpected_status`, like Workday's.

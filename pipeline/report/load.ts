@@ -11,6 +11,7 @@
  * No `pg` import (the client is a structural interface), no clock (`now` is injected), no environment.
  */
 import { UNASSIGNED_KEY_PREFIX } from '../clustering/types.ts';
+import { sourceEnabledSql } from '../core/sourceEnabledSql.ts';
 import { GROWTH_HOST_CAP, GROWTH_HOSTS_SQL, GROWTH_TABLES, GROWTH_TABLES_SQL } from '../retention/growth.ts';
 import { providerPeriod } from '../spend/period.ts';
 import { STATUS_SQL, statusFromRows } from '../spend/status.ts';
@@ -153,9 +154,11 @@ SELECT id::text AS board_id, ats, tier, blocked_by_robots, not_found_count, cons
   FROM (${REASON_BOARDS}) u ORDER BY (tier = 'gone'), age_s DESC, id LIMIT $2::int`;
 /** One statement for the overdue boards AND the window they are overdue by (`visibility_settings.board_max_age`): a missing settings row makes the cross join empty, which the loader refuses. */
 const SETTINGS_SQL = `SELECT extract(epoch FROM board_max_age)::float8 AS secs FROM visibility_settings`;
+/** A board of a source that is switched OFF (row D27a) is never due, so it is not overdue (row D27c): a deliberate stop has its own line. A source with no `ats_terms` row is on. The switch's SQL has one home (`sourceEnabledSql`). */
 const OVERDUE_SQL = `
 SELECT tier, count(*)::int AS n, max(extract(epoch FROM ($1::timestamptz - next_due_at)))::float8 AS worst
   FROM boards WHERE tier <> 'gone' AND next_due_at IS NOT NULL AND next_due_at < $1::timestamptz - make_interval(secs => $2::float8)
+   AND ${sourceEnabledSql('boards')}
  GROUP BY tier ORDER BY tier`;
 
 /** The switch of every source with an `ats_terms` row (row D27a): a handful of rows. */

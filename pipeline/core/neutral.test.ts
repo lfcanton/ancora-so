@@ -1288,8 +1288,8 @@ describe('pipeline/report (D20) is pure where it says so and pg-free everywhere'
   const QUERY_FILES = ['index.ts', 'load.ts'];
   const own = sourceFilesOf(REPORT).filter((file) => !relative(REPORT, file).split('\\').join('/').startsWith('testing/'));
   const names = own.map((file) => relative(REPORT, file).split('\\').join('/'));
-  /** What the query layer may import beyond its own folder: the four files that hold the statements and constants it reuses. */
-  const QUERY_IMPORTS = [join(CORE, '../clustering/types.ts'), join(CORE, '../retention/growth.ts'), join(CORE, '../spend/period.ts'), join(CORE, '../spend/status.ts')];
+  /** What the query layer may import beyond its own folder: the files that hold the statements and constants it reuses (row D27c: the source switch's one SQL leaf, `sourceEnabledSql`, for the overdue count). */
+  const QUERY_IMPORTS = [join(CORE, '../clustering/types.ts'), join(CORE, 'sourceEnabledSql.ts'), join(CORE, '../retention/growth.ts'), join(CORE, '../spend/period.ts'), join(CORE, '../spend/status.ts')];
   /** Row D22: the four PURE files of `pipeline/freshness` the report's builder and renderer read the freshness sample through (validate it, summarise it, print it); each is scanned for purity by `pipeline/freshness/neutral.test.ts`. */
   const FRESHNESS_IMPORTS = ['types.ts', 'validate.ts', 'summary.ts', 'render.ts'].map((name) => join(CORE, '../freshness', name));
   const reportProblem = (file: string, name: string): string | null => {

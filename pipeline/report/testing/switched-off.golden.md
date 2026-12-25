@@ -10,7 +10,7 @@ Every figure comes from a table or says why it is unavailable. Nothing is estima
 - **1 board is failing, not found or blocked by robots.txt and has had no healthy fetch for more than 7 days (gone boards are not counted here).**
 - **Unattributed model spend is booked: $0.02 in 2026-12. It counts against the caps; a human reconciles it with the provider console.**
 - **2 boards are more than 8 h past their due time (2 active, worst 11 h late).**
-- **Source lever is switched off since 2026-12-27 08:30 UTC: an employer asked us to stop listing | their jobs. Its boards are not fetched and its postings are hidden (41 open postings on its boards).**
+- **Source lever is switched off since 2026-12-27 08:30 UTC: an employer asked us to stop listing | their jobs. Its boards are not fetched (325 boards paused) and its postings are hidden (41 open postings on its boards).**
 
 Checked and fine: Every source with active boards had a healthy fetch in the last 24 h. The active classification version did not change this week.
 

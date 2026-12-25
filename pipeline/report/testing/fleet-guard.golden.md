@@ -75,7 +75,7 @@ Fleet guard (a definitive "not found" is held, not made gone, while a quarter of
 
 | Source | Boards held | Oldest hold | Days left before it expires |
 | --- | --- | --- | --- |
-| workday | 4 | 2.3 days | 4.8 |
+| workday | 4 | 2.3 days | 4.8 days |
 
 Boards that went gone in the last 7 days: lever 2.
 

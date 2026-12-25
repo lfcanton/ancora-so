@@ -19,6 +19,11 @@ import { SEED_VERSION, describeIssues, validateSeed, type SeedCompany, type Seed
 export const DEFAULT_MAX_NEW = 50;
 export const MAX_MAX_NEW = 10_000;
 export const DISCOVERED_VIA = 'seed';
+/**
+ * `lock_timeout` of every company transaction (row D27c, backlog 249 d): a lock another writer holds (the ingest, a second import) that is not granted in this time fails THIS company, which is rolled back and
+ * listed in `failures` (`55P03`); the others still go and the next run picks it up. The same 2 s as the report and the purge batches, below the rollout's 5 s.
+ */
+export const IMPORT_LOCK_TIMEOUT_MS = 2_000;
 /** The conflicts and failures listed in the summary (the counts are always complete). */
 const LISTED = 20;
 
@@ -92,19 +97,46 @@ export interface ImportConflict {
   readonly existingDomain: string;
 }
 
-export interface ImportSummary {
-  readonly dryRun: boolean;
+/** What a run reports that is the same in a real run and a dry one. */
+interface SummaryCommon {
   readonly maxNew: number;
   readonly companiesInFile: number;
   readonly boardsInFile: number;
-  readonly companies: { readonly created: number; readonly existing: number; readonly filled: number; readonly notCreated: number; readonly failed: number };
-  readonly boards: { readonly created: number; readonly existing: number; readonly discoveredViaFilled: number; readonly deferredByCap: number; readonly conflicts: number };
-  readonly terms: readonly TermsLine[];
   readonly failures: readonly ImportFailure[];
   readonly conflicts: readonly ImportConflict[];
-  /** Only a dry run lists what it would do, company by company. */
-  readonly plan?: readonly PlanCompany[];
 }
+interface CompanyCounts {
+  readonly existing: number;
+  readonly filled: number;
+  readonly notCreated: number;
+  readonly failed: number;
+}
+interface BoardCounts {
+  readonly existing: number;
+  readonly discoveredViaFilled: number;
+  readonly deferredByCap: number;
+  readonly conflicts: number;
+}
+type TermsLineCommon = Omit<TermsLine, 'boardsCreated'>;
+
+/**
+ * A REAL run: the counts say what was `created`. Row D27c: a DRY run says `wouldCreate` instead and has no `created` anywhere, so a number read off a dry run is never taken for what is in the database.
+ */
+export interface RealImportSummary extends SummaryCommon {
+  readonly dryRun: false;
+  readonly companies: CompanyCounts & { readonly created: number };
+  readonly boards: BoardCounts & { readonly created: number };
+  readonly terms: readonly (TermsLineCommon & { readonly boardsCreated: number })[];
+}
+export interface DryImportSummary extends SummaryCommon {
+  readonly dryRun: true;
+  readonly companies: CompanyCounts & { readonly wouldCreate: number };
+  readonly boards: BoardCounts & { readonly wouldCreate: number };
+  readonly terms: readonly (TermsLineCommon & { readonly boardsWouldCreate: number })[];
+  /** Only a dry run lists what it would do, company by company. */
+  readonly plan: readonly PlanCompany[];
+}
+export type ImportSummary = RealImportSummary | DryImportSummary;
 
 type Row = Record<string, unknown>;
 
@@ -234,6 +266,9 @@ async function importCompany(client: SeedClient, company: SeedCompany, capLeft: 
  * Imports a validated seed. Returns the summary; throws `SeedValidationError` (the file), `SeedTermsError` (a source with no terms row) or the database's own error when the connection itself
  * fails. A company whose transaction fails is in `failures` and the others are imported. Never writes in a dry run.
  */
+export function importSeed(client: SeedClient, seed: SeedFile, options: ImportOptions & { readonly dryRun: true }): Promise<DryImportSummary>;
+export function importSeed(client: SeedClient, seed: SeedFile, options?: ImportOptions & { readonly dryRun?: false }): Promise<RealImportSummary>;
+export function importSeed(client: SeedClient, seed: SeedFile, options?: ImportOptions): Promise<ImportSummary>;
 export async function importSeed(client: SeedClient, seed: SeedFile, options: ImportOptions = {}): Promise<ImportSummary> {
   const dryRun = options.dryRun === true;
   const maxNew = options.maxNew ?? DEFAULT_MAX_NEW;
@@ -254,6 +289,7 @@ export async function importSeed(client: SeedClient, seed: SeedFile, options: Im
     for (const board of company.boards) inFile.set(board.ats, (inFile.get(board.ats) ?? 0) + 1);
     await client.query(dryRun ? 'BEGIN READ ONLY' : 'BEGIN');
     try {
+      await client.query(`SET LOCAL lock_timeout = ${IMPORT_LOCK_TIMEOUT_MS}`);
       const tally = await importCompany(client, company, maxNew - totals.boardsCreated, dryRun);
       await client.query(dryRun ? 'ROLLBACK' : 'COMMIT');
       // only a committed company counts
@@ -281,7 +317,7 @@ export async function importSeed(client: SeedClient, seed: SeedFile, options: Im
     }
   }
 
-  const termsLines: TermsLine[] = [...inFile.keys()].sort().map((ats) => {
+  const termsLines = [...inFile.keys()].sort().map((ats) => {
     const row = terms.get(ats) as Row;
     const checkedAt = row.terms_checked_at;
     return {
@@ -290,19 +326,34 @@ export async function importSeed(client: SeedClient, seed: SeedFile, options: Im
       termsCheckedAt: checkedAt instanceof Date ? checkedAt.toISOString() : text(checkedAt),
       notes: text(row.notes),
       boardsInFile: inFile.get(ats) ?? 0,
-      boardsCreated: created.get(ats) ?? 0,
+      newBoards: created.get(ats) ?? 0,
     };
   });
-  return {
-    dryRun,
+  const common = {
     maxNew,
     companiesInFile: checked.seed.companies.length,
     boardsInFile: [...inFile.values()].reduce((sum, count) => sum + count, 0),
-    companies: { created: totals.companiesCreated, existing: totals.companiesExisting, filled: totals.filled, notCreated: totals.notCreated, failed: failures.length },
-    boards: { created: totals.boardsCreated, existing: totals.boardsExisting, discoveredViaFilled: totals.viaFilled, deferredByCap: totals.deferred, conflicts: totals.conflicts },
-    terms: termsLines,
     failures: failures.slice(0, LISTED),
     conflicts: conflicts.slice(0, LISTED),
-    ...(dryRun ? { plan } : {}),
+  };
+  const companyCounts = { existing: totals.companiesExisting, filled: totals.filled, notCreated: totals.notCreated, failed: failures.length };
+  const boardCounts = { existing: totals.boardsExisting, discoveredViaFilled: totals.viaFilled, deferredByCap: totals.deferred, conflicts: totals.conflicts };
+  const withoutNew = (line: (typeof termsLines)[number]): TermsLineCommon => ({ ats: line.ats, allowSummary: line.allowSummary, termsCheckedAt: line.termsCheckedAt, notes: line.notes, boardsInFile: line.boardsInFile });
+  if (dryRun) {
+    return {
+      ...common,
+      dryRun: true,
+      companies: { ...companyCounts, wouldCreate: totals.companiesCreated },
+      boards: { ...boardCounts, wouldCreate: totals.boardsCreated },
+      terms: termsLines.map((line) => ({ ...withoutNew(line), boardsWouldCreate: line.newBoards })),
+      plan,
+    };
+  }
+  return {
+    ...common,
+    dryRun: false,
+    companies: { ...companyCounts, created: totals.companiesCreated },
+    boards: { ...boardCounts, created: totals.boardsCreated },
+    terms: termsLines.map((line) => ({ ...withoutNew(line), boardsCreated: line.newBoards })),
   };
 }

@@ -266,10 +266,11 @@ describe('poll 1: a new board (the real 7 items, one page)', () => {
     expect(await visibleIds()).toEqual(REAL_IDS); // all 7, the four remote ones with no location included: the view does not read `location_raw`
   });
 
-  test('a posting published at the last second of year 9999 is stored; one in year 10000 never reaches Postgres (a schema change, nothing committed)', async () => {
+  test('a pubDate at the last second of year 9999 is a date we cannot trust (row D27c): the posting is stored with NO posted date and the board stays healthy; one in year 10000 never reaches Postgres (a schema change, nothing committed)', async () => {
     const feed = Feed.generated(1, () => ({ pubDate: 'Fri, 31 Dec 9999 23:59:59 +0000' }));
-    await poll(feed, { hours: 0 });
-    expect(iso((await posting(guidOf(1))).ats_posted_at)).toBe('9999-12-31T23:59:59.000Z');
+    const stored = await poll(feed, { hours: 0 });
+    expect(stored.input.classification).toMatchObject({ outcome: 'healthy' });
+    expect((await posting(guidOf(1))).ats_posted_at).toBeNull();
 
     const before = JSON.stringify(await postingRows());
     const bad = Feed.generated(1, () => ({ pubDate: 'Mon, 22 Dec 10000 11:16:33 +0100' }));

@@ -120,6 +120,46 @@ describe('the arguments', () => {
     expect(() => checkReason(' 　')).toThrow(/required/);
   });
 
+  // row D27c (backlog 253 c): a reason is one line of plain words; the report prints it in a bullet and the CLI in one JSON line
+  test.each<[string, string]>([
+    ['a line feed', 'first\nsecond'],
+    ['a carriage return', 'first\rsecond'],
+    ['CRLF', 'first\r\nsecond'],
+    ['a tab inside', 'first\tsecond'],
+    ['a NUL', 'first\u0000second'],
+    ['a C0 control (escape)', 'first\u001bsecond'],
+    ['DEL', 'first\u007fsecond'],
+    ['a C1 control (NEL)', 'first\u0085second'],
+    ['a C1 control (U+009F)', 'first\u009fsecond'],
+    ['ZWSP inside', 'first\u200bsecond'],
+    ['ZWNJ inside', 'first\u200csecond'],
+    ['ZWJ inside', 'first\u200dsecond'],
+    ['a word joiner inside', 'first\u2060second'],
+    ['a BOM inside', 'first\ufeffsecond'],
+    ['only zero-width characters', '\u200b\u200c\u200d\u2060'],
+    ['zero-width characters around real words', '\u200bterms question\u200b'],
+  ])('a reason with %s is refused by name, and the text is never echoed', (_name, reason) => {
+    expect(() => checkReason(reason)).toThrow(RangeError);
+    expect(() => checkReason(reason)).toThrow(/--reason must not contain a line break, a control character or a zero-width character/);
+    expect(() => checkReason(reason)).not.toThrow(/first|second|terms/);
+    expect(() => parseSourceArgs(['disable', 'lever', '--reason', reason])).toThrow(/must not contain a line break/);
+  });
+
+  test.each<[string, string, string]>([
+    ['blank', '   ', 'required'],
+    ['only a newline', '\n', 'required'],
+    ['only a tab and spaces', ' \t ', 'required'],
+  ])('a reason that is %s is blank after trimming and is refused as required', (_name, reason, word) => {
+    expect(() => checkReason(reason)).toThrow(new RegExp(word));
+  });
+
+  test('the edges are trimmed (a trailing newline from a shell included), the text inside is kept as written', () => {
+    expect(checkReason('  an employer asked  ')).toBe('an employer asked');
+    expect(checkReason('an employer asked\n')).toBe('an employer asked');
+    expect(checkReason('\t\tan employer asked\r\n')).toBe('an employer asked');
+    expect(checkReason('terms: no scraping \u2014 see policy')).toBe('terms: no scraping \u2014 see policy');
+  });
+
   test('a refused argument never echoes the reason, and names an unknown source with the known ones', async () => {
     const stderr = sink();
     const result = await sourceCli({ DATABASE_URL: 'postgres://u:pw@localhost/db' }, ['disable', 'lever', '--reason', 'x'.repeat(501)], { stdout: sink(), stderr });

@@ -60,7 +60,7 @@ describe('the fleet guard in the weekly report', () => {
     expect(lines[0]?.text).toContain('72 h old and ends in 4 days');
     expect(lines[1]?.text).toContain('2 boards went gone in the last 7 days');
     const markdown = renderMarkdown(report);
-    expect(markdown).toContain('| workday | 3 | 3.0 days | 4 |');
+    expect(markdown).toContain('| workday | 3 | 3.0 days | 4 days |');
     expect(markdown).toContain('Boards that went gone in the last 7 days: lever 2.');
   });
 

@@ -238,6 +238,33 @@ describe('(f) needs a human', () => {
     expect(data(report.boards).switches.map((row) => [row.ats, row.enabled])).toEqual([['ashby', true], ['greenhouse', true], ['lever', false], ['workday', true]]);
   });
 
+  test('a source switched OFF is a deliberate stop, not a silent source (row D27c): no "no healthy fetch" line for it, one for the same silence of a source that is on, and the one source line says how many boards are paused', () => {
+    const silentWith = (source: ReturnType<typeof switchedOffInput>) =>
+      buildReport({ ...source, fetches: { ok: true, data: { ...fetches(), healthyLast24h: [{ ats: 'greenhouse', healthy: 24 }] } } }).needsHuman;
+    // lever has 25 active boards and no healthy fetch in 24 h: named while it is on, not named while it is off
+    const on = silentWith(input());
+    expect(on.find((item) => item.code === 'source_without_healthy_fetch_24h')).toMatchObject({ state: 'attention', count: 1, text: expect.stringContaining('lever') });
+    const off = silentWith(switchedOffInput());
+    expect(off.find((item) => item.code === 'source_without_healthy_fetch_24h')).toMatchObject({ state: 'ok', count: 0 });
+    // the stop is still said once: lever's own line carries the boards it paused (25 active + 300 dormant; the gone board of another source is not its own)
+    expect(off.filter((item) => item.code === 'source_disabled:lever')).toHaveLength(1);
+    expect(off.find((item) => item.code === 'source_disabled:lever')?.text).toContain('Its boards are not fetched (325 boards paused) and its postings are hidden (41 open postings on its boards).');
+    expect(data(buildReport(switchedOffInput()).boards).switches.find((row) => row.ats === 'lever')?.pausedBoards).toBe(325);
+    // one board paused reads in the singular; a gone board is not a paused one
+    const one = input({ boards: { ok: true, data: { ...boards(), tiers: [{ ats: 'lever', tier: 'active', n: 1, neverHealthy: 0, oldestHealthyAt: null }, { ats: 'lever', tier: 'gone', n: 9, neverHealthy: 0, oldestHealthyAt: null }], switches: [{ ats: 'lever', enabled: false, disabledAt: '2026-12-27T08:30:00.000Z', disabledReason: 'why', openPostings: 0 }] } } });
+    expect(buildReport(one).needsHuman.find((item) => item.code === 'source_disabled:lever')?.text).toContain('(1 board paused)');
+  });
+
+  test('the fleet guard line and its table cell say "1 day", never "1 days" (row D27c)', () => {
+    const held = (oldestAgeSeconds: number) => input({ boards: { ok: true, data: { ...boards(), fleetHolds: [{ ats: 'workday', boards: 1, oldestAgeSeconds }] } } });
+    const line = (oldestAgeSeconds: number) => buildReport(held(oldestAgeSeconds)).needsHuman.find((item) => item.code === 'fleet_guard_hold:workday')?.text;
+    expect(line(6 * 86_400)).toContain('ends in 1 day,');
+    expect(line(6 * 86_400)).not.toContain('1 days');
+    expect(line(54 * 3600)).toContain('ends in 4.8 days,');
+    expect(line(8 * 86_400)).toContain('ends in 0 days,');
+    expect(data(buildReport(held(6 * 86_400)).boards).fleetHolds[0]?.daysLeft).toBe(1);
+  });
+
   test('every source on, or no ats_terms row at all: no source line and nothing else changes (the goldens do not move)', () => {
     for (const source of [input(), quietInput(), emptyInput()]) {
       expect(buildReport(source).needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]);

@@ -3,6 +3,7 @@
  * failed section says `error: <code>`. Dates are UTC. No URL, no hash, no title: the report holds none.
  */
 import { freshnessLines } from '../freshness/render.ts';
+import { fmtDays } from './build.ts';
 import type { Delta, Metric, MoneyReport, OutcomeCounts, Slot, WeeklyReport } from './types.ts';
 
 const group = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -137,7 +138,7 @@ export function renderMarkdown(report: WeeklyReport): string {
         '',
         'Fleet guard (a definitive "not found" is held, not made gone, while a quarter of the source answers it too): boards held per source.',
         '',
-        table(['Source', 'Boards held', 'Oldest hold', 'Days left before it expires'], b.fleetHolds.map((row) => [row.ats, fmtInt(row.boards), fmtAge(row.oldestAgeHours), String(row.daysLeft)])),
+        table(['Source', 'Boards held', 'Oldest hold', 'Days left before it expires'], b.fleetHolds.map((row) => [row.ats, fmtInt(row.boards), fmtAge(row.oldestAgeHours), fmtDays(row.daysLeft)])),
       );
     }
     if (b.goneRecent.length > 0) out.push('', `Boards that went gone in the last 7 days: ${b.goneRecent.map((row) => `${row.ats} ${fmtInt(row.n)}`).join(', ')}.`);

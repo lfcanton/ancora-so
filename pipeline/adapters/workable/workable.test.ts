@@ -34,6 +34,25 @@ function parsed(result: FetchResult) {
 const requestsOf = (r: Rig) => r.fetcher.calls;
 const real404 = (name: 'list' | 'detail'): FakeRoute => ({ status: 404, headers: PLAIN_404_HEADERS, body: fixture(`real-${name}-404.txt`) });
 
+describe('a published_on in the future (row D27c): no date, no failure', () => {
+  test('a board whose jobs carry 9999-12-31 stays healthy and its postings read "Not stated" (a null posted date); a day within the allowance keeps its date', async () => {
+    const future = generatedBoard(2, () => ({}), { published_on: '9999-12-31' });
+    const a = rig({ routes: future.routes });
+    const { result, classification } = await a.poll();
+    const body = parsed(result);
+    expect(classification).toMatchObject({ outcome: 'healthy', reason: 'healthy', count: 2 });
+    expect(body.postings.map((posting) => posting.postedAt)).toEqual([{ value: null, precision: 'unknown' }, { value: null, precision: 'unknown' }]);
+    expect(validatePostings(body.postings, { source: 'workable' }, body.unchanged).ok).toBe(true);
+    expect(normalizePosting(body.postings[0]).atsPostedAt).toBeNull();
+
+    // the rig's clock is read through `ctx.now()`: a day after it is inside the allowance
+    const b = rig({ routes: generatedBoard(1, () => ({}), { published_on: '2026-12-27' }).routes, now: '2026-12-26T10:00:00.000Z' });
+    expect(parsed((await b.poll()).result).postings[0].postedAt).toEqual({ value: new Date('2026-12-27T00:00:00.000Z'), precision: 'day' });
+    const c = rig({ routes: generatedBoard(1, () => ({}), { published_on: '2026-12-28' }).routes, now: '2026-12-26T10:00:00.000Z' });
+    expect(parsed((await c.poll()).result).postings[0].postedAt).toEqual({ value: null, precision: 'unknown' });
+  });
+});
+
 describe('the real board (6 rows, 2 jobs), end to end through the real classifier', () => {
   test('2 distinct jobs, none known: 1 list request and 2 detail requests, in list order, one at a time; 6 rows are 2 postings', async () => {
     const r = rig({ routes: realRoutes() });

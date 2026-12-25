@@ -219,10 +219,10 @@ describe('npm run report -- --freshness <file>', () => {
 
   test.each([
     ['a stale file (a week old)', async () => JSON.stringify({ ...(await sample()).result, generatedAt: '2026-12-10T10:30:00.000Z', finishedAt: '2026-12-10T10:34:00.000Z', week: '2026-W50' }), 'stale sample'],
-    ['a file that is not JSON', async () => '{ "schema": 1, ', 'malformed freshness file'],
+    ['a file that is not JSON', async () => '{ "schema": 1, ', 'freshness file could not be read'],
     ['a file that is JSON of another shape', async () => '{"hello":"world"}', 'malformed freshness file'],
-    ['a file that cannot be read', async () => Promise.reject(new Error('ENOENT')), 'malformed freshness file'],
-    ['a file that is far too big', async () => 'x'.repeat(2_000_000), 'malformed freshness file'],
+    ['a file that cannot be read', async () => Promise.reject(new Error('ENOENT')), 'freshness file could not be read'],
+    ['a file that is far too big', async () => 'x'.repeat(2_000_000), 'freshness file could not be read'],
   ])('%s: the report is still built (exit 0), the slot reads "unavailable: %s" and no figure appears', async (_name, read, reason) => {
     const text = await read().catch((error: unknown) => error);
     const out = await reportWith(async () => (text instanceof Error ? Promise.reject(text) : (text as string)));

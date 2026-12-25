@@ -1,6 +1,6 @@
 # Automated freshness sample (row D22, AC-F5)
 
-`npm run freshness` checks 50 postings that are visible on the site against the ATS they came from, and says how many are still open. The target is 98 % open (AC-F5). The weekly report (`npm run report -- --freshness <file>`) shows the result. **Without `--live` it makes no request at all**: it prints the plan and exits 2 (`dry mode: pass --live (workflow only)`). Only the weekly workflow (D17) passes `--live`.
+`npm run freshness` checks 50 postings that are visible on the site against the ATS they came from, and says how many are still open. The target is 98 % open (AC-F5). The weekly report (`npm run report -- --freshness <file>`) shows the result. "This week" there is the report's rolling 7-day window (the 168 elapsed hours before the report's clock), not the ISO week: only the draw's seed is the ISO week (below). **Without `--live` it makes no request at all**: it prints the plan and exits 2 (`dry mode: pass --live (workflow only)`). Only the weekly workflow (D17) passes `--live`.
 
 | File | What it is |
 |---|---|

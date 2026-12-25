@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { buildReport } from './build.ts';
 import { fmtAge, fmtBytes, fmtInt, fmtUsd, renderMarkdown } from './render.ts';
-import { emptyInput, failedInput, fleetGuardInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
+import { boards, emptyInput, failedInput, fleetGuardInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
 
 function reasons(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(reasons);
@@ -46,6 +46,13 @@ describe('renderMarkdown', () => {
     const held = renderMarkdown(buildReport(fleetGuardInput())).split('\n');
     expect(busy.filter((line) => !held.includes(line))).toEqual([]);
     expect(held.filter((line) => !busy.includes(line)).filter((line) => !/workday|lever|[Ff]leet guard|Source \| Boards held|---/.test(line))).toEqual([]);
+  });
+
+  test('the fleet guard table cell reads "1 day" for one day left and "4.8 days" for more (row D27c)', () => {
+    const held = (oldestAgeSeconds: number) => input({ boards: { ok: true, data: { ...boards(), fleetHolds: [{ ats: 'workday', boards: 1, oldestAgeSeconds }] } } });
+    expect(renderMarkdown(buildReport(held(6 * 86_400)))).toContain('| workday | 1 | 6.0 days | 1 day |');
+    expect(renderMarkdown(buildReport(held(54 * 3600)))).toContain('| workday | 1 | 2.3 days | 4.8 days |');
+    expect(renderMarkdown(buildReport(held(6 * 86_400)))).not.toContain('| 1 days |');
   });
 
   test('golden: sections that failed', async () => {

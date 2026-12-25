@@ -14,6 +14,9 @@ function okValue<T>(result: { kind: string; value?: T; message?: string }): T {
   return result.value as T;
 }
 
+/** The observation instant of the mapping tests: after every date of the real captures (the latest `published_on` is 2026-11-04). */
+const OBSERVED = new Date('2026-12-26T10:00:00.000Z');
+
 const realJobs = okValue(parseList(fixture('real-list.json'))).jobs;
 const realDetail = okValue(parseDetail(fixture('real-detail.json'), '42280F3F66'));
 
@@ -26,11 +29,11 @@ function build(jobChange: Record<string, unknown> = {}, detailChange: Record<str
 }
 const map = (jobChange: Record<string, unknown> = {}, detailChange: Record<string, unknown> = {}) => {
   const { job, detail } = build(jobChange, detailChange);
-  return toRawPosting(job, detail);
+  return toRawPosting(job, detail, OBSERVED);
 };
 
 describe('the real job in one place (42280F3F66), the whole RawPosting', () => {
-  const posting = toRawPosting(realJobs[0], realDetail);
+  const posting = toRawPosting(realJobs[0], realDetail, OBSERVED);
 
   test('every field', () => {
     expect(posting).toEqual({
@@ -71,7 +74,7 @@ describe('the real job in one place (42280F3F66), the whole RawPosting', () => {
 describe('the real job in 5 cities (7522F59670): one posting, five places (the detail is SYNTHETIC: only the list was captured)', () => {
   const row = { ...listRow(2), shortcode: '7522F59670', title: 'Future opportunities at AirHelp', published_on: '2026-05-12' };
   const detail = okValue(parseDetail(JSON.stringify(detailOf(row, { workplace: null, type: null, department: [] })), '7522F59670'));
-  const posting = toRawPosting(realJobs[1], detail);
+  const posting = toRawPosting(realJobs[1], detail, OBSERVED);
 
   test('the first non-hidden place is locationRaw and all five are locationsRaw, in the feed order', () => {
     expect(posting.locationRaw).toBe('Warsaw, Masovian Voivodeship, Poland');
@@ -131,7 +134,7 @@ describe('locations (D26a-6)', () => {
 
   test('the hidden places the parser dropped never reach the posting (the group fixture: Paris, Lyon, Lille; Nice is hidden)', () => {
     const jobs = okValue(parseList(fixture('synthetic-list-group-of-five.json'))).jobs;
-    const posting = toRawPosting(jobs[0], okValue(parseDetail(JSON.stringify(detailOf({ shortcode: 'S0000G0005', title: 'Product Lead', published_on: '2026-11-03' })), 'S0000G0005')));
+    const posting = toRawPosting(jobs[0], okValue(parseDetail(JSON.stringify(detailOf({ shortcode: 'S0000G0005', title: 'Product Lead', published_on: '2026-11-03' })), 'S0000G0005')), OBSERVED);
     expect(posting.locationRaw).toBe('Paris, Ile-de-France, France');
     expect(posting.locationsRaw).toEqual(['Paris, Ile-de-France, France', 'Lyon, Auvergne-Rhone-Alpes, France', 'Lille, Hauts-de-France, France']);
     expect(JSON.stringify(posting)).not.toContain('Nice');
@@ -235,8 +238,8 @@ describe('listed: only a published, non-internal job is public (D26a-4)', () => 
     const row = listRow(1);
     const job = okValue(parseList(JSON.stringify({ jobs: [row] }))).jobs[0];
     const realLike = (file: string) => okValue(parseDetail(fixture(file).replace('42280F3F66', row.shortcode as string), row.shortcode as string));
-    expect(toRawPosting(job, realLike('synthetic-detail-draft.json')).listed).toBe(false);
-    expect(toRawPosting(job, realLike('synthetic-detail-internal.json')).listed).toBe(false);
+    expect(toRawPosting(job, realLike('synthetic-detail-draft.json'), OBSERVED).listed).toBe(false);
+    expect(toRawPosting(job, realLike('synthetic-detail-internal.json'), OBSERVED).listed).toBe(false);
   });
 });
 
@@ -249,5 +252,46 @@ describe('titles and descriptions are the feed\'s', () => {
   test('the source is workable and the constant says so', () => {
     expect(WORKABLE_SOURCE).toBe('workable');
     expect(map().source).toBe('workable');
+  });
+});
+
+// Row D27c (backlog 251 f): a `published_on` later than the observation day plus one day is no date (a placeholder or a typo is never shown), and the posting is still built.
+describe('a published_on in the future (row D27c)', () => {
+  const at = (day: string) => map({ published_on: day });
+  const withClock = (day: string, observed: Date) => {
+    const { job, detail } = build({ published_on: day });
+    return toRawPosting(job, detail, observed);
+  };
+
+  test.each<[string, string]>([
+    ['today', '2026-12-26'],
+    ['yesterday', '2026-12-25'],
+    ['tomorrow (the allowance)', '2026-12-27'],
+  ])('%s keeps its day', (_name, day) => {
+    expect(at(day).postedAt).toEqual({ value: new Date(`${day}T00:00:00.000Z`), precision: 'day' });
+  });
+
+  test.each<[string, string]>([
+    ['the day after tomorrow', '2026-12-28'],
+    ['a month ahead', '2027-01-26'],
+    ['the end of the range', '9999-12-31'],
+  ])('%s is no date: unknown, null, and the posting is otherwise complete and valid', (_name, day) => {
+    const posting = at(day);
+    expect(posting.postedAt).toEqual({ value: null, precision: 'unknown' });
+    expect(posting.titleRaw).toBe('Role 1');
+    expect(rawPostingSchema.safeParse(posting).success).toBe(true);
+  });
+
+  test('the revision still carries the published_on the feed gave (a change of it is still seen), the date shown does not', () => {
+    const future = build({ published_on: '9999-12-31' }).job;
+    const past = build({ published_on: '2026-12-01' }).job;
+    expect(future.revision).not.toBe(past.revision);
+    expect(future.publishedOn).toBe('9999-12-31');
+  });
+
+  test('the rule reads the observation instant it is given: the same day is a date at one clock and no date at an earlier one', () => {
+    expect(withClock('2026-12-26', new Date('2026-12-26T10:00:00.000Z')).postedAt.value).toEqual(new Date('2026-12-26T00:00:00.000Z'));
+    expect(withClock('2026-12-26', new Date('2026-12-24T23:59:59.999Z')).postedAt).toEqual({ value: null, precision: 'unknown' });
+    expect(withClock('2026-12-26', new Date('2026-12-25T00:00:00.000Z')).postedAt.value).toEqual(new Date('2026-12-26T00:00:00.000Z'));
   });
 });

@@ -13,10 +13,12 @@
  * forever).
  *
  * THE COUNTS (gathered by the commit, in its own transaction, by ONE statement; see `pipeline/commit/fleetCounts.ts`):
- *   `liveBoards`     = the boards of the source in tier `active`, `watching`, `dormant` or `candidate` (not `gone`), WHETHER OR NOT the source is switched on: the switch only decides who is
- *                      claimed, a commit of a board of a source that was switched off a moment ago is still a commit of that source, and a join to `ats_terms` would protect nothing. This board is in it.
+ *   `liveBoards`     = the boards of the source in tier `active`, `watching`, `dormant` or `candidate` (not `gone`) that were ONCE HEALTHY (`last_healthy_fetch_at` is set; row D27c), WHETHER OR NOT the
+ *                      source is switched on: the switch only decides who is claimed, a commit of a board of a source that was switched off a moment ago is still a commit of that source, and a join to
+ *                      `ats_terms` would protect nothing. A board that never answered healthy (a candidate with a wrong slug) is no evidence about the vendor, so it is not counted here or below.
  *   `notFoundBoards` = those among them still in a not-found streak (`not_found_count >= 1`) that began within the hold window (`first_not_found_at` less than `FLEET_HOLD_MAX_MS` ago) and that were
- *                      looked at within the last `FLEET_WINDOW_MS` (`last_fetch_at`), PLUS this board (counted once whatever its own columns say).
+ *                      looked at within the last `FLEET_WINDOW_MS` (`last_fetch_at`), PLUS this board (counted once whatever its own columns say) WHEN IT WAS ONCE HEALTHY ITSELF. A board that was never healthy is
+ *                      NEVER held: for it the commit hands over `notFoundBoards` 0, so it goes `gone` on its counted second observation as before this guard existed (row D27c).
  *                      DEVIATION FROM THE BRIEF, REPORTED: the brief says "`first_not_found_at` within the last 48 h". A held board keeps its first sighting (that is the rule), so by that wording the
  *                      fleet would stop being "down" on the third day, every held board would count only itself, and every hold would dissolve after two days instead of lasting the week the rule
  *                      promises. A board that is still being looked at (its `last_fetch_at` is the last 48 h) and whose streak is younger than the hold maximum counts: same answer on the first two
@@ -43,9 +45,9 @@ export const FLEET_HOLD_MAX_MS = 7 * 24 * HOUR_MS;
 /** What the commit counted for the source of the board under observation. */
 export interface FleetCounts {
   readonly source: string;
-  /** Boards of the source answering not-found within `FLEET_WINDOW_MS`, this board included. */
+  /** Once-healthy boards of the source answering not-found within `FLEET_WINDOW_MS`, this board included when it was once healthy itself; 0 when this board was never healthy (it is never held, row D27c). */
   readonly notFoundBoards: number;
-  /** Boards of the source in tier `active`, `watching`, `dormant` or `candidate`, this board included. */
+  /** Boards of the source in tier `active`, `watching`, `dormant` or `candidate` that were once healthy (`last_healthy_fetch_at` set), this board included when it was once healthy itself. */
   readonly liveBoards: number;
 }
 
@@ -79,7 +81,7 @@ export const FLEET_HOLD_AUDIT_PREFIX = 'fleet_guard_hold:';
 /** The note written next to the hold: counts, the rule and when the hold ends. No URL, no id, nothing the source sent. */
 export function fleetHoldNote(fleet: FleetCounts, firstNotFoundAt: Date): string {
   const ends = new Date(firstNotFoundAt.getTime() + FLEET_HOLD_MAX_MS).toISOString();
-  return `${FLEET_HOLD_AUDIT_PREFIX} ${fleet.notFoundBoards} of ${fleet.liveBoards} live ${fleet.source} boards answered not found within 48 h (at least ${FLEET_MIN} and a quarter): gone withheld, looked at again in 24 h, the hold ends ${ends}`;
+  return `${FLEET_HOLD_AUDIT_PREFIX} ${fleet.notFoundBoards} of ${fleet.liveBoards} live ${fleet.source} boards were in a not-found streak and looked at within 48 h (at least ${FLEET_MIN} and a quarter): gone withheld, looked at again in 24 h, the hold ends ${ends}`;
 }
 
 /**

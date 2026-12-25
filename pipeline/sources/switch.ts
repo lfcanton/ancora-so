@@ -24,10 +24,20 @@ export const CREATED_BY_SWITCH_NOTE = 'Row created by `npm run source -- disable
 /** Whole code points, the unit of `char_length`. */
 const length = (value: string): number => [...value].length;
 
-/** The reason as it will be stored: trimmed; a `RangeError` (never the text) when it is blank or longer than the column allows. */
+/**
+ * Characters a reason may not contain (row D27c): a line break or any other C0 or C1 control (it would break the report's bullet and the one JSON line of the CLI), and the zero-width characters
+ * U+200B to U+200D, U+2060 and U+FEFF (a reason made only of them would look blank and be accepted). A tab is a C0 control and is refused inside the text: a reason is one line of plain words.
+ */
+const FORBIDDEN_IN_REASON = /[\u0000-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF]/u;
+
+/**
+ * The reason as it will be stored: trimmed at both edges (whitespace, a trailing newline included); a `RangeError` (never the text) when it is blank, has a line break, a control or a zero-width
+ * character inside, or is longer than the column allows. A reason made only of zero-width characters is refused for them, by name. The error names the problem and never echoes the reason.
+ */
 export function checkReason(reason: unknown): string {
   if (typeof reason !== 'string' || reason.trim() === '') throw new RangeError('--reason is required and must not be blank');
   const trimmed = reason.trim();
+  if (FORBIDDEN_IN_REASON.test(trimmed)) throw new RangeError('--reason must not contain a line break, a control character or a zero-width character');
   if (length(trimmed) > DISABLED_REASON_MAX) throw new RangeError(`--reason must be at most ${DISABLED_REASON_MAX} characters (got ${length(trimmed)})`);
   return trimmed;
 }

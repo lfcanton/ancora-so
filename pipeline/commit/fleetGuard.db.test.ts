@@ -1,7 +1,8 @@
 // Row D27b: the fleet guard in the commit, on a REAL local PostgreSQL (npm run test:db). The REAL commit, classifier and tier machine over a controlled clock (fixed observation instants). What is pinned:
 // a source whose boards all answer a definitive not-found is HELD, not `gone`; a lone not-found of another source still goes `gone` (no cross-source effect); the hold lasts until 7 days after the first
 // sighting and then the board goes `gone`; a held board that answers healthy resets; the audit lives on the fetch row; the hot path (a healthy commit, a first not-found) runs EXACTLY the statements it ran
-// before, and the counts statement runs only for the observation that would reach `gone`; the counts statement reads `boards` through the `ats` index, never `postings`.
+// before, and the counts statement runs only for the observation that would reach `gone`; the counts statement reads `boards` through the `ats` index, never `postings`. Row D27c: only boards that were ONCE
+// healthy are evidence (live and not-found alike), and a board that was never healthy is never held.
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateTo } from '../../db/migrate.ts';
@@ -39,7 +40,8 @@ const NOT_FOUND = httpError(404, { definitiveNotFound: true });
 
 async function addBoards(ats: string, ids: readonly number[], extra: Row = {}): Promise<void> {
   for (const id of ids) {
-    const row: Row = { id, company_id: 1, ats, slug: `${ats}-${id}`, host: `${ats}.example.com`, tier: 'active', created_at: '2026-12-01T00:00:00Z', ...extra };
+    // a board is once healthy by default (row D27c: only such boards count toward the fleet); a test of never-healthy boards passes `last_healthy_fetch_at: null`
+    const row: Row = { id, company_id: 1, ats, slug: `${ats}-${id}`, host: `${ats}.example.com`, tier: 'active', created_at: '2026-12-01T00:00:00Z', last_healthy_fetch_at: '2026-11-30T00:00:00Z', ...extra };
     const keys = Object.keys(row);
     await session.query(`INSERT INTO boards (${keys.join(', ')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(row));
   }
@@ -112,7 +114,7 @@ describe('the fleet guard in the commit', () => {
       expect(rows).toHaveLength(2);
       expect(rows[0]?.error).not.toMatch(new RegExp(`^${FLEET_HOLD_AUDIT_PREFIX}`));
       const note = rows[1]?.error as string;
-      expect(note.startsWith(`${FLEET_HOLD_AUDIT_PREFIX} 4 of 4 live ashby boards answered not found within 48 h`)).toBe(true);
+      expect(note.startsWith(`${FLEET_HOLD_AUDIT_PREFIX} 4 of 4 live ashby boards were in a not-found streak and looked at within 48 h`)).toBe(true);
       expect(note).toContain(`the hold ends ${new Date(T0.getTime() + FLEET_HOLD_MAX_MS).toISOString()}`);
       expect(note).toContain(' | '); // the classifier's own detail follows
       expect(rows[1]).toMatchObject({ outcome: 'not_found', http_status: 404 });
@@ -183,9 +185,64 @@ describe('the fleet guard in the commit', () => {
     // live = 3 + 1 + 1 + 12 = 17, 3 * 4 = 12 < 17: not a quarter, so these go gone; gone board 4 is not in the 17
     for (const id of [1, 2, 3]) await notFound(id, T0);
     const rows = await session.query(FLEET_COUNTS_SQL, ['ashby', 1, at(-48).toISOString(), at(-7 * DAY_H).toISOString()]);
-    expect(rows.rows[0]).toMatchObject({ live: 17, not_found: 3 });
+    expect(rows.rows[0]).toMatchObject({ live: 17, not_found: 3, self_once_healthy: true });
     for (const id of [1, 2, 3]) await notFound(id, at(DAY_H));
     for (const id of [1, 2, 3]) expect(await board(id), `board ${id}`).toMatchObject({ tier: 'gone' });
+  });
+});
+
+describe('only boards that were once healthy are evidence (row D27c, backlog 254 b)', () => {
+  const NEVER = { last_healthy_fetch_at: null };
+  const twice = async (ids: readonly number[]): Promise<void> => {
+    for (const id of ids) await notFound(id, T0);
+    for (const id of ids) await notFound(id, at(DAY_H));
+  };
+
+  test('10 new candidates with wrong slugs (never healthy) and 3 once-healthy boards of the same source all answer not-found twice: the 10 go gone, only the 3 real boards are held', async () => {
+    await addBoards('ashby', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], { tier: 'candidate', ...NEVER });
+    await addBoards('ashby', [11, 12, 13]);
+    await twice([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) expect(await board(id), `never healthy ${id}`).toMatchObject({ tier: 'gone', not_found_count: 2, next_due_at: null });
+    for (const id of [11, 12, 13]) expect(await board(id), `once healthy ${id}`).toMatchObject({ tier: 'active', not_found_count: 1 });
+    // the audit says 3 of 3: the wrong slugs are in neither number
+    const note = (await fetchesOf(11)).at(-1)?.error as string;
+    expect(note.startsWith(`${FLEET_HOLD_AUDIT_PREFIX} 3 of 3 live ashby boards`)).toBe(true);
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) for (const row of await fetchesOf(id)) expect(row.error as string).not.toContain(FLEET_HOLD_AUDIT_PREFIX);
+  });
+
+  test('a never-healthy board is NEVER held, even when a real fleet of the same source is down (the real boards are held, it goes gone)', async () => {
+    await addBoards('lever', [1, 2, 3, 4]);
+    await addBoards('lever', [5], NEVER);
+    await twice([1, 2, 3, 4, 5]);
+    for (const id of [1, 2, 3, 4]) expect(await board(id), `board ${id}`).toMatchObject({ tier: 'active', not_found_count: 1 });
+    expect(await board(5)).toMatchObject({ tier: 'gone', not_found_count: 2 });
+  });
+
+  test('never-healthy boards are not live either: 3 of 12 once-healthy hold although 20 more never-healthy boards are in the source (3 of 32 would not); 4 of 12 (a third) hold; 3 of 13 do not', async () => {
+    await addBoards('ashby', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    await addBoards('ashby', Array.from({ length: 20 }, (_, i) => 100 + i), { tier: 'candidate', ...NEVER });
+    await twice([1, 2, 3]);
+    for (const id of [1, 2, 3]) expect(await board(id), `3 of 12, board ${id}`).toMatchObject({ tier: 'active', not_found_count: 1 });
+
+    // a third of 12 (4 of 12): held
+    await addBoards('lever', [201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212]);
+    await addBoards('lever', [300, 301, 302, 303, 304], { tier: 'candidate', ...NEVER });
+    await twice([201, 202, 203, 204]);
+    for (const id of [201, 202, 203, 204]) expect(await board(id), `4 of 12, board ${id}`).toMatchObject({ tier: 'active', not_found_count: 1 });
+
+    // 3 of 13 once-healthy: below a quarter, they go gone (the never-healthy extras change nothing in either direction)
+    await addBoards('personio', [401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413]);
+    await addBoards('personio', [500, 501], { tier: 'candidate', ...NEVER });
+    await twice([401, 402, 403]);
+    for (const id of [401, 402, 403]) expect(await board(id), `3 of 13, board ${id}`).toMatchObject({ tier: 'gone' });
+  });
+
+  test('the counts statement: a never-healthy observed board hands over no count at all (notFound 0), a once-healthy one counts itself once', async () => {
+    await addBoards('ashby', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], { tier: 'candidate', ...NEVER });
+    await addBoards('ashby', [11, 12]);
+    const args = (id: number): unknown[] => ['ashby', id, at(-48).toISOString(), at(-7 * DAY_H).toISOString()];
+    expect((await session.query(FLEET_COUNTS_SQL, args(1))).rows[0]).toMatchObject({ live: 2, not_found: 0, self_once_healthy: false });
+    expect((await session.query(FLEET_COUNTS_SQL, args(11))).rows[0]).toMatchObject({ live: 2, not_found: 1, self_once_healthy: true });
   });
 });
 
@@ -230,6 +287,7 @@ describe('the counts statement', () => {
       `INSERT INTO boards (company_id, ats, slug, host, tier)
        SELECT 1, 'src' || (g % 150), 'slug' || g, 'h' || (g % 150) || '.example.com', (ARRAY['active','watching','dormant','candidate','gone'])[1 + g % 5] FROM generate_series(1, 6000) g`,
     );
+    await session.query(`UPDATE boards SET last_healthy_fetch_at = '2026-11-30T00:00:00Z' WHERE id % 7 = 0`);
     await session.query('ANALYZE boards');
     const plan = await session.query(`EXPLAIN (FORMAT JSON) ${FLEET_COUNTS_SQL}`, ['src7', 1, at(-48).toISOString(), at(-7 * DAY_H).toISOString()]);
     const text = JSON.stringify(plan.rows[0]);
@@ -237,8 +295,10 @@ describe('the counts statement', () => {
     expect(text).not.toMatch(/"Node Type":"Seq Scan"/);
     expect(text).not.toContain('"Relation Name":"postings"');
     const counted = await session.query(FLEET_COUNTS_SQL, ['src7', 1, at(-48).toISOString(), at(-7 * DAY_H).toISOString()]);
-    const live = await session.query(`SELECT count(*)::int AS n FROM boards WHERE ats = 'src7' AND tier <> 'gone'`);
-    expect(counted.rows[0]).toMatchObject({ live: live.rows[0].n, not_found: 1 });
+    const live = await session.query(`SELECT count(*)::int AS n FROM boards WHERE ats = 'src7' AND tier <> 'gone' AND last_healthy_fetch_at IS NOT NULL`);
+    // board 1 is not a `src7` board: it is not in the source, so it is no evidence, and nothing of the source is in a streak
+    expect(counted.rows[0]).toMatchObject({ live: live.rows[0].n, not_found: 0, self_once_healthy: false });
+    expect(live.rows[0].n).toBeGreaterThan(0);
   });
 });
 

@@ -74,7 +74,7 @@ describe('the hold', () => {
       nextDueAt: at(DAY),
       reason: 'not_found_definitive',
       heldByFleetGuard: true,
-      fleetHoldNote: `${FLEET_HOLD_AUDIT_PREFIX} 4 of 12 live ashby boards answered not found within 48 h (at least 3 and a quarter): gone withheld, looked at again in 24 h, the hold ends ${at(-25 * HOUR + 7 * DAY).toISOString()}`,
+      fleetHoldNote: `${FLEET_HOLD_AUDIT_PREFIX} 4 of 12 live ashby boards were in a not-found streak and looked at within 48 h (at least 3 and a quarter): gone withheld, looked at again in 24 h, the hold ends ${at(-25 * HOUR + 7 * DAY).toISOString()}`,
     });
     expect('tier' in patch).toBe(false);
     expect('notFoundCount' in patch).toBe(false);

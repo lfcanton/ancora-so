@@ -17,7 +17,7 @@ import { FEED_BOARDS } from '../runner/testing/feeds.ts';
 import { createRig, LABEL, MINUTE as RIG_MINUTE, type Rig } from '../runner/testing/rig.ts';
 import { status } from '../spend/index.ts';
 import { buildReport } from './build.ts';
-import { MAX_STATEMENTS } from './constants.ts';
+import { HEALTHY_STATEMENTS } from './constants.ts';
 import { generateReport, loadReportInput, type ReportClient } from './load.ts';
 import { renderMarkdown } from './render.ts';
 import { addActivation, addAttempt, addCompanyBoard, addCounter, addFetchAt, addPeriod, DAY, digestEverything, HOUR, iso, MINUTE, resetExtra } from './testing/db.ts';
@@ -130,7 +130,7 @@ describe('the report on the five recorded feeds and a populated database', () =>
 
   test('read only: not a row of any table (xmin and position) and not a sequence changed, and the statements are a constant number', () => {
     expect(after).toEqual(before);
-    expect(counted.statements).toBeLessThanOrEqual(MAX_STATEMENTS);
+    expect(counted.statements).toBeLessThanOrEqual(HEALTHY_STATEMENTS);
   });
 
   test('(a) counters: this week and the previous week by UTC day, regions, distinct filters; the day in progress and the guard counters are not engagement', () => {
@@ -167,7 +167,7 @@ describe('the report on the five recorded feeds and a populated database', () =>
   test('(b) source switches (D27a): every ats_terms row by name, all ON here; a source switched off adds ONE needs-a-human line (since when, the reason, the open postings on its boards) and the read still writes nothing', async () => {
     const own = data(report.boards).switches;
     expect(own.map((row) => row.ats)).toEqual(['ashby', 'greenhouse', 'lever', 'personio', 'recruitee', 'teamtailor', 'workable', 'workday']);
-    for (const row of own) expect(row).toEqual({ ats: row.ats, enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 });
+    for (const row of own) expect(row).toEqual({ ats: row.ats, enabled: true, disabledAt: null, disabledReason: null, openPostings: 0, pausedBoards: expect.any(Number) });
     expect(report.needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]); // none off: no line, no "fine" line either
     expect(renderMarkdown(report)).toContain('| lever | on |');
 
@@ -178,7 +178,7 @@ describe('the report on the five recorded feeds and a populated database', () =>
       const quiet = await digestEverything(rig.session);
       const switched = buildReport(await loadReportInput(rig.session, { now, monthlyCostEur: 3.5 }));
       expect(await digestEverything(rig.session)).toEqual(quiet);
-      expect(data(switched.boards).switches.find((row) => row.ats === 'lever')).toEqual({ ats: 'lever', enabled: false, disabledAt: iso(now, 3 * HOUR), disabledReason: 'an employer asked to be removed', openPostings: openOnLever });
+      expect(data(switched.boards).switches.find((row) => row.ats === 'lever')).toEqual({ ats: 'lever', enabled: false, disabledAt: iso(now, 3 * HOUR), disabledReason: 'an employer asked to be removed', openPostings: openOnLever, pausedBoards: expect.any(Number) });
       const lines = switched.needsHuman.filter((item) => item.code.startsWith('source_disabled'));
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ code: 'source_disabled:lever', state: 'attention', count: openOnLever });
@@ -295,7 +295,7 @@ describe('the report on the five recorded feeds and a populated database', () =>
       const spiedFull = spy(rig.session);
       await loadReportInput(spiedFull.client, { now });
       expect(spiedEmpty.statements.length).toBe(spiedFull.statements.length);
-      expect(spiedFull.statements.length).toBeLessThanOrEqual(MAX_STATEMENTS);
+      expect(spiedFull.statements.length).toBeLessThanOrEqual(HEALTHY_STATEMENTS);
       for (const { text } of spiedFull.statements) expect(text).toMatch(/^\s*(SELECT|WITH|BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;|SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK)/);
     } finally {
       await empty.drop();

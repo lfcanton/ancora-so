@@ -1,4 +1,5 @@
 // Row D18: the pure seed validator (`schema.ts`). Every refusal of the brief is a row of a table; the slug shapes and host tables are the ADAPTERS' own (identity-checked against their exports).
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import * as adapters from '../adapters/index.ts';
 import { ADAPTER_ROWS } from '../runner/registry.ts';
@@ -373,5 +374,19 @@ describe('Workday: curated tenants only (J128 h)', () => {
   });
   test('a malformed Workday site is a slug error, not a tenant question', () => {
     expect(codesOf(file(company({}, [philips({ slug: 'a b' })])))).toEqual(['bad_slug']);
+  });
+});
+
+describe('the tenant name is the Workday adapter\'s own (row D27c, backlog 249 d)', () => {
+  const source = readFileSync(new URL('./schema.ts', import.meta.url), 'utf8');
+  test('the validator imports `tenantOf` from the adapter and keeps no copy of its one-liner', () => {
+    expect(source).toContain("import { tenantOf } from '../adapters/workday/tenants.ts';");
+    expect(source).not.toMatch(/split\('\.',\s*1\)/);
+    expect(source).not.toContain('tenantLabel');
+  });
+  test('the evidence check follows the adapter: the tenant is the first label of the host', () => {
+    const evidence = (text: string) => codesOf(file(company({}, [board({ ats: 'workday', slug: 'jobs-and-careers', host: 'philips.wd3.myworkdayjobs.com', evidence: text })])));
+    expect(evidence('tenant philips approved in pipeline/adapters/workday/tenants.json')).toEqual([]);
+    expect(evidence('tenant wd3 approved in pipeline/adapters/workday/tenants.json')).toEqual(['workday_evidence']);
   });
 });

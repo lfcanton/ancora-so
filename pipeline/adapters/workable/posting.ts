@@ -10,7 +10,7 @@
  * - `employmentTypeRaw` is the list's `employment_type` (`Full-time` seen; empty on 5 of 6 sample rows) and, when that is blank, the detail's `type` (`full` seen): two vocabularies, both verbatim;
  * - `departmentRaw` is the list's `department` (a string); only when that is blank the detail's names (an array) joined with " | ";
  * - `requisitionId` is the list's `code` when it has text (`null` and `""` seen: so null);
- * - `postedAt` is the list's `published_on`, a DAY: `day` precision, 00:00:00 UTC, never an instant. The detail's `published` is the same day at midnight and is not read;
+ * - `postedAt` is the list's `published_on`, a DAY: `day` precision, 00:00:00 UTC, never an instant; a day later than the observation day plus one day is NO date (`unknown`, row D27c). The detail's `published` is the same day at midnight and is not read;
  * - `locationRaw` is the FIRST non-hidden place and `locationsRaw` all of them (hidden ones are dropped by the parser), only when there is more than one (`placeText`);
  * - `revision` is the content stamp of the LIST (`jobStamp`, `parse.ts`): a versioned hash of the shortcode, title, links, published day, places, employment type, department and code. Never null.
  *   There is NO updated date anywhere in the feed, so a change the list shows (a title, a place, a department, a republish) moves the stamp and fetches the detail again, while an EDIT of the
@@ -23,6 +23,7 @@
  */
 import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import { parseDay, type WorkableDetail, type WorkableJob, type WorkableLocation } from './parse.ts';
 
 export const WORKABLE_SOURCE = 'workable';
@@ -63,9 +64,11 @@ export function departmentOf(names: readonly string[]): string | null {
 /** Is the job public at the detail's word? False for any `state` but `published` and for an internal job. */
 export const isListed = (detail: Pick<WorkableDetail, 'state' | 'isInternal'>): boolean => detail.state === PUBLISHED_STATE && !detail.isInternal;
 
-export function toRawPosting(job: WorkableJob, detail: WorkableDetail): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `published_on` later than its day plus one day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(job: WorkableJob, detail: WorkableDetail, observedAt: Date): RawPosting {
   const places = placeTexts(job.locations);
-  const posted = job.publishedOn === null ? null : parseDay(job.publishedOn);
+  const day = job.publishedOn === null ? null : parseDay(job.publishedOn);
+  const posted = day !== null && isPlausiblePostedDate(day, observedAt) ? day : null;
   return buildRawPosting({
     source: WORKABLE_SOURCE,
     externalId: job.shortcode,

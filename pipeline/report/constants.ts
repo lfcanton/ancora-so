@@ -30,8 +30,18 @@ export const BIGGEST_TABLES = 10;
 /** Neon free plan storage (architecture §1): the size the database is compared with. */
 export const DB_SIZE_LIMIT_BYTES = 1_073_741_824;
 
-/** Statements the loader may run for one report, whatever the data: pinned by a test (sections x savepoint pair + their queries + the transaction). */
-export const MAX_STATEMENTS = 40;
+/** Report sections, each run under its own savepoint (`pipeline/report/load.ts`): engagement, boards, fetches, postings, money, retention, policy. A test pins the number against the loader. */
+export const REPORT_SECTIONS = 7;
+/**
+ * Statements of the loader on the HEALTHY path, the most it can run whatever the data (row D27c): the transaction (BEGIN and the closing ROLLBACK), a SAVEPOINT and a RELEASE per section, and the 24 queries of
+ * the sections, the statement that counts the open postings of switched-off sources included (it only runs when a source is off). Pinned by a test: a new statement is a deliberate change of this number.
+ */
+export const HEALTHY_STATEMENTS = 40;
+/**
+ * The most statements the loader may run when sections FAIL: a section that fails runs `ROLLBACK TO SAVEPOINT` before its `RELEASE`, one more statement than a healthy one. The worst case is every section failing
+ * at its last statement (the statement that failed counts as run), so the limit is the healthy path plus one per section (row D27c: it was 40, and a section failing at its last statement made 41).
+ */
+export const MAX_STATEMENTS = HEALTHY_STATEMENTS + REPORT_SECTIONS;
 
 /** The tiers of a board, in lifecycle order (architecture §4.1). Matches `BOARD_TIERS` in `db/schema/boards.ts` (a test pins it). */
 export const TIERS = ['candidate', 'watching', 'active', 'dormant', 'gone'] as const;

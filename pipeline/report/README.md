@@ -1,6 +1,6 @@
 # Weekly report (row D20, AC-M4, AC-P5, architecture §6)
 
-`npm run report` prints the weekly report of the pipeline as Markdown (`-- --json` for the JSON). It reads one database in one read-only transaction and writes nothing. `-- --freshness <file>` adds the freshness sample of `npm run freshness` (row D22, `pipeline/freshness/`): the file is validated, a sample from another week or older than 8 days reads `unavailable: stale sample`, a file that is not a result reads `unavailable: malformed freshness file`, and no figure is ever taken from either.
+`npm run report` prints the weekly report of the pipeline as Markdown (`-- --json` for the JSON). It reads one database in one read-only transaction and writes nothing. `-- --freshness <file>` adds the freshness sample of `npm run freshness` (row D22, `pipeline/freshness/`): the file is validated, a sample from another week or older than 8 days reads `unavailable: stale sample`, a file that was read and is not a result reads `unavailable: malformed freshness file`, a file that could not be read (missing, too big, not JSON) reads `unavailable: freshness file could not be read`, and no figure is ever taken from either.
 
 | File | What it is |
 |---|---|
