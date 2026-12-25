@@ -192,6 +192,7 @@ function buildBoards(raw: BoardsRaw, nowMs: number): BoardsReport {
       afterHours: hours(raw.overdueAfterSeconds),
       byTier: raw.overdue.map((row) => ({ ...row, worstLateHours: hours(row.worstLateSeconds) })),
     },
+    switches: [...raw.switches].sort((a, b) => a.ats.localeCompare(b.ats)),
   };
 }
 
@@ -347,6 +348,15 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
         : { code: 'overdue_boards', state: 'ok', count: 0, text: `No board is more than ${overdue.afterHours} h past its due time.` },
     );
   } else items.push(unchecked('overdue_boards', 'overdue boards', ['Boards']));
+
+  // Row D27a: one line per source that is switched OFF (none when every source is on: the list has no "ok" line for it).
+  if (report.boards.status === 'ok') {
+    for (const row of report.boards.data.switches) {
+      if (row.enabled) continue;
+      const since = row.disabledAt === null ? 'an unknown time' : `${row.disabledAt.slice(0, 10)} ${row.disabledAt.slice(11, 16)} UTC`;
+      items.push({ code: `source_disabled:${row.ats}`, state: 'attention', count: row.openPostings, text: `Source ${row.ats} is switched off since ${since}: ${row.disabledReason ?? 'no reason recorded'}. Its boards are not fetched and its postings are hidden (${plural(row.openPostings, 'open posting', 'open postings')} on its boards).` });
+    }
+  }
 
   const order = { attention: 0, unchecked: 1, ok: 2 } as const;
   return items.map((item, index) => ({ item, index })).sort((a, b) => order[a.item.state] - order[b.item.state] || a.index - b.index).map(({ item }) => item);

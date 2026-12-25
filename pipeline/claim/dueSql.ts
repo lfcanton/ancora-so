@@ -26,6 +26,7 @@
  */
 import { CADENCE_TIERS, DEFAULT_SCHEDULE_POLICY, type SchedulePolicy } from '../scheduling/policy.ts';
 import { CLASS_RANK, DUE_ORDER, TIER_PRIORITY, type DueOrderKey } from '../scheduling/selectDue.ts';
+import { sourceEnabledSql } from '../core/sourceEnabledSql.ts';
 import { boardIdDomainSql } from './boardId.ts';
 import { InvalidClaimInputError } from './errors.ts';
 import { shardExpressionSql } from './shard.ts';
@@ -85,10 +86,18 @@ export function dueOrderTerms(): DueOrderTerm[] {
   }));
 }
 
-/** The due rule (`isDue`): an id in the claim's domain (`boardId.ts`: out-of-domain rows are never selected and never abort a batch), not gone, lease free or over, and a due time reached or never scheduled. A parked board (`next_due_at` null, `last_fetch_at` set) is never due. */
+/**
+ * The per-source OFF switch (row D27a, `ats_terms.enabled`): a board whose source is switched off is not due, so it is never claimed, never leased, never given a poll, never
+ * peeked, never planned or priced and never counted as carry-over. A source with NO `ats_terms` row is enabled (the same default as the view). One indexed lookup on the primary key of a table of a
+ * handful of rows. THE ONE PLACE this condition lives for the pipeline: `claimBoards`, `peekDue`, `loadPlanBoards` and `readCarryOver` all build their WHERE from `DUE_WHERE_SQL`.
+ */
+export const SOURCE_ENABLED_SQL = sourceEnabledSql('boards');
+
+/** The due rule (`isDue`): an id in the claim's domain (`boardId.ts`: out-of-domain rows are never selected and never abort a batch), not gone, its source not switched off, lease free or over, and a due time reached or never scheduled. A parked board (`next_due_at` null, `last_fetch_at` set) is never due. */
 export const DUE_WHERE_SQL = [
   boardIdDomainSql('boards.id'),
   `boards.tier <> 'gone'`,
+  SOURCE_ENABLED_SQL,
   `(boards.lease_until IS NULL OR boards.lease_until <= ${NOW})`,
   `((boards.next_due_at IS NOT NULL AND boards.next_due_at <= ${NOW}) OR (boards.next_due_at IS NULL AND boards.last_fetch_at IS NULL))`,
 ].join('\n   AND ');

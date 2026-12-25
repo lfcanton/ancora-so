@@ -936,7 +936,7 @@ describe('pipeline/rollout (D10c) is pure where it says so and pg-free everywher
   const rolloutProblem = (file: string, name: string): string | null => {
     if (!name.startsWith('.')) return `${name} is not allowed in pipeline/rollout`;
     const target = join(file, '..', name);
-    const inside = [ROLLOUT, CLASSIFIER_DIR, FIELDS].some((dir) => !relative(dir, target).startsWith('..'));
+    const inside = [ROLLOUT, CLASSIFIER_DIR, FIELDS].some((dir) => !relative(dir, target).startsWith('..')) || target === join(CORE, 'sourceEnabledSql.ts'); // the last: the one home of the source switch's SQL (D27a), a pure leaf with no import
     return inside ? null : `${name} leaves pipeline/rollout and the two rule packages`;
   };
 
@@ -1151,6 +1151,7 @@ describe('pipeline/snapshot (D14a) is pure where it says so and pg-free everywhe
     join(FIELDS, 'location/countryTable.ts'),
     join(SCHEDULING, 'policy.ts'),
     join(CORE, 'checkout.ts'), // the shared checkout guard (S241): types and an `error` listener, no I/O of its own
+    join(CORE, 'sourceEnabledSql.ts'), // the one home of the source switch's SQL (D27a): a pure leaf with no import
   ];
   const NODE_IMPORTS: Record<string, readonly string[]> = { 'canonical.ts': ['node:crypto'], 'fsStore.ts': ['node:fs/promises', 'node:path'], 'sidecar.ts': ['zod'] };
   const own = sourceFilesOf(SNAPSHOT).filter((file) => !relative(SNAPSHOT, file).split('\\').join('/').startsWith('testing/'));

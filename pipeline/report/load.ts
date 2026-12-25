@@ -158,6 +158,17 @@ SELECT tier, count(*)::int AS n, max(extract(epoch FROM ($1::timestamptz - next_
   FROM boards WHERE tier <> 'gone' AND next_due_at IS NOT NULL AND next_due_at < $1::timestamptz - make_interval(secs => $2::float8)
  GROUP BY tier ORDER BY tier`;
 
+/** The switch of every source with an `ats_terms` row (row D27a): a handful of rows. */
+const SWITCHES_SQL = `SELECT ats, enabled, disabled_at, disabled_reason FROM ats_terms ORDER BY ats`;
+/**
+ * The open postings on the boards of the sources that are OFF (`$1`), run ONLY when one is: each board is probed once through `postings_board_id_lifecycle_idx` (the LATERAL count fixes a nested loop; a plain join
+ * with `GROUP BY` was planned as a hash join over a sequential read of `postings` at 100,000 rows, the shape `volume.db.test.ts` refuses).
+ */
+const OPEN_ON_OFF_SQL = `
+SELECT b.ats, sum(c.n)::int AS n
+  FROM boards b CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM postings p WHERE p.board_id = b.id AND p.lifecycle = 'open') c
+ WHERE b.ats = ANY($1::text[]) GROUP BY b.ats`;
+
 class MissingSettings extends Error {
   override name = 'visibility_settings_missing';
 }
@@ -170,6 +181,9 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
   const unreachable = (await client.query(UNREACHABLE_SQL, [window.now, UNREACHABLE_MS / 1000, UNREACHABLE_LONG_MS / 1000])).rows;
   const list = (await client.query(UNREACHABLE_LIST_SQL, [window.now, LIST_CAP])).rows;
   const overdue = (await client.query(OVERDUE_SQL, [window.now, overdueAfterSeconds])).rows;
+  const switches = (await client.query(SWITCHES_SQL)).rows;
+  const off = switches.filter((row) => row.enabled === false).map((row) => text(row.ats));
+  const open = off.length === 0 ? [] : (await client.query(OPEN_ON_OFF_SQL, [off])).rows;
   return {
     tiers: tiers.map((row) => ({ ats: text(row.ats), tier: text(row.tier), n: count(row.n), neverHealthy: count(row.never_healthy), oldestHealthyAt: row.oldest === null ? null : instant(row.oldest) })),
     unreachable: unreachable.map((row) => ({ ats: text(row.ats), total: count(row.total), gone: count(row.gone), robotsBlocked: count(row.robots_blocked), notFound: count(row.not_found), failing: count(row.failing), over24h: count(row.over_24h), over7d: count(row.over_7d) })),
@@ -185,6 +199,7 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
     })),
     overdue: overdue.map((row) => ({ tier: text(row.tier), n: count(row.n), worstLateSeconds: seconds(row.worst) })),
     overdueAfterSeconds,
+    switches: switches.map((row) => ({ ats: text(row.ats), enabled: bool(row.enabled), disabledAt: row.disabled_at === null ? null : instant(row.disabled_at), disabledReason: row.disabled_reason === null ? null : text(row.disabled_reason), openPostings: row.enabled === true ? 0 : count(open.find((candidate) => candidate.ats === row.ats)?.n ?? 0) })),
   };
 }
 

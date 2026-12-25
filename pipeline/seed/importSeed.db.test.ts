@@ -268,6 +268,7 @@ describe('--dry-run', () => {
   });
 
   test('the refusal of a source with no terms row applies to a dry run too', async () => {
+    await session.query(`DELETE FROM ats_terms WHERE ats = 'workday'`); // seeded since D27a: this test is about a source whose row is missing
     await expect(importSeed(client, seedOf(company('Philips', 'philips.com', [board({ ats: 'workday', slug: 'jobs-and-careers', evidence: 'tenant philips in tenants.json' })])), { dryRun: true })).rejects.toThrow(SeedTermsError);
   });
 
@@ -286,10 +287,11 @@ describe('--dry-run', () => {
   });
 });
 
-describe('a source with no ats_terms row', () => {
+describe('a Workday board (S3i, J124 O1, D27a: the seeded Workday terms row)', () => {
   const workday = () => seedOf(company('Philips', 'philips.com', [board({ ats: 'workday', slug: 'jobs-and-careers', evidence: 'tenant philips approved in pipeline/adapters/workday/tenants.json' })]), company('Acme', 'acme.com', [board()]));
 
-  test('is refused by name before anything is written: not even the other companies of the file are created', async () => {
+  test('with its terms row GONE it is refused by name before anything is written: not even the other companies of the file are created', async () => {
+    await session.query(`DELETE FROM ats_terms WHERE ats = 'workday'`);
     expect(await rows(`SELECT 1 FROM ats_terms WHERE ats = 'workday'`)).toEqual([]);
     const before = await fingerprint();
     const error = await importSeed(client, workday()).catch((caught: unknown) => caught);
@@ -299,12 +301,27 @@ describe('a source with no ats_terms row', () => {
     expect(await fingerprint()).toBe(before);
   });
 
-  test('is accepted once its terms row exists, and the summary then carries that row', async () => {
-    await session.query(`INSERT INTO ats_terms (ats, allow_summary, notes) VALUES ('workday', false, 'Unclear, medium risk: docs/research.md §2.1c')`);
+  test('for the adapter\'s listed tenant, with the evidence, is accepted with the SEEDED row (no manual insert), and the summary carries its date, its verdict and allow_summary false', async () => {
+    expect(await rows(`SELECT allow_summary, enabled FROM ats_terms WHERE ats = 'workday'`)).toEqual([{ allow_summary: false, enabled: true }]);
     const summary = await importSeed(client, workday());
     expect(summary.boards.created).toBe(2);
-    expect(summary.terms.find((line) => line.ats === 'workday')).toMatchObject({ allowSummary: false, notes: 'Unclear, medium risk: docs/research.md §2.1c', boardsCreated: 1 });
-    expect(await rows(`SELECT host, slug FROM boards WHERE ats = 'workday'`)).toEqual([{ host: 'philips.wd3.myworkdayjobs.com', slug: 'jobs-and-careers' }]);
+    expect(summary.terms.find((line) => line.ats === 'workday')).toMatchObject({ allowSummary: false, termsCheckedAt: '2026-12-24T00:00:00.000Z', notes: expect.stringContaining('MEDIUM risk'), boardsInFile: 1, boardsCreated: 1 });
+    expect(await rows(`SELECT host, slug, tier, next_due_at FROM boards WHERE ats = 'workday'`)).toEqual([{ host: 'philips.wd3.myworkdayjobs.com', slug: 'jobs-and-careers', tier: 'candidate', next_due_at: null }]);
+  });
+
+  test('an UNLISTED tenant is still refused, by the validator, before the importer: the named error, nothing written (the seeded row does not widen the curated list)', async () => {
+    const unlisted = validateSeed({ version: 1, companies: [company('Acme', 'acme.com', [board({ ats: 'workday', slug: 'jobs-and-careers', host: 'acme.wd1.myworkdayjobs.com', evidence: 'tenant acme approved in pipeline/adapters/workday/tenants.json' })])] });
+    expect(unlisted.ok).toBe(false);
+    if (!unlisted.ok) expect(unlisted.issues.map((issue) => issue.code)).toContain('workday_tenant_not_listed');
+    expect(await count('boards')).toBe(0);
+  });
+
+  test('a board of a source that is switched OFF is still imported (the import is a list, not a fetch) and is never claimed', async () => {
+    await session.query(`UPDATE ats_terms SET enabled = false, disabled_at = now(), disabled_reason = 'terms question' WHERE ats = 'workday'`);
+    const summary = await importSeed(client, workday());
+    expect(summary.boards.created).toBe(2);
+    const claimed = await claimBoards(pool, { runId: 'run-off', shardIndex: 0, maxBoards: 10, claimPolicy: makeClaimPolicy({ shardCount: 1 }) });
+    expect(claimed.map((entry) => entry.ats)).toEqual(['greenhouse']); // the Acme (greenhouse) board; the Philips one is not
   });
 });
 

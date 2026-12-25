@@ -8,7 +8,7 @@ import { describe, expect, test } from 'vitest';
 import { CADENCE_TIERS, DEFAULT_SCHEDULE_POLICY, makeSchedulePolicy } from '../scheduling/policy.ts';
 import { CLASS_RANK, DUE_ORDER, TIER_PRIORITY } from '../scheduling/selectDue.ts';
 import { InvalidClaimInputError } from './errors.ts';
-import { buildDueQuery, DUE_PLACEHOLDERS, DUE_WHERE_SQL, dueOrderTerms } from './dueSql.ts';
+import { buildDueQuery, DUE_PLACEHOLDERS, DUE_WHERE_SQL, dueOrderTerms, SOURCE_ENABLED_SQL } from './dueSql.ts';
 
 const NOW = new Date('2026-12-22T10:00:00.000Z');
 const query = (extra: Partial<Parameters<typeof buildDueQuery>[0]> = {}) => buildDueQuery({ now: NOW, shardCount: 4, shardIndex: 1, maxBoards: 10, ...extra });
@@ -71,6 +71,14 @@ describe('the due rule is isDue', () => {
     expect(DUE_WHERE_SQL).toContain('boards.lease_until IS NULL OR boards.lease_until <= $1::timestamptz');
     expect(DUE_WHERE_SQL).toContain('boards.next_due_at IS NOT NULL AND boards.next_due_at <= $1::timestamptz');
     expect(DUE_WHERE_SQL).toContain('boards.next_due_at IS NULL AND boards.last_fetch_at IS NULL');
+  });
+
+  test('a board of a source that is switched off is not due (row D27a): ONE condition, in the shared due rule, so the claim, the peek, the plan and the carry-over all carry it; a source with no row is on; it has no parameter and no literal value', () => {
+    expect(SOURCE_ENABLED_SQL).toBe('NOT EXISTS (SELECT 1 FROM ats_terms WHERE ats_terms.ats = boards.ats AND NOT ats_terms.enabled)');
+    expect(DUE_WHERE_SQL).toContain(SOURCE_ENABLED_SQL);
+    expect(query().text).toContain(SOURCE_ENABLED_SQL);
+    expect(SOURCE_ENABLED_SQL).not.toMatch(/\$\d/);
+    expect(DUE_WHERE_SQL.match(/ats_terms/g)).toHaveLength(3); // the three mentions of the one condition, no second copy
   });
 
   test('a parked board (next_due_at null, last_fetch_at set) has no branch that selects it', () => {

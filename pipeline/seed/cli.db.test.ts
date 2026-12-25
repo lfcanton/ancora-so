@@ -91,7 +91,24 @@ describe('scripts/import-seed.ts', () => {
     expect(await count('boards')).toBe(2);
   });
 
+  test('a Workday board for the listed tenant is accepted with the seeded terms row; an unlisted tenant is refused by name (D27a)', async () => {
+    const listed = write('philips.json', [{ name: 'Philips', canonicalDomain: 'philips.com', country: null, boards: [board({ ats: 'workday', slug: 'jobs-and-careers', evidence: 'tenant philips approved in pipeline/adapters/workday/tenants.json' })] }]);
+    const stdout = sink();
+    const result = await importSeedCli({ DATABASE_URL: db.url }, ['--file', listed], { stdout, stderr: sink() });
+    expect(result.code).toBe(0);
+    expect(JSON.parse(stdout.chunks[0] as string)).toMatchObject({ boards: { created: 1 }, terms: [{ ats: 'workday', allowSummary: false, termsCheckedAt: '2026-12-24T00:00:00.000Z' }] });
+    expect(await session.query(`SELECT host FROM boards WHERE ats = 'workday'`).then((r) => r.rows)).toEqual([{ host: 'philips.wd3.myworkdayjobs.com' }]);
+
+    const unlisted = write('acme.json', [{ name: 'Acme', canonicalDomain: 'acme.com', country: null, boards: [board({ ats: 'workday', slug: 'jobs-and-careers', host: 'acme.wd1.myworkdayjobs.com', evidence: 'tenant acme approved in pipeline/adapters/workday/tenants.json' })] }]);
+    const stderr = sink();
+    const refused = await importSeedCli({ DATABASE_URL: db.url }, ['--file', unlisted], { stdout: sink(), stderr });
+    expect(refused.code).toBe(1);
+    expect(stderr.chunks[0]).toContain('workday_tenant_not_listed');
+    expect(await count('companies')).toBe(1); // Philips only
+  });
+
   test('a source with no ats_terms row: exit 1, one line on stderr that names it, nothing on stdout, nothing written', async () => {
+    await session.query(`DELETE FROM ats_terms WHERE ats = 'workday'`); // seeded since D27a: this test is about a source whose row is missing
     const file = write('workday.json', [
       { name: 'Acme', canonicalDomain: 'acme.com', country: null, boards: [board()] },
       { name: 'Philips', canonicalDomain: 'philips.com', country: null, boards: [board({ ats: 'workday', slug: 'jobs-and-careers', evidence: 'tenant philips approved in pipeline/adapters/workday/tenants.json' })] },

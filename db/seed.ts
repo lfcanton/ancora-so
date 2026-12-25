@@ -12,8 +12,8 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The seven sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workable', 'teamtailor'] as const;
+/** The eight sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor'] as const;
 
 const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
 
@@ -22,6 +22,14 @@ const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md 
  * eligible; the summary switch stays OFF until the adapter row is accepted (J102). The date is the day the terms, robots.txt and the live check were done.
  */
 export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: string; readonly notes: string }>> = {
+  // Workday (S3i, J123, J124 O1, row D27a): the one source whose terms verdict is MEDIUM risk. `enabled` stays true (the column default): the off switch is `npm run source -- disable workday --reason "..."`.
+  workday: {
+    termsCheckedAt: '2026-12-24T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false. S3i verdict (docs/research.md §2.1c): Unclear, MEDIUM risk (not Forbidden): the Workday website terms of 2026-08-13 ban bots, scraping and applications that interact with their Sites without consent, whether customer-hosted myworkdayjobs.com sites are "Sites" is unverified, and one tenant answered with a Cloudflare bot challenge. ' +
+      'J124 O1 (founder, 2026-12-24) lets Workday in on conditions: a curated opt-in tenant list (pipeline/adapters/workday/tenants.json, a human adds each tenant with evidence), our own robots check per tenant, a challenged host reads "not checked" and never zero jobs, and relative dates shown only relative to the check time. ' +
+      'The whole source can be stopped and hidden at any time with `npm run source -- disable workday --reason "..."` (ats_terms.enabled).',
+  },
   workable: {
     termsCheckedAt: '2026-12-24T00:00:00Z',
     notes:
@@ -42,7 +50,7 @@ export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: st
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102); Workable's and Teamtailor's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's and Teamtailor's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));

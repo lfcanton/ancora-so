@@ -7436,3 +7436,163 @@ A short re-check by the same **Opus 5.5** thread that wrote the full check, afte
 **Accepted by the Lead under J117 and J136** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with three musts (D26b-1 a job removed while paging read as healthy, D26b-2 a server-shortened page read as the end, D26b-3 `remoteStatus` `none` mapped to on-site), ONE fix round, short re-check ACCEPTED with no new must. Builder Sonnet 5.5 and the checks ran about 02:00 to 04:30 UTC (approximate).
 
 **Built:** `pipeline/adapters/teamtailor/` (RSS `https://{slug}.teamtailor.com/jobs.rss?offset=N&per_page=100`, strict `saxes` through Personio's hardened helpers, offsets 0, 99, 198 … with a one-item overlap check, a confirming empty request after a short page, at most 30 requests per run, a drifted or capped run is incomplete and stores nothing, no redirect followed, definitive 404 only on Teamtailor's own error page with its `x-request-id`, `guid` as identity, `pubDate` exact, `remoteStatus` `fully` and `hybrid` mapped and `none` left "Not stated", no salary), the registry entry, the cost row (first poll 32 s, repeat 4 requests), the `teamtailor` `ats_terms` row (`allow_summary` false), shared XML exports in `personio/`. Full `test:db` 1,653 tests green. **Not built:** custom career domains, a per-source off switch (backlog 251 a), any live call. Contract amendment bu. **Open:** backlog 252.
+
+## Row D27a (Checker, 2026-12-25)
+
+Full check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, the same family, so the check was adversarial). Every probe was rerun from scratch; nothing in the Builder's report was taken on trust. No network request. Scratch work stayed outside the repo: a copy of the tree and the probe files in the session scratchpad, and a short Postgres data folder under `/private/tmp/claude-501/d27a` (the scratchpad path is too long for a Unix socket), removed at the end. Postgres ran only as servers this check started (by `scripts/test-db.mjs`, stopped by it each time). Read-only on code.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | 0 problems |
+| `npm run typecheck` | clean |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run db:generate` | "No schema changes, nothing to migrate"; no file written |
+| `npm test -- --maxWorkers=2` | 13,922 passed, 1 skipped, 0 failed |
+| `npm run test:db` (full, in the repo, own server) | 70 files, 1,699 tests passed, 0 failed (own server PID 57720, stopped by the script); no flake this run |
+| Real-data probe (scratch copy): 7 boards on the recorded feeds of greenhouse, lever, ashby, recruitee, personio, workable and teamtailor through `runShard`; `node scripts/source.ts` as a child process; my own SQL on `visible_postings`; `peekDue`, `loadPlanBoards`, `readCarryOver`, `planShardsCli`; `buildGeneration` into a memory store; `generateReport` + `renderMarkdown` | see "Real-data results" |
+| Migration probe (scratch copy): 0014 populated (the repo's `populate['0014_workday_posted_raw']`), up to 0015, down, up; `pg_get_viewdef`, `information_schema`, `pg_constraint`, md5 of `postings`, `boards`, `classifications`, `ats_terms`; ten CHECK cases | see "Real-data results" |
+| Starvation probe (scratch copy): the Builder's simulation with 300, 1,200 and 3,000 returning boards and caps of 40, 160 and 480 a run | see D27a-5 |
+| 12 mutations in the scratch copy, each against the tests that should catch it | all 12 caught |
+
+### Real-data results
+
+- **Before.** Run 1 claimed and committed all 7 boards, 34 postings stored. Visible through the view: greenhouse 4 (4 clusters), teamtailor 2 (2 clusters); the other five real samples have no in-scope posting (tier `watching`), so Ashby had nothing visible to hide. I therefore switched off Ashby (as the brief asks) **and** Greenhouse, and put the Teamtailor board under the Greenhouse company to get a company with boards of two sources.
+- **Disable through plain `node`.** `disable ashby` → `changed: true`; again with another reason → `changed: false`, the first time and reason kept; `disable greenhouse` → `changed: true`. View after: greenhouse 0, teamtailor 2 (unchanged); company 1 went from 6 (greenhouse, teamtailor) to 2 (teamtailor). `list` shows both off with time and reason, `visiblePostings` 0, every other source on, `workday` seeded with 0 boards.
+- **Claim and plan.** 3 h later, peek `[1:greenhouse, 7:teamtailor]`, plan input `[1, 7]`, carry-over `{due: 2}` before; after `[7:teamtailor]`, `[7]`, `{due: 1}`. `plan:shards` `{shardCount: 1, overflow: false}` both times (the fleet is tiny). Run 2 with both off: 1 claimed (Teamtailor), 0 requests to a Greenhouse or Ashby host.
+- **Flip between the claim and the commit** (`deps.claim` wrapper runs `node scripts/source.ts disable greenhouse` right after the claim returns): 2 claimed, 2 committed, no failure, no drop, `staleLease` 0, 0 leases held after, the fetch row recorded, the board rescheduled by the tier machine, and every Greenhouse posting hidden, including one I had closed that this commit **reopened** (a reopened posting of a disabled source stays hidden). Enable → greenhouse 4 visible again, no refetch.
+- **Row created after the postings exist.** Teamtailor's `ats_terms` row deleted: still visible (no row = on). `disable teamtailor` → `createdRow: true`, `allow_summary` false, `terms_checked_at` NULL, the switch's note; hidden at once; enable → visible.
+- **Case.** `boards_ats_check` keeps `boards.ats` lower case and the CLI accepts only the registry's lower-case keys, so a case mismatch cannot be written through the product's paths.
+- **Snapshot builder** (geo seeded so rows publish): both on, 5 published; Greenhouse off, 1 published (Teamtailor), `perSource` only Teamtailor. But **`tombstones.json` still carries the closed Greenhouse posting** ("Product Designer, Core Experience", company 1) after the switch (D27a-1), `companies.json` still lists the Greenhouse board as `tier: active, cadence: "2 h"` (D27a-2), and `health.json` still lists Greenhouse as a source with active boards (D27a-4).
+- **Report.** Disabling added exactly the two "needs a human" lines and two table rows (`| ashby | off | … | 6 |`), and the visible count line changed from 5 to 2; nothing else. Ashby's line says "6 open postings on its boards" although none was ever visible: true as worded, and the table header calls it an upper bound. At now + 30 h: three attention lines for one deliberate act: the switch line, `overdue_boards` (counts the disabled boards) and `source_without_healthy_fetch_24h` (names greenhouse) (D27a-3).
+- **Migration on a populated 0014.** Up: the view's column list is identical, and `pg_get_viewdef` differs by one line only, the WHERE, which gains exactly ` AND COALESCE(t.enabled, true)`; the visible rows are identical. Down: view text, the public schema (columns, defaults, nullability), every constraint and the md5 of `postings`, `boards`, `classifications` and `ats_terms` equal 0014. Up again: every source on, the view text equals the first 0015. From empty + seed: 8 rows, all `allow_summary` false and `enabled` true; a second seed writes nothing.
+- **CHECK.** Refused: off without a time, off without a reason, off with a blank reason (`'  \t'`), a reason of 501 characters, on with a reason, on with a time, `enabled` NULL. Accepted: off with time and reason, a reason of 500 `é`. A reason of only U+200B is accepted (as by the CLI: JS `trim()` keeps it; in D27a-6).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27a-1 | **must** | `pipeline/snapshot/cut.ts:275`, `:295` | **The snapshot builder still publishes a switched-off source's postings as tombstones for up to 7 days.** Both tombstone queries (`closedOfPrevious`, `closedEligible`) read `postings` directly and filter `NOT co.blocked`, but not the source switch. Reproduced: a Greenhouse posting closed while the source was on is in `tombstones.json` of the generation built after `disable greenhouse`, with its title and company; the job page renders a closed tombstone with both. A board mid-run when the switch flips commits normally and can close postings, so new tombstones of the disabled source appear after the flip too. This is the "anything else that publishes a disabled source's postings" case of the brief (principle 6 and the purpose of the switch: an employer who asks not to be listed is still listed). The company block shows the intended shape. No test covers it. |
+| D27a-2 | should | `pipeline/snapshot/cut.ts:235`, `blobs.ts:196`; `lib/companies/toCoverage.ts:259` | **`companies.json` lists the board of a switched-off source as `tier: active, cadence: "2 h"`.** The Coverage list and company panel take the check time from the newest healthy board and the hiring system from the first board by id, so a company with Greenhouse (off) and Teamtailor (on) reads "Checked 1 h ago at greenhouse · every 2 h" while the check was Teamtailor's. The attribution mismatch already exists for any two-ATS company (pre-existing); the switch makes it systematic once the disabled board is 8 h stale. Leaving disabled boards out of `boardsOfCompanies` fixes both (the receipt invariant reads only members of enabled boards). |
+| D27a-3 | should | `pipeline/report/load.ts:156`, `:213`; `build.ts:320` | **The report counts a switched-off source as overdue and as silent.** After 8 h its boards are in `overdue_boards`, after 24 h the source is named in `source_without_healthy_fetch_24h`: two attention lines a week for a deliberate stop. Decision on the brief's question: **should**, not must. The report is internal, both statements are literally true, and the switch line in the same list says why; principle 1 is about the product's screens. Exclude or annotate switched-off sources. |
+| D27a-4 | should | `pipeline/snapshot/cut.ts:245` | **`health.json` keeps a switched-off source as a source with active boards.** After 8 h its `boards_healthy` is 0 and its oldest active receipt passes 8 h, which is exactly what the planned independent probe (contracts GB-11, "oldest active-board receipt per source > 8 h") alerts on. No web reader today. |
+| D27a-5 | should | `pipeline/runner/sourceSwitch.db.test.ts:224` | **The starvation bound depends on capacity coming back, and no test shows it does.** The returning source's overdue ratio (360 after 30 days) puts every one of its active boards ahead of every other active board, so the other sources wait the whole drain: worst lateness ≈ returning boards ÷ boards a run × 15 min. Reproduced: 300 at 40 a run 1.75 h (the Builder's figure), 1,200 at 40 a run **7.5 h** (their postings fall out of the 8 h window), 1,200 at 160 a run 1.75 h, 3,000 at 480 a run 1.5 h. Not a must: a source that ran steadily before the switch needed about R/8 boards a run, so at the same capacity the drain is under one cadence (2 h), and `plan:shards` prices the returning boards (the Builder's 60-board test). Unverified: a host-limited index-then-detail source (Greenhouse, Workable) whose catch-up after weeks costs more than its steady polls, at `MAX_SHARDS`. A test that sizes the claim from `plan:shards`, or a cap on the ratio, would close it. |
+| D27a-6 | should (grouped, synthetic or edge inputs) | various | (a) A reason with a newline breaks the "needs a human" bullet (`render.ts:80`; the table cell is escaped, the bullet is not); the CLI accepts multi-line reasons. (b) A reason of only zero-width characters (U+200B) passes the CLI and the CHECK, consistent with JS `trim()`. (c) The audit trail of a switch lives only in the `enable` line on stdout once the source is switched on (the CHECK requires both columns NULL): by the Lead's design, but nothing durable keeps the history. (d) The seed importer's cap of 50 new boards counts boards of a switched-off source (the import is a list, not a fetch: harmless). |
+
+### Checked and fine
+
+- **The view.** `pg_get_viewdef` before and after differs by the one condition; column list and order unchanged; the condition sits on the existing `LEFT JOIN ats_terms t ON t.ats = b.ats` (primary key), no new join. Disabled hides every board and every posting at once; other sources untouched; a source with no row stays visible; re-enabling shows again with no refetch; the 8 h rule and `jb_as_of()` still decide (the Builder's view tests, and my probe).
+- **No row is enabled.** Right against principle 1 and C6: hiding is never false, but hiding a source because a row is missing would hide true, fresh postings for no recorded reason; switching off is an explicit act with a reason. The importer refuses a board of a source with no row, so in practice such a source has no boards. Pinned by `visibleView.db.test.ts` (no-row test), `sourceSwitch.db.test.ts` ("a source with no ats_terms row is on") and `candidateSql.db.test.ts`; mutations M2 and M4 (no row = off, in the view and in the due rule) are caught.
+- **One due rule.** `SOURCE_ENABLED_SQL` is inside `DUE_WHERE_SQL`, which builds the claim, `peekDue`, `PLAN_BOARDS_SQL` and `CARRY_OVER_SQL`; the runner's waves and capacity read only peeked and claimed boards, and `plan:shards` reads `loadPlanBoards`. With the switch on, 60 heavy Workday boards are priced (shardCount above 4); off, the answer equals the world without them. A held board of a run that is already claimed is still run after a flip (one shard budget at most): the switch acts at the next claim, as designed.
+- **Mid-run flip.** The fence does not read the switch; the commit succeeds, no lease leaks, the observation and its fetch row are kept, the postings are hidden by the view.
+- **Re-enable.** No tier, due time, failure count or lease is touched (the Builder's 30-day test and my probe); class rank still puts another source's overdue active board before a returning watching or candidate board.
+- **Migration.** Up from empty and from a populated 0014, down restores the exact 0003 view text, schema, constraints and data; journal entry 15 and snapshot carry the three columns and the check; `db:generate` clean. The CHECK refuses every half-written state I tried and allows the legal ones.
+- **CLI.** Guard cases of `purge` (localhost, 127.0.0.1, ::1, the `.pgdata` socket accepted; Neon, pooled Neon, `localhost.evil.com`, a host override in the query, another socket, empty, malformed, another scheme refused before any connection, never echoing the URL or password); `ALLOW_REMOTE_DB=1` is the one switch. Unknown source refused by name; blank, missing and 501-character reasons refused; idempotent disable and enable; one transaction, one write, only `ats_terms` (the Builder's md5-plus-`xmin` test and statement log); `list` is a READ ONLY transaction. Plain `node scripts/source.ts` loads and runs (my probe ran it as a child process).
+- **Workday row.** Seeded with `allow_summary` false, `enabled` true, `terms_checked_at` 2026-12-24 and the S3i / J124 O1 note; a re-seed never overwrites it or switches it back on. The importer accepts the listed tenant (Philips) with the evidence and still refuses an unlisted tenant (`workday_tenant_not_listed`); `seed/boards.json` unchanged.
+- **Report.** Only the new golden `switched-off.golden.md` is added; no existing golden changed. The switch table escapes `|`.
+- **The rollout copy.** `BOARD_CONDITIONS_SQL` states the switch as `NOT EXISTS`, the same rule as the view's `coalesce(t.enabled, true)`; the parity test against the view passes and M7 is caught.
+- **Classification repair and `loadCostHistory`.** The repair is rules-only (no model call, no money) and keeps a disabled source's classifications current, so a re-enable shows current facts; the cost history of a source that is never planned is never used. Fine as built.
+- **Freshness sample, rollout validate, clusters, gold candidates.** The freshness sample reads `visible_postings`; validate uses the copy; clustering and gold candidates decide nothing that is shown.
+- **Mutations (scratch copy, all caught):** M1 view condition removed (6 tests fail); M2 view no row = off; M3 condition removed from the due rule (7 fail); M4 due rule no row = off (2 fail); M5 host guard removed from the CLI; M6 disable not idempotent; M7 rollout copy without the switch; M8 report line removed (build test and golden); M9 Workday dropped from the seed (CLI, importer and seed CLI tests fail); M10 reason limit 600; M11 unknown source accepted; M12 created row with `allow_summary` true.
+
+### Verdict
+
+**BLOCKED** on one must, D27a-1 (tombstones of a switched-off source are still published). Shoulds D27a-2 to D27a-6 go to the backlog; D27a-2 is cheap to fold into the same fix (the same filter in `boardsOfCompanies`).
+
+## Row D27a (Re-check, 2026-12-25)
+
+Short re-check by the same **Opus 5.5** thread that wrote "Row D27a (Checker, 2026-12-25)", after the one fix round (`docs/briefs/fix-row-d27a.md`). Read-only on code, no network. Scratch work in a fresh copy of the tree in the session scratchpad and a short Postgres folder under `/private/tmp/claude-501/d27b`, both removed at the end. Postgres ran only as servers `scripts/test-db.mjs` started for this check, and it stopped each of them.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | 0 problems |
+| `npm run typecheck` | clean |
+| `npm run check:stories` | 50 of 50 |
+| `npm run db:generate` | "No schema changes"; no file written |
+| `npm test -- --maxWorkers=2` | 278 files, 13,931 passed, 1 skipped, 0 failed |
+| `npm run test:db` (full, repo, own server) | 71 files, 1,704 tests passed, 0 failed (own server PID 97053, stopped by the script); `scale.db.test.ts` (backlog 238) passed inside the full run, so no rerun alone was needed; no flake this run |
+| Real-data probe (scratch): the same 7 boards on the recorded feeds through `runShard`; Greenhouse postings closed by REAL commits (two healthy misses); `node scripts/source.ts disable greenhouse` between the claim and the commit; three generations built into a memory store and every file scanned, the referenced detail blobs included | see below |
+| Scan probe (scratch): nine kinds of new unswitched reader added one at a time, then `pipeline/sources/readers.test.ts` | see below |
+
+### D27a-1: fixed
+
+- **Real data.** Run 1 had 4 Greenhouse postings visible. Run 2 dropped "Product Design Intern (2027)" from the feed, which made it `missing`. Run 3 closed it with Greenhouse still on, and "Product Designer, Core Experience" became `missing`.
+  - g1 (all on): the tombstone of the intern posting is there. The byte scan finds 25 Greenhouse hits (titles, URLs, the word `greenhouse`). This is the positive control.
+  - Run 4: the switch flipped right after the claim. 2 claimed, 2 committed, `staleLease` 0, 0 leases left. That commit **closed** "Product Designer, Core Experience" after the flip.
+  - g2 (Greenhouse off): `tombstones.json` is `[]`. Neither title, no Greenhouse URL and the word `greenhouse` appear in any of the 8 generation files or the one detail blob they reference. A board that commits after the flip added no tombstone.
+  - g3 (on again): both tombstones are back, Greenhouse is back in `companies.json` and `health.json`, 2 Greenhouse postings are published, and the peek takes board 1 again.
+- **What remains of the disabled source in g2** (D27a-R1 below):
+  - Two `unavailable` entries in the known-id index of the manifest. These are Greenhouse postings that g1 published; the entries carry the internal id, `left_at` and `last_checked_at`.
+  - The same two ids in the `departed` list of `details-index.json`, each with a company id and a role.
+  - No title, company name or URL.
+- **`pipeline/core/sourceEnabledSql.ts`.**
+  - Same effect as the view's condition: `NOT EXISTS (… ats_terms.ats = <alias>.ats AND NOT ats_terms.enabled)` matches `coalesce(t.enabled, true)` on a primary-key left join because `enabled` is `NOT NULL`. No row means on, and the comparison is exact equality.
+  - Injection-safe: the alias must match `^[a-z_][a-z0-9_]*$`, and every caller passes a literal (`'b'`, `'boards'`).
+  - The only spelling: the readers test asserts that no other file in `pipeline/` or `scripts/` spells `NOT ats_terms.enabled` or `NOT t.enabled`. The view's own text in `0015_source_switch.sql` is the one other spelling, by necessity.
+  - A pure leaf with no import.
+- **`pipeline/core/neutral.test.ts`.** Both widenings name one exact file. For `snapshot` it is one more entry in the list of allowed foreign files. For `rollout` it is `target === join(CORE, 'sourceEnabledSql.ts')`, so neither lets anything else in `pipeline/core` through. The leaf imports nothing, so the widening adds no pg and no I/O to either package. Honest.
+- **The cut.** The switch is in `closedOfPrevious` (`cut.ts:277`), `closedEligible` (`:297`), `boardsOfCompanies` (`:236`) and `health` (`:256`). `departed` (`:314`) and the batch windows are switch-free by allow-list.
+
+### D27a-2 and D27a-4: fixed
+
+- **Company on two sources.** In g2, company 1 lists only the Teamtailor board (`tier: active, cadence: "2 h"`) and `receipts.json` only board 7. The panel can no longer attribute the check to Greenhouse.
+- **`health.json`.** In g2 Greenhouse is absent (6 sources listed), and it is back in g3.
+- **Is an absent source a false claim anywhere?** No.
+  - `healthRecordSchema` is a record keyed by any source, not by the registry (`lib/data/schema.ts:532`). No web code reads `health` beyond the type and the fixture.
+  - The report reads the database, not `health.json`.
+  - The planned GB-11 probe would see no source instead of a stale one, which is the intent.
+- **Snapshot schemas.** No snapshot or web schema changed (`lib/`, `blobs.ts`, `types.ts` and `sidecar.ts` untouched).
+
+### Scan test `pipeline/sources/readers.test.ts`
+
+- **Catches** an unswitched `FROM postings` reader in:
+  - a plain template literal
+  - a `sql`-tagged template
+  - a template with a nested template inside `${…}`
+- **Cannot see** (each added on its own, and the test stayed green):
+  - a Drizzle `db.select().from(postings)`
+  - a single-quoted string
+  - `FROM public.postings` or `FROM "postings"`
+  - a statement concatenated from two literals
+  - a literal that only *mentions* `visible_postings` (for example `… FROM postings p WHERE p.id NOT IN (SELECT posting_id FROM visible_postings)`): the switch regex accepts any literal that contains the view's name
+  - a new publishing reader added to a file allow-listed whole (`pipeline/rollout/sweep.ts` with a title-and-company select)
+  - anything in `lib/`, which is not scanned
+- **None of these forms exists today:** no Drizzle `.from(postings)`, no quoted-string SQL on `postings`, and no `pg` import in `lib/` or `app/`. So these are limits of a guard, not a leak (D27a-R2).
+- **Allow-list reasons, each reader read:**
+  - True as written:
+    - the commit and known-postings readers (the board the run holds)
+    - `inScope`
+    - `clusters` and `recompute` (they write `cluster_key` only)
+    - the classification repair and the sweeps (rules only)
+    - validate's coverage and role-mix statements (inputs of the gate; the visible counts in the same statement come from the switch-aware copy)
+    - the retention purge
+    - the cut's id windows
+    - the report's two counts: first seen and closed this week, which are internal and are what D27a-3 accepted as a should, and the open postings on the boards that are off, by design
+    - `gold-candidates.ts` (an operator tool that prints raw titles to the operator and publishes nothing)
+  - **`departed` is half true** (D27a-R1). It "carries no title and no company" (true), but "publishes nothing" is not: its rows become the published known-id entries.
+
+### Claim, plan and the rollout copy
+
+- Unchanged. `SOURCE_ENABLED_SQL` is now `sourceEnabledSql('boards')`, the same text as before (pinned by `dueSql.test.ts`).
+- Probe: while Greenhouse is off, peek `[7:teamtailor]`, plan `[7]`, carry-over `{due: 1}`; after enabling, peek `[1:greenhouse, 7:teamtailor]`.
+- `BOARD_CONDITIONS_SQL` uses `sourceEnabledSql('b')`. The parity test against the view's own definition, `candidateSql.db.test.ts`, passes in the full run.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27a-R1 | should | `pipeline/snapshot/cut.ts:314`, `pipeline/sources/readers.test.ts` (the `departed` entry) | **The brief's literal bar, "no byte of the disabled source in any generated file", is not met, but no posting is published.** Ids that the previous generation published stay for 7 days as `unavailable` known-id entries (id, `left_at`, `last_checked_at`) and as `departed` entries of `details-index.json` (id, company id, role). There is no title, company name or URL. The job page for such an id shows only "no longer available, last checked …" (`UnavailableJobClient`), which is true. This is C1's known-id design, and it keeps an old link from becoming a 404. Not a must under J117: nothing that identifies the employer or the job is published. The allow-list reason should say "publishes ids and check times only", not "publishes nothing". If the Lead wants the literal bar, the switch also belongs in `departed` (an old link then reads "not found"). |
+| D27a-R2 | should (grouped, limits of a guard) | `pipeline/sources/readers.test.ts:39-41` | The scan sees only backtick literals that spell `from/join postings`. It misses Drizzle, quoted strings, `public.postings` or `"postings"`, concatenation and `lib/`. It accepts any literal that merely mentions `visible_postings`, and whole-file allow-list entries let a new publishing reader in those files pass. None of these forms exists today. |
+
+### Verdict
+
+**ACCEPTED.** D27a-1, D27a-2 and D27a-4 are fixed on real data, and no new must was found. D27a-R1 and D27a-R2 are shoulds for the backlog. The Lead should decide whether D27a-R1's literal "no byte" bar matters more than C1's "unavailable" stubs.
+
+## Row D27a (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J137** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with one must (D27a-1: a switched-off source's closed jobs stayed in the snapshot's tombstones), ONE fix round (the same fragment now in the snapshot cut, `companies.json` and `health.json`, a scan test of every `postings` reader), short re-check ACCEPTED with no new must. Builder Sonnet 5.5 and the checks ran about 04:30 to 08:00 UTC (approximate).
+
+**Built:** migration 0015 `source_switch` (`ats_terms.enabled`, `disabled_at`, `disabled_reason`, one CHECK; `visible_postings` recreated with `AND coalesce(t.enabled, true)`; staged with its down migration), `pipeline/core/sourceEnabledSql.ts` (one leaf, used by the claim/plan SQL, the snapshot cut and the rollout copy), `pipeline/sources/` and `npm run source -- list|disable|enable` (local-only guard, reason required, writes only `ats_terms`), report lines for disabled sources, the `workday` `ats_terms` row (`allow_summary` false; the importer now accepts the listed Philips tenant with evidence and refuses an unlisted one; `seed/boards.json` unchanged), the readers scan test. Full `test:db` 1,704 tests green. **Not built:** the report's overdue and no-healthy-fetch sections still count a disabled source (backlog 253), starvation sizing after a long disable (backlog 253). Contract amendment bv. **Open:** backlog 253.

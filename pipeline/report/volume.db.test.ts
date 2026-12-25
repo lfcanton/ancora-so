@@ -100,7 +100,7 @@ const indexes = (plan: PlanNode): string[] => nodes(plan).flatMap((node) => (nod
 const outline = (plan: PlanNode): string => nodes(plan).map((node) => `${node['Node Type']}${node['Relation Name'] === undefined ? '' : ` on ${node['Relation Name']}`}${node['Index Name'] === undefined ? '' : ` using ${node['Index Name']}`}`).join(' > ');
 
 /** Tables that are small by construction (one row per board at most, or a handful of rows) and may be read whole. */
-const SMALL = new Set(['boards', 'visibility_settings', 'active_policy_version', 'policy_activations', 'model_spend', 'attempts', 'reservations', 'robots_cache', 'pg_class', 'pg_namespace']);
+const SMALL = new Set(['boards', 'visibility_settings', 'active_policy_version', 'policy_activations', 'model_spend', 'attempts', 'reservations', 'robots_cache', 'ats_terms', 'pg_class', 'pg_namespace']);
 
 describe('the report at volume', () => {
   test('the data is what the test says it is', async () => {
@@ -119,6 +119,9 @@ describe('the report at volume', () => {
         return rig.session.query(text, values) as never;
       },
     };
+    // row D27a: one source is OFF, so the statement that counts the open postings on the boards of switched-off sources is among the statements the plan check reads (it is not issued when every source is on)
+    await rig.session.query(`UPDATE ats_terms SET enabled = false, disabled_at = $1::timestamptz, disabled_reason = 'volume test' WHERE ats = 'personio'`, [AS_OF]);
+    try {
     const before = await digestEverything(rig.session);
     const started = performance.now();
     const input = await loadReportInput(client, { now: NOW, monthlyCostEur: 3.5 });
@@ -182,6 +185,14 @@ describe('the report at volume', () => {
     expect(Object.keys(plans).some((key) => key.startsWith('postings_counts'))).toBe(true);
     expect(Object.keys(plans).some((key) => key.startsWith('fetches_weeks'))).toBe(true);
     expect(Object.keys(plans).some((key) => key.startsWith('counters_week'))).toBe(true);
+    // the open-postings count of the switched-off source ran, probed each board through the index of postings, and read no big table whole (the loop above checked every plan)
+    expect(statements.some((entry) => /CROSS JOIN LATERAL \(SELECT count\(\*\)::int AS n FROM postings p/.test(entry.text))).toBe(true);
+    const lateral = Object.entries(plans).find(([, plan]) => (plan as { indexes: string[] }).indexes.includes('postings_board_id_lifecycle_idx'));
+    expect(lateral, 'a plan that uses postings_board_id_lifecycle_idx').toBeDefined();
+    expect(input.boards.ok && input.boards.data.switches.find((row) => row.ats === 'personio')).toMatchObject({ enabled: false, openPostings: expect.any(Number) });
+    } finally {
+      await rig.session.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'personio'`);
+    }
   }, 120_000);
 
   test('a repeat with the same clock gives the same input; the counts are the tables', async () => {

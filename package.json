@@ -23,6 +23,7 @@
     "db:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON db/seed.ts",
     "ingest": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ingest.ts",
     "purge": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/purge.ts",
+    "source": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/source.ts",
     "seed:boards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/import-seed.ts",
     "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report.ts",
     "freshness": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/freshness.ts",

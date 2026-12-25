@@ -483,6 +483,106 @@ describe('expiry columns (C1)', () => {
   });
 });
 
+describe('the per-source off switch (row D27a, J134 c): `ats_terms.enabled` and `visible_postings`', () => {
+  /** A second source, `lever`, with one board and one posting, so "other sources are untouched" is a fact the tests read. */
+  async function addLeverBoard(n: number): Promise<void> {
+    await addBoard(n, { board: { ats: 'lever', host: 'api.lever.co', slug: `lever${n}` } });
+    await addPosting(n);
+  }
+  const switchOff = (ats: string, reason = 'a terms question is open') =>
+    client.query(`INSERT INTO ats_terms (ats, allow_summary, enabled, disabled_at, disabled_reason) VALUES ($1, false, false, $2, $3) ON CONFLICT (ats) DO UPDATE SET enabled = false, disabled_at = EXCLUDED.disabled_at, disabled_reason = EXCLUDED.disabled_reason`, [ats, ago(MINUTE), reason]);
+  const switchOn = (ats: string) => client.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = $1`, [ats]);
+
+  test('a source with NO ats_terms row is ENABLED (the opposite default of allow_summary): the baseline posting is visible with allow_summary false', async () => {
+    expect((await client.query(`SELECT count(*)::int AS n FROM ats_terms`)).rows[0].n).toBe(0);
+    expect(await visibleIds()).toEqual([1]);
+    expect((await client.query(`SELECT allow_summary FROM visible_postings`)).rows).toEqual([{ allow_summary: false }]);
+  });
+
+  test('a row with the default (enabled = true) changes nothing', async () => {
+    await client.query(`INSERT INTO ats_terms (ats, allow_summary) VALUES ('greenhouse', true)`);
+    expect(await visibleIds()).toEqual([1]);
+    expect((await client.query(`SELECT enabled, disabled_at, disabled_reason FROM ats_terms`)).rows).toEqual([{ enabled: true, disabled_at: null, disabled_reason: null }]);
+  });
+
+  test('switching a source off hides ALL its postings at once (every board, every posting) and leaves the other source untouched; switching it on shows them again with no refetch', async () => {
+    await addBoard(2); // a second greenhouse board
+    await addPosting(2);
+    await addPosting(3, 2);
+    await addLeverBoard(4);
+    expect(await visibleIds()).toEqual([1, 2, 3, 4]);
+    const before = await tableDigests(client);
+
+    await switchOff('greenhouse');
+    expect(await visibleIds()).toEqual([4]); // every greenhouse posting is gone from the view, the lever one stays
+    const off = new Map(await tableDigests(client));
+    for (const table of ['postings', 'boards', 'classifications', 'companies']) expect(off.get(table), `${table} is untouched by the switch`).toBe(before.get(table));
+
+    await switchOn('greenhouse');
+    expect(await visibleIds()).toEqual([1, 2, 3, 4]); // back, from the same rows: nothing was fetched or rewritten
+    expect(new Map(await tableDigests(client)).get('postings')).toBe(before.get('postings'));
+    expect(new Map(await tableDigests(client)).get('boards')).toBe(before.get('boards'));
+  });
+
+  test('the view reads the switch live, in the same statement: a disabled source never leaks into a query, and the other conditions still decide for the enabled ones', async () => {
+    await addLeverBoard(2);
+    await switchOff('lever');
+    expect(await visibleIds()).toEqual([1]);
+    await client.query(`UPDATE boards SET tier = 'watching' WHERE id = 1`); // an enabled source still needs its own conditions
+    expect(await visibleIds()).toEqual([]);
+    await client.query(`UPDATE boards SET tier = 'active' WHERE id = 1`);
+    await switchOn('lever');
+    expect(await visibleIds()).toEqual([1, 2]);
+  });
+
+  test('the 8 h freshness rule still applies after switching on: a board that was not healthy within 8 h stays hidden, a fresh one shows', async () => {
+    await addBoard(2);
+    await addPosting(2);
+    await switchOff('greenhouse');
+    expect(await visibleIds()).toEqual([]);
+    // while the source was off board 2 went stale (no fetch ran: the claim never took it); board 1 got a fetch by hand (as if another path wrote it)
+    await client.query(`UPDATE boards SET last_healthy_fetch_at = $1 WHERE id = 2`, [ago(9 * HOUR)]);
+    await switchOn('greenhouse');
+    expect(await visibleIds()).toEqual([1]);
+    await client.query(`UPDATE boards SET last_healthy_fetch_at = $1 WHERE id = 2`, [ago(8 * HOUR - SECOND)]);
+    expect(await visibleIds()).toEqual([1, 2]);
+    await client.query(`UPDATE boards SET last_healthy_fetch_at = $1 WHERE id = 2`, [ago(8 * HOUR)]); // strictly younger than 8 h
+    expect(await visibleIds()).toEqual([1]);
+  });
+
+  test('jb_as_of() still controls the clock: a source switched on is hidden again when the clock moves past 8 h, with the switch untouched', async () => {
+    await switchOff('greenhouse');
+    await switchOn('greenhouse');
+    expect(await visibleIds()).toEqual([1]);
+    await setClock(new Date(Date.parse(AS_OF) + 7 * HOUR + 30 * MINUTE).toISOString()); // the board was healthy 1 h before AS_OF: 8 h 30 min old now
+    expect(await visibleIds()).toEqual([]);
+    await setClock(AS_OF);
+    await switchOff('greenhouse');
+    expect(await visibleIds()).toEqual([]);
+  });
+
+  test('the columns and their order are unchanged by the switch (the snapshot builder, the report and the freshness sample read them): the Drizzle declaration still equals the view', async () => {
+    const declared = Object.values(getViewConfig(visiblePostings).selectedFields as Record<string, { name: string }>).map((field) => field.name);
+    const actual = (await client.query<{ column_name: string }>(`SELECT column_name FROM information_schema.columns WHERE table_name = 'visible_postings' ORDER BY ordinal_position`)).rows.map((row) => row.column_name);
+    expect(actual).toEqual(declared);
+    expect(actual).not.toContain('enabled');
+  });
+
+  test('the check of the table refuses a half-written switch: off needs a time and a reason of 1 to 500 characters that is not blank; on needs both NULL', async () => {
+    const write = (set: string, values: unknown[] = []) => failure(client.query(`INSERT INTO ats_terms (ats, allow_summary, enabled, disabled_at, disabled_reason) VALUES ('probe', false, ${set})`, values));
+    expect((await write(`false, NULL, NULL`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`false, now(), NULL`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`false, NULL, 'why'`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`false, now(), ''`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`false, now(), $1`, ['  \t\n'])).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`false, now(), $1`, ['x'.repeat(501)])).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`true, now(), NULL`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`true, NULL, 'still a reason'`)).constraint).toBe('ats_terms_enabled_check');
+    expect((await write(`NULL, NULL, NULL`)).code).toBe('23502'); // NOT NULL
+    await client.query(`INSERT INTO ats_terms (ats, allow_summary, enabled, disabled_at, disabled_reason) VALUES ('ok500', false, false, now(), $1), ('ok1', false, false, now(), 'x'), ('on', false, true, NULL, NULL)`, ['\u{1d11e}'.repeat(500)]); // characters, not bytes
+  });
+});
+
 describe('the controlled clock (GB-12)', () => {
   test('jb_as_of() returns the setting when set, and real time when it is empty or never set', async () => {
     const asOf = async (c: pg.Client) => (await c.query<{ at: Date; real: Date }>(`SELECT jb_as_of() AS at, now() AS real`)).rows[0];

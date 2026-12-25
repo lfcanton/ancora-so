@@ -20,9 +20,9 @@ afterAll(async () => {
   await db?.drop();
 });
 
-/** The FROM and WHERE of `pg_get_viewdef('visible_postings')` as migration 0003 created it, whitespace collapsed. */
+/** The FROM and WHERE of `pg_get_viewdef('visible_postings')` as migration 0003 created it and 0015 (row D27a) replaced it, whitespace collapsed. */
 const VIEW_FROM_AND_WHERE =
-  "FROM (((((((visibility_settings s CROSS JOIN active_policy_version a) JOIN classifications c ON ((c.version = a.version))) JOIN postings p ON (((p.id = c.posting_id) AND (p.input_hash = c.input_hash)))) JOIN boards b ON ((b.id = p.board_id))) JOIN companies co ON ((co.id = b.company_id))) JOIN role_taxonomy rt ON (((rt.family = c.role_family) AND (rt.role = c.role)))) LEFT JOIN ats_terms t ON ((t.ats = b.ats))) WHERE ((p.lifecycle = 'open'::text) AND (c.status = 'classified'::text) AND rt.enabled AND (c.role_confidence >= s.min_role_confidence) AND (b.last_healthy_fetch_at > (jb_as_of() - s.board_max_age)) AND (b.tier = 'active'::text) AND (NOT b.blocked_by_robots) AND (NOT co.blocked));";
+  "FROM (((((((visibility_settings s CROSS JOIN active_policy_version a) JOIN classifications c ON ((c.version = a.version))) JOIN postings p ON (((p.id = c.posting_id) AND (p.input_hash = c.input_hash)))) JOIN boards b ON ((b.id = p.board_id))) JOIN companies co ON ((co.id = b.company_id))) JOIN role_taxonomy rt ON (((rt.family = c.role_family) AND (rt.role = c.role)))) LEFT JOIN ats_terms t ON ((t.ats = b.ats))) WHERE ((p.lifecycle = 'open'::text) AND (c.status = 'classified'::text) AND rt.enabled AND (c.role_confidence >= s.min_role_confidence) AND (b.last_healthy_fetch_at > (jb_as_of() - s.board_max_age)) AND (b.tier = 'active'::text) AND (NOT b.blocked_by_robots) AND (NOT co.blocked) AND COALESCE(t.enabled, true));";
 
 const HASH_OTHER = 'e'.repeat(64);
 
@@ -132,7 +132,33 @@ describe('the copy is the view', () => {
   });
 });
 
-describe('the view as migration 0003 created it is pinned', () => {
+describe('the per-source off switch (row D27a): the copy follows the view', () => {
+  beforeEach(fixture);
+
+  test('a source switched off is hidden by the view, by the copy and by the comparison set together; switching it on shows it in all three; a source with no row is on', async () => {
+    await client.query(`UPDATE active_policy_version SET version = 'v1'`);
+    await addBoard(client, 6, 1, { ats: 'lever', host: 'api.lever.co', slug: 'lever6' });
+    await addSynthetic(client, 16, 6, { titleRaw: 'Role 16' });
+    const hash = (await client.query(`SELECT input_hash FROM postings WHERE id = 16`)).rows[0].input_hash;
+    await insertRow(client, 'classifications', { posting_id: 16, version: 'v1', input_hash: hash, status: 'classified', role_family: 'design', role: 'product', role_confidence: '0.950' });
+    const comparison = async (): Promise<number[]> => (await client.query(`SELECT posting_id::int AS id FROM (${COMPARISON_SET_SQL}) v ORDER BY 1`)).rows.map((row) => row.id as number);
+    await client.query(`DELETE FROM ats_terms WHERE ats = 'lever'`); // no row: on
+    expect(await viewIds()).toEqual([1, 2, 14, 16]);
+    expect(await copyIds('v1')).toEqual([1, 2, 14, 16]);
+    expect(await comparison()).toContain(16);
+    await client.query(`INSERT INTO ats_terms (ats, allow_summary, enabled, disabled_at, disabled_reason) VALUES ('lever', false, false, '2026-03-10T11:00:00Z', 'terms question')`);
+    expect(await viewIds()).toEqual([1, 2, 14]);
+    expect(await copyIds('v1')).toEqual([1, 2, 14]);
+    expect(await comparison()).not.toContain(16);
+    expect(await comparison()).toContain(1); // greenhouse is untouched
+    await client.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'lever'`);
+    expect(await viewIds()).toEqual([1, 2, 14, 16]);
+    expect(await copyIds('v1')).toEqual([1, 2, 14, 16]);
+    expect(await comparison()).toContain(16);
+  });
+});
+
+describe('the view as migration 0015 left it is pinned', () => {
   test('pg_get_viewdef of visible_postings has the FROM and WHERE this copy was made from (a later migration that changes the view fails here: update candidateSql.ts, then this constant)', async () => {
     const definition = (await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`)).rows[0].def as string;
     const tail = definition.slice(definition.indexOf('FROM (((')).replace(/\s+/g, ' ').trim();

@@ -44,8 +44,29 @@ describe('seed', () => {
     const rows = await client.query<{ ats: string; allow_summary: boolean; terms_checked_at: string | null }>(`SELECT ats, allow_summary, terms_checked_at FROM ats_terms ORDER BY ats`);
     expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
     expect(rows.rows.every((row) => row.allow_summary === false)).toBe(true);
-    // the five sources of S3a-e carry no date; Workable (D26a, S3f) and Teamtailor (D26b, S3g) carry the day their terms, robots.txt and live check were done
-    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workable' && ats !== 'teamtailor').sort());
+    // the five sources of S3a-e carry no date; Workday (S3i), Workable (D26a, S3f) and Teamtailor (D26b, S3g) carry the day their terms, robots.txt and live check were done
+    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workday' && ats !== 'workable' && ats !== 'teamtailor').sort());
+  });
+
+  test('every seeded source is ON (enabled true, no time, no reason): seeding never switches a source off (D27a)', async () => {
+    const rows = await client.query(`SELECT ats, enabled, disabled_at, disabled_reason FROM ats_terms ORDER BY ats`);
+    expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
+    for (const row of rows.rows) expect(row, row.ats).toMatchObject({ enabled: true, disabled_at: null, disabled_reason: null });
+  });
+
+  test('Workday (S3i, J123, J124 O1, D27a): seeded off for summaries and ON as a source, with its terms date, its MEDIUM-risk verdict and the J124 conditions in its note', async () => {
+    const row = (await client.query<{ allow_summary: boolean; enabled: boolean; terms_checked_at: Date; notes: string }>(`SELECT allow_summary, enabled, terms_checked_at, notes FROM ats_terms WHERE ats = 'workday'`)).rows[0];
+    expect(row.allow_summary).toBe(false);
+    expect(row.enabled).toBe(true);
+    expect(row.terms_checked_at.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    for (const part of ['J102', 'Unclear, MEDIUM risk', '§2.1c', 'J124 O1', 'curated opt-in tenant list', 'own robots check per tenant', '"not checked" and never zero jobs', 'relative to the check time', 'npm run source -- disable workday']) expect(row.notes, part).toContain(part);
+  });
+
+  test('seeding Workday again never overwrites a row someone changed, and never switches a switched-off source back on', async () => {
+    await client.query(`UPDATE ats_terms SET enabled = false, disabled_at = '2026-12-25T10:00:00Z', disabled_reason = 'terms question', notes = 'checked again' WHERE ats = 'workday'`);
+    expect((await seedReferenceData(client)).sources).toBe(0);
+    expect((await client.query(`SELECT enabled, disabled_reason, notes FROM ats_terms WHERE ats = 'workday'`)).rows[0]).toMatchObject({ enabled: false, disabled_reason: 'terms question', notes: 'checked again' });
+    await client.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'workday'`);
   });
 
   test('Workable (D26a, S3f, J134): seeded off, with its terms date, its verdict and its robots note; nothing else is guessed', async () => {

@@ -44,6 +44,7 @@ export const boards = (): BoardsRaw => ({
   ],
   overdue: [{ tier: 'active', n: 2, worstLateSeconds: 11 * 3600 }],
   overdueAfterSeconds: 8 * 3600,
+  switches: [],
 });
 
 export const fetches = (): FetchesRaw => ({
@@ -134,6 +135,23 @@ export const input = (overrides: Partial<ReportInput> = {}): ReportInput => ({
   ...overrides,
 });
 
+/** The busy week with one source switched OFF (row D27a): `lever` since the morning of the 27th, for a reason the founder wrote, with 41 open postings on its boards; the others are on. */
+export const switchedOffInput = (): ReportInput =>
+  input({
+    boards: {
+      ok: true,
+      data: {
+        ...boards(),
+        switches: [
+          { ats: 'ashby', enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 },
+          { ats: 'greenhouse', enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 },
+          { ats: 'lever', enabled: false, disabledAt: '2026-12-27T08:30:00.000Z', disabledReason: 'an employer asked us to stop listing | their jobs', openPostings: 41 },
+          { ats: 'workday', enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 },
+        ],
+      },
+    },
+  });
+
 /** A quiet week: nothing needs a human. */
 export const quietInput = (): ReportInput =>
   input({
@@ -146,7 +164,7 @@ export const emptyInput = (): ReportInput =>
   input({
     monthlyCostEur: null,
     engagement: { ok: true, data: { rows: [], monthViews: null } },
-    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600 } },
+    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600, switches: [] } },
     fetches: { ok: true, data: { rows: [], healthyLast24h: [] } },
     postings: { ok: true, data: { visible: 0, cards: 0, visibleFirstSeenInWindow: 0, firstSeen: { current: 0, previous: 0 }, closedStillClosed: { current: 0, previous: 0 } } },
     money: { ok: true, data: { ...money(), periods: [], byKind: { core: { billedMicro: 0, reservedMicro: 0, headroomMicro: 5_000_000 }, optional: { billedMicro: 0, reservedMicro: 0, headroomMicro: 2_000_000 }, eval: { billedMicro: 0, reservedMicro: 0, headroomMicro: 500_000 } }, uncertainCount: 0, holds: { count: 0, amountMicro: 0, rows: [] }, staleSent: { count: 0, amountMicro: 0 } } },

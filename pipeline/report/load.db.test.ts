@@ -164,6 +164,34 @@ describe('the report on the five recorded feeds and a populated database', () =>
     expect(b.receipts.find((row) => row.ats === 'workable')).toMatchObject({ activeBoards: 1, neverHealthy: 0, oldestAgeHours: 9 });
   });
 
+  test('(b) source switches (D27a): every ats_terms row by name, all ON here; a source switched off adds ONE needs-a-human line (since when, the reason, the open postings on its boards) and the read still writes nothing', async () => {
+    const own = data(report.boards).switches;
+    expect(own.map((row) => row.ats)).toEqual(['ashby', 'greenhouse', 'lever', 'personio', 'recruitee', 'teamtailor', 'workable', 'workday']);
+    for (const row of own) expect(row).toEqual({ ats: row.ats, enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 });
+    expect(report.needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]); // none off: no line, no "fine" line either
+    expect(renderMarkdown(report)).toContain('| lever | on |');
+
+    await rig.session.query(`UPDATE ats_terms SET enabled = false, disabled_at = $1::timestamptz, disabled_reason = 'an employer asked to be removed' WHERE ats = 'lever'`, [iso(now, 3 * HOUR)]);
+    try {
+      const openOnLever = ((await rig.rows(`SELECT count(*)::int AS n FROM postings p JOIN boards b ON b.id = p.board_id WHERE b.ats = 'lever' AND p.lifecycle = 'open'`))[0] as { n: number }).n;
+      expect(openOnLever).toBeGreaterThan(0);
+      const quiet = await digestEverything(rig.session);
+      const switched = buildReport(await loadReportInput(rig.session, { now, monthlyCostEur: 3.5 }));
+      expect(await digestEverything(rig.session)).toEqual(quiet);
+      expect(data(switched.boards).switches.find((row) => row.ats === 'lever')).toEqual({ ats: 'lever', enabled: false, disabledAt: iso(now, 3 * HOUR), disabledReason: 'an employer asked to be removed', openPostings: openOnLever });
+      const lines = switched.needsHuman.filter((item) => item.code.startsWith('source_disabled'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ code: 'source_disabled:lever', state: 'attention', count: openOnLever });
+      expect(lines[0]?.text).toContain('an employer asked to be removed');
+      expect(lines[0]?.text).toContain('Source lever is switched off since');
+      expect(renderMarkdown(switched)).toContain('| lever | off |');
+      // the report reads the view (principle 6): a switched-off source can only lower the figure
+      expect(data(switched.postings).visibleNow).toBeLessThanOrEqual(data(report.postings).visibleNow);
+    } finally {
+      await rig.session.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'lever'`);
+    }
+  });
+
   test('(b) fetches: outcomes per source and day from the table, 429 by http_status, the oldest source silence', async () => {
     const f = data(report.fetches);
     const oracle = (await rig.rows(`SELECT count(*)::int AS n FROM fetches WHERE started_at >= $1 AND started_at < $2`, [input.window.start, input.window.end]))[0]?.n;

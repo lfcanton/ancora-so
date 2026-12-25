@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { buildReport } from './build.ts';
 import { fmtAge, fmtBytes, fmtInt, fmtUsd, renderMarkdown } from './render.ts';
-import { emptyInput, failedInput, input, quietInput } from './testing/inputs.ts';
+import { emptyInput, failedInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
 
 function reasons(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(reasons);
@@ -25,6 +25,19 @@ describe('renderMarkdown', () => {
 
   test('golden: an empty database (nothing drained, no model call, no boards)', async () => {
     await expect(renderMarkdown(buildReport(emptyInput()))).toMatchFileSnapshot('./testing/empty.golden.md');
+  });
+
+  test('golden: a busy week with one source switched off (D27a): the one new needs-a-human line and the switch table are the only difference from the busy golden', async () => {
+    await expect(renderMarkdown(buildReport(switchedOffInput()))).toMatchFileSnapshot('./testing/switched-off.golden.md');
+  });
+
+  test('the switched-off golden differs from the busy one only by the needs-a-human line and the switch table; a `|` in the reason cannot break the table', () => {
+    const busy = renderMarkdown(buildReport(input())).split('\n');
+    const off = renderMarkdown(buildReport(switchedOffInput())).split('\n');
+    const added = off.filter((line) => !busy.includes(line));
+    expect(added.filter((line) => !/source|Source|\| (ashby|greenhouse|lever|workday) \||Switch/.test(line))).toEqual([]);
+    expect(busy.filter((line) => !off.includes(line))).toEqual([]);
+    expect(off.join('\n')).toContain('| lever | off | 2026-12-27 08:30 UTC | an employer asked us to stop listing / their jobs | 41 |');
   });
 
   test('golden: sections that failed', async () => {

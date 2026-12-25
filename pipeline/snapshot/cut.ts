@@ -11,6 +11,7 @@
  * board) and the lifecycle of ids the previous generation already published; the tombstone query reads closed postings, which the view never holds.
  */
 import { RECEIPT_TTL_MS, KNOWN_ID_TTL_MS } from '../../lib/data/schema.ts';
+import { sourceEnabledSql } from '../core/sourceEnabledSql.ts';
 import {
   SnapshotError,
   type ClosedPosting,
@@ -232,7 +233,7 @@ export async function readCut(conn: Pick<SnapshotConn, 'query'>): Promise<Cut> {
         const out: CutBoard[] = [];
         for (const part of chunks([...new Set(ids)])) {
           for (const row of await query(
-            `SELECT id::text AS id, company_id::text AS company_id, ats, tier, ${iso('last_healthy_fetch_at')} AS last_healthy_fetch_at FROM boards WHERE company_id = ANY($1::bigint[])`,
+            `SELECT id::text AS id, company_id::text AS company_id, ats, tier, ${iso('last_healthy_fetch_at')} AS last_healthy_fetch_at FROM boards WHERE company_id = ANY($1::bigint[]) AND ${sourceEnabledSql('boards')}`,
             [part],
           )) {
             out.push({ id: text(row.id), companyId: text(row.company_id), ats: text(row.ats), tier: text(row.tier), lastHealthyFetchAt: nullableText(row.last_healthy_fetch_at) });
@@ -241,7 +242,7 @@ export async function readCut(conn: Pick<SnapshotConn, 'query'>): Promise<Cut> {
         return out;
       },
 
-      // Per source, from `boards` (the state at the cut) and the last 24 h of `fetches` (HTTP 429 answers). `host_permits` holds only the current parks, never a count.
+      // Per source that is ON (row D27a: a source that is switched off is not a source with boards to watch: it is absent, never listed with a cadence it does not have), from `boards` (the state at the cut) and the last 24 h of `fetches` (HTTP 429 answers). `host_permits` holds only the current parks, never a count.
       async health() {
         const rows = await query(
           `SELECT b.ats AS source,
@@ -252,6 +253,7 @@ export async function readCut(conn: Pick<SnapshotConn, 'query'>): Promise<Cut> {
              coalesce(sum(r.n), 0)::int AS count_429
            FROM boards b CROSS JOIN visibility_settings s
            LEFT JOIN LATERAL (SELECT count(*) AS n FROM fetches f WHERE f.board_id = b.id AND f.http_status = 429 AND f.started_at > jb_as_of() - interval '24 hours' AND f.started_at <= jb_as_of()) r ON true
+           WHERE ${sourceEnabledSql('b')}
            GROUP BY b.ats ORDER BY b.ats`,
         );
         return rows.map((row) => ({
@@ -272,7 +274,7 @@ export async function readCut(conn: Pick<SnapshotConn, 'query'>): Promise<Cut> {
           for (const row of await query(
             `SELECT p.id::text AS id, b.company_id::text AS company_id, co.name AS company_name, p.title_raw AS title, ${iso('p.closed_at')} AS closed_at
              FROM postings p JOIN boards b ON b.id = p.board_id JOIN companies co ON co.id = b.company_id
-             WHERE p.id = ANY($1::bigint[]) AND p.lifecycle = 'closed' AND ${CLOSED_WINDOW} AND NOT co.blocked
+             WHERE p.id = ANY($1::bigint[]) AND p.lifecycle = 'closed' AND ${CLOSED_WINDOW} AND NOT co.blocked AND ${sourceEnabledSql('b')}
              ORDER BY p.closed_at DESC, p.id`,
             [part],
           )) {
@@ -292,7 +294,7 @@ export async function readCut(conn: Pick<SnapshotConn, 'query'>): Promise<Cut> {
            JOIN visibility_settings s ON true
            JOIN classifications c ON c.posting_id = p.id AND c.version = a.version AND c.input_hash = p.input_hash AND c.status = 'classified'
            JOIN role_taxonomy rt ON rt.family = c.role_family AND rt.role = c.role AND rt.enabled
-           WHERE p.lifecycle = 'closed' AND ${CLOSED_WINDOW} AND c.role_confidence >= s.min_role_confidence AND NOT co.blocked AND NOT (p.id = ANY($1::bigint[]))`;
+           WHERE p.lifecycle = 'closed' AND ${CLOSED_WINDOW} AND c.role_confidence >= s.min_role_confidence AND NOT co.blocked AND ${sourceEnabledSql('b')} AND NOT (p.id = ANY($1::bigint[]))`;
         const total = Number((await query(`SELECT count(*)::int AS n FROM ${from}`, [[...new Set(excluded)]]))[0]?.n ?? 0);
         if (limit <= 0 || total === 0) return { rows: [], total };
         const rows = await query(

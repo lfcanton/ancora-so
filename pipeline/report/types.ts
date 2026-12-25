@@ -91,6 +91,14 @@ export interface OverdueRow {
   readonly n: number;
   readonly worstLateSeconds: number;
 }
+/** One row of `ats_terms` (row D27a): the per-source off switch. `openPostings` is read only for a source that is OFF: the open postings on its boards, which `visible_postings` hides while the switch is off (an upper bound of what was visible: the view's other conditions are not re-evaluated); 0 for a source that is on. */
+export interface SourceSwitchRow {
+  readonly ats: string;
+  readonly enabled: boolean;
+  readonly disabledAt: string | null;
+  readonly disabledReason: string | null;
+  readonly openPostings: number;
+}
 export interface BoardsRaw {
   readonly tiers: readonly BoardTierRow[];
   readonly unreachable: readonly UnreachableCountRow[];
@@ -99,6 +107,8 @@ export interface BoardsRaw {
   readonly overdue: readonly OverdueRow[];
   /** `visibility_settings.board_max_age`, in seconds: a board is overdue when its `next_due_at` is this much in the past. */
   readonly overdueAfterSeconds: number;
+  /** The switch of every source that has an `ats_terms` row, by name (row D27a). Empty when the table is empty. */
+  readonly switches: readonly SourceSwitchRow[];
 }
 
 export interface FetchRow {
@@ -274,6 +284,8 @@ export interface BoardsReport {
   readonly receipts: readonly ReceiptRow[];
   readonly unreachable: UnreachableReport;
   readonly overdue: { readonly total: number; readonly afterHours: number; readonly byTier: readonly (OverdueRow & { readonly worstLateHours: number })[] };
+  /** The switch state per source (row D27a), by name. */
+  readonly switches: readonly SourceSwitchRow[];
 }
 
 export interface OutcomeCounts {

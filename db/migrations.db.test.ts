@@ -63,7 +63,7 @@ const ARCHITECTURE_SECTION_3: Record<string, string[]> = {
   counters: ['day', 'kind', 'key', 'n'],
   model_spend: ['billed_usd', 'reserved_usd', 'calls'],
   geo_cities: ['geoname_id'],
-  ats_terms: ['ats', 'allow_summary', 'terms_checked_at', 'notes'],
+  ats_terms: ['ats', 'allow_summary', 'terms_checked_at', 'notes', 'enabled', 'disabled_at', 'disabled_reason'],
 };
 
 /** Tables the contracts imply beyond §3 (C1, C2, C3, C5, C6). */
@@ -1167,6 +1167,69 @@ describe('0014 workday_posted_raw on an empty and a populated database (D26d, W-
     expect(down).toContain('DROP COLUMN "ats_posted_raw_at"');
     const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0014_snapshot.json', import.meta.url), 'utf8'));
     expect(Object.keys(snapshot.tables['public.postings'].columns)).toEqual(expect.arrayContaining(['ats_posted_raw', 'ats_posted_raw_at']));
+    await client.end();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// D27a: 0015 source_switch (three columns and one check on ats_terms, and the view replaced with one more condition; no row changes)
+// ---------------------------------------------------------------------------------------------------------------
+describe('0015 source_switch on an empty and a populated database (D27a, J134 c)', () => {
+  const id15 = '0015_source_switch';
+  const previous = '0014_workday_posted_raw';
+
+  test('down: the three columns, the check and the new view condition go and every table and the view are byte for byte what they were; up again leaves every source ON', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, previous);
+    const signature = await schemaSignature(client, { singletons: false });
+    const viewBefore = (await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`)).rows[0].def as string;
+    await populate[previous](client);
+    const digests = await tableDigests(client);
+    await migrateTo(client, id15);
+    await client.query(`UPDATE ats_terms SET enabled = false, disabled_at = '2026-12-25T10:00:00Z', disabled_reason = 'terms question' WHERE ats = 'lever'`);
+    expect((await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`)).rows[0].def).toContain('COALESCE(t.enabled, true)');
+    const down = await migrateTo(client, previous);
+    expect(down.down).toEqual([id15]);
+    const columns = await client.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'ats_terms' AND column_name IN ('enabled', 'disabled_at', 'disabled_reason')`);
+    expect(columns.rows).toEqual([]);
+    expect((await client.query(`SELECT 1 FROM pg_constraint WHERE conname = 'ats_terms_enabled_check'`)).rows).toEqual([]);
+    expect(await schemaSignature(client, { singletons: false })).toBe(signature);
+    expect((await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`)).rows[0].def).toBe(viewBefore); // the 0003 text again
+    expect(await tableDigests(client)).toEqual(digests); // the terms rows are what they were (the switch state is the one thing the rollback loses)
+    await migrateTo(client, id15);
+    expect((await client.query(`SELECT ats, enabled, disabled_at, disabled_reason FROM ats_terms ORDER BY ats`)).rows).toEqual([
+      { ats: 'greenhouse', enabled: true, disabled_at: null, disabled_reason: null },
+      { ats: 'lever', enabled: true, disabled_at: null, disabled_reason: null },
+    ]);
+    await client.end();
+  });
+
+  test('up from empty: enabled is boolean NOT NULL default true, the two audit columns are nullable, the check is validated, the view has the same columns and one more condition, and the files and the snapshot carry it', async () => {
+    const { client } = await freshDatabase();
+    await migrateTo(client, 'latest');
+    const columns = await client.query(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'ats_terms' AND column_name IN ('enabled', 'disabled_at', 'disabled_reason') ORDER BY ordinal_position`);
+    expect(columns.rows).toEqual([
+      { column_name: 'enabled', data_type: 'boolean', is_nullable: 'NO', column_default: 'true' },
+      { column_name: 'disabled_at', data_type: 'timestamp with time zone', is_nullable: 'YES', column_default: null },
+      { column_name: 'disabled_reason', data_type: 'text', is_nullable: 'YES', column_default: null },
+    ]);
+    const constraint = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'ats_terms_enabled_check'`);
+    expect(constraint.rows).toEqual([{ convalidated: true }]);
+    const view = (await client.query(`SELECT pg_get_viewdef('visible_postings'::regclass) AS def`)).rows[0].def as string;
+    expect(view).toContain('AND COALESCE(t.enabled, true)');
+    expect(view.match(/enabled/g)?.length).toBe(2); // role_taxonomy's `rt.enabled` and the new condition: nothing else
+    const up = readFileSync(new URL('./migrations/0015_source_switch.sql', import.meta.url), 'utf8');
+    expect(up).toContain('ADD COLUMN "enabled" boolean DEFAULT true NOT NULL');
+    expect(up).toContain('CREATE OR REPLACE VIEW visible_postings');
+    expect(up).toContain('NO `ats_terms` row reads as ENABLED');
+    const down = readFileSync(new URL('./migrations/0015_source_switch.down.sql', import.meta.url), 'utf8');
+    expect(down).toContain('DROP COLUMN "enabled"');
+    expect(down.indexOf('CREATE OR REPLACE VIEW')).toBeLessThan(down.indexOf('DROP COLUMN')); // the view stops reading the column before the column goes
+    const snapshot = JSON.parse(readFileSync(new URL('./migrations/meta/0015_snapshot.json', import.meta.url), 'utf8'));
+    expect(Object.keys(snapshot.tables['public.ats_terms'].columns)).toEqual(['ats', 'allow_summary', 'terms_checked_at', 'notes', 'enabled', 'disabled_at', 'disabled_reason']);
+    expect(Object.keys(snapshot.tables['public.ats_terms'].checkConstraints)).toEqual(['ats_terms_enabled_check']);
+    const journal = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string }[] };
+    expect(journal.entries.at(-1)).toMatchObject({ idx: 15, tag: id15 });
     await client.end();
   });
 });

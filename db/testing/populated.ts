@@ -48,6 +48,8 @@ export const CHANGED_COLUMNS: Record<string, Record<string, string[]>> = {
   '0013_gold_excerpts': {},
   // 0014 adds two nullable columns (D26d, W-AC4): NULL everywhere; the digest of the rows before it has no such keys.
   '0014_workday_posted_raw': { postings: ['ats_posted_raw', 'ats_posted_raw_at'] },
+  // 0015 adds three columns to ats_terms (D27a): `enabled` true by default and the two audit columns NULL; the digest of the rows before it has no such keys. It also replaces the view (no table).
+  '0015_source_switch': { ats_terms: ['enabled', 'disabled_at', 'disabled_reason'] },
 };
 
 /** "Current" is derived (D1a-1): the classification at the version the pointer names. */
@@ -193,6 +195,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0012_model_spend_unattributed': (client) => populate['0011_purge_indexes'](client),
   // 0013 only added one empty table: the same rows again, so the next migration is shown to keep every row.
   '0013_gold_excerpts': (client) => populate['0012_model_spend_unattributed'](client),
+  // 0014 added two nullable columns: the same rows again, so the next migration is shown to keep every row.
+  '0014_workday_posted_raw': (client) => populate['0013_gold_excerpts'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -555,6 +559,28 @@ export const verify: Record<string, Verify> = {
     await expect(set('', '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
     await expect(set(' \u00a0\t', '2026-12-24T10:00:00Z')).rejects.toMatchObject({ code: '23514', constraint: 'postings_ats_posted_raw_check' });
     const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'postings_ats_posted_raw_check'`);
+    expect(validated.rows).toEqual([{ convalidated: true }]);
+  },
+  '0015_source_switch': async ({ client, before, after }) => {
+    // 0015 adds three columns to ats_terms and replaces the view: with the columns excluded (CHANGED_COLUMNS) every table is byte-for-byte what it was, and no table is new.
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    // Both terms rows survive with every old value; the switch reads ON for both (the default), with no time and no reason.
+    const rows = await client.query(`SELECT ats, allow_summary, notes, enabled, disabled_at, disabled_reason FROM ats_terms ORDER BY ats`);
+    expect(rows.rows).toEqual([
+      { ats: 'greenhouse', allow_summary: false, notes: 'seeded off', enabled: true, disabled_at: null, disabled_reason: null },
+      { ats: 'lever', allow_summary: true, notes: 'checked', enabled: true, disabled_at: null, disabled_reason: null },
+    ]);
+    // The view still shows what it showed (the populated postings sit on a board 1 week stale: none visible, as before) and has the same columns; a posting of a switched-off source is hidden.
+    expect((await client.query(`SELECT count(*)::int AS n FROM visible_postings`)).rows).toEqual([{ n: 0 }]);
+    // The rule is enforced from now on, by the check.
+    await expect(client.query(`UPDATE ats_terms SET enabled = false WHERE ats = 'lever'`)).rejects.toMatchObject({ code: '23514', constraint: 'ats_terms_enabled_check' });
+    await expect(client.query(`UPDATE ats_terms SET disabled_reason = 'x' WHERE ats = 'lever'`)).rejects.toMatchObject({ code: '23514', constraint: 'ats_terms_enabled_check' });
+    await client.query(`UPDATE ats_terms SET enabled = false, disabled_at = '2026-12-25T10:00:00Z', disabled_reason = 'terms question' WHERE ats = 'lever'`);
+    await client.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'lever'`);
+    const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'ats_terms_enabled_check'`);
     expect(validated.rows).toEqual([{ convalidated: true }]);
   },
 };

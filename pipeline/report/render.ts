@@ -124,6 +124,14 @@ export function renderMarkdown(report: WeeklyReport): string {
       out.push('', table(['Board', 'Source', 'Tier', 'Reasons', 'Failures in a row', 'Since a healthy fetch'], u.list.map((row) => [String(row.boardId), row.ats, row.tier, row.reasons.join(', '), fmtInt(row.consecutiveFailures), row.neverHealthy ? `${fmtAge(row.ageHours)} (never healthy: counted from creation)` : fmtAge(row.ageHours)])));
       if (u.listTruncated) out.push('', `Only the first ${u.list.length} are listed (oldest first, gone last); the counts above cover all of them.`);
     }
+    if (b.switches.length > 0) {
+      out.push(
+        '',
+        'Source switches (`npm run source`): a source that is off is not fetched and none of its postings is shown. "Open postings" counts the open postings on its boards, an upper bound of what was visible.',
+        '',
+        table(['Source', 'Switch', 'Since', 'Reason', 'Open postings hidden'], b.switches.map((row) => [row.ats, row.enabled ? 'on' : 'off', row.disabledAt === null ? '' : stamp(row.disabledAt), row.disabledReason ?? '', row.enabled ? '' : fmtInt(row.openPostings)])),
+      );
+    }
     out.push('', b.overdue.total === 0 ? `Overdue boards: none (a board is overdue when it is more than ${b.overdue.afterHours} h past its due time).` : `Overdue boards: ${fmtInt(b.overdue.total)} more than ${b.overdue.afterHours} h past their due time (${b.overdue.byTier.map((row) => `${row.n} ${row.tier}, worst ${row.worstLateHours} h late`).join('; ')}).`);
   }
 

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { buildReport, NO_COUNTERS, NO_COUNTERS_PREVIOUS, UNAVAILABLE } from './build.ts';
 import { DB_SIZE_LIMIT_BYTES } from './constants.ts';
 import type { RegionRow, Section, WeeklyReport } from './types.ts';
-import { boards, deepFreeze, emptyInput, engagement, failedInput, fetches, input, money, NOW, quietInput, WINDOW } from './testing/inputs.ts';
+import { boards, deepFreeze, emptyInput, engagement, failedInput, fetches, input, money, NOW, quietInput, switchedOffInput, WINDOW } from './testing/inputs.ts';
 
 const data = <T>(section: Section<T>): T => {
   if (section.status !== 'ok') throw new Error(`section failed: ${section.code}`);
@@ -223,6 +223,32 @@ describe('(f) needs a human', () => {
     const silent = buildReport(input({ fetches: { ok: true, data: { ...f, healthyLast24h: [{ ats: 'greenhouse', healthy: 24 }] } } })).needsHuman.find((item) => item.code === 'source_without_healthy_fetch_24h');
     expect(silent).toMatchObject({ state: 'attention', count: 1 });
     expect(silent?.text).toMatch(/lever/);
+  });
+
+  test('a source switched OFF (D27a): one attention line for it (since when, the reason as written, the open postings it hides), none for a source that is on, no "fine" line either; the other lines are the same as in the busy week', () => {
+    const report = buildReport(switchedOffInput());
+    const lines = report.needsHuman.filter((item) => item.code.startsWith('source_disabled'));
+    expect(lines).toEqual([{ code: 'source_disabled:lever', state: 'attention', count: 41, text: expect.stringContaining('Source lever is switched off since 2026-12-27 08:30 UTC: an employer asked us to stop listing | their jobs.') }]);
+    expect(lines[0]?.text).toContain('41 open postings on its boards');
+    // the rest of the list is exactly the busy week's, in the same order, with the new line after the other attention lines
+    const busy = buildReport(input()).needsHuman;
+    expect(report.needsHuman.filter((item) => !item.code.startsWith('source_disabled'))).toEqual(busy);
+    const attention = report.needsHuman.filter((item) => item.state === 'attention').map((item) => item.code);
+    expect(attention.at(-1)).toBe('source_disabled:lever');
+    expect(data(report.boards).switches.map((row) => [row.ats, row.enabled])).toEqual([['ashby', true], ['greenhouse', true], ['lever', false], ['workday', true]]);
+  });
+
+  test('every source on, or no ats_terms row at all: no source line and nothing else changes (the goldens do not move)', () => {
+    for (const source of [input(), quietInput(), emptyInput()]) {
+      expect(buildReport(source).needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]);
+      expect(data(buildReport(source).boards).switches).toEqual([]);
+    }
+    const allOn = input({ boards: { ok: true, data: { ...boards(), switches: [{ ats: 'lever', enabled: true, disabledAt: null, disabledReason: null, openPostings: 0 }] } } });
+    expect(buildReport(allOn).needsHuman).toEqual(buildReport(input()).needsHuman);
+  });
+
+  test('a boards section that failed leaves no source line (the questions it answers are already unchecked)', () => {
+    expect(buildReport(failedInput()).needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]);
   });
 
   test('a quiet week: nothing needs a human, and every check says so', () => {

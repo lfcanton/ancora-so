@@ -22,7 +22,8 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 - `migrations/NNNN_name.sql` + `NNNN_name.down.sql`: reviewable plain SQL. `0000_init.sql` is drizzle-kit output plus hand-written extensions (with a `migration_extensions` marker so the rollback drops only the extensions 0000 itself installed), triggers and the two single-row inserts; later migrations are generated, then edited into stages (backfill → add constraint `NOT VALID` → validate). `meta/` is drizzle-kit's snapshot, needed for the next `db:generate`.
 - `migrate.ts`: our runner. drizzle-kit's migrator has no rollback, so each migration runs in one transaction with its row in `schema_migrations`. Files must be contiguous from `0000`, one `down` per `up`.
 - "Current" classification is derived (0002): `classifications.version = active_policy_version.version`; activation and rollback are one UPDATE of the pointer row. There is no `is_current` column.
-- `visible_postings` (0003) is hand-written SQL, declared `.existing()` in `schema/visibility.ts` so drizzle-kit never touches it; `visibility_settings` is a normal table there.
+- `ats_terms` (`schema/atsTerms.ts`; `enabled`, `disabled_at`, `disabled_reason` and their one check from migration 0015, row D27a, J134 c): the per-source OFF switch. While `enabled` is false the claim, the shard plan and the cost model never take, plan or price a board of the source (`pipeline/claim/dueSql.ts`, `SOURCE_ENABLED_SQL`, inside the shared `DUE_WHERE_SQL`) and `visible_postings` hides every posting of it, at once and reversibly: no posting, board or tier is written, deleted or reset, and switching on shows the postings again with no refetch (the 8 h freshness rule still applies). Written only by `scripts/source.ts` (`npm run source -- list | disable <ats> --reason "<text>" | enable <ats>`), which also keeps the reason (at most 500 characters, required) as the audit trail. Rollback of 0015 replaces the view with the 0003 text and drops the check and the three columns; the switch state of a source that was off is lost and the source shows again.
+- `visible_postings` (0003, replaced by 0015) is hand-written SQL, declared `.existing()` in `schema/visibility.ts` so drizzle-kit never touches it; `visibility_settings` is a normal table there.
 - `inputHash.ts`: `postings.input_hash` (C6, plus the department).
 - `robots_cache` (migration 0004, `schema/robots.ts`): one row per host with its robots.txt body and 24 h expiry, read and written only by the robots gate (D3b).
 - `postings.ats_revision` (migration 0005, D7a): the feed's own change stamp, verbatim, of the revision whose content is stored (NULL when the feed has none). Not part of `input_hash`. It is what lets an index-then-detail adapter report an unchanged posting as presence only (`UnchangedPosting`), so the commit keeps its stored description; `loadKnownPostings` (`pipeline/commit`) reads it.
@@ -43,7 +44,7 @@ The pipeline's database (architecture §3). **Local only until L1**: nothing her
 
 ## The visibility rule: `visible_postings` (row D1b, migration 0003)
 
-The ONE rule (principle 6): the snapshot builder (D14a) reads postings only through this view. A posting is visible only if **all** hold (a missing row anywhere means invisible):
+The ONE rule (principle 6): the snapshot builder (D14a) reads postings only through this view. A posting is visible only if **all** hold (a missing row anywhere means invisible, with one exception: a source with no `ats_terms` row is on, see 7):
 
 1. `postings.lifecycle = 'open'`.
 2. Its **current** classification (`classifications.version = active_policy_version.version`, C6) has `status = 'classified'` and `input_hash` equal to the posting's current `input_hash` (an edited posting is hidden until reclassified). At most one row per posting by the unique `(posting_id, version)`.
@@ -51,6 +52,7 @@ The ONE rule (principle 6): the snapshot builder (D14a) reads postings only thro
 4. `role_confidence >= visibility_settings.min_role_confidence` (0.8; a NULL confidence fails).
 5. `boards.last_healthy_fetch_at > jb_as_of() - visibility_settings.board_max_age` (8 h, strictly younger).
 6. The board is `tier = 'active'` and not `blocked_by_robots` (C2), and the company is not `blocked`. Why `active` and not just "not gone": every visible posting comes from an active board (architecture §4.1), and the tier machine promotes a board to active in the same run a possibly-in-scope title is seen, so a `candidate`, `watching`, `dormant` or `gone` board has nothing in scope to show.
+7. The board's source is not switched off: `ats_terms.enabled` (migration 0015, row D27a) is true or the source has **no** `ats_terms` row. A missing row counts as ENABLED here, the opposite default of `allow_summary` (a missing row is the safe default for a summary, but switching a source off is an explicit act that writes a row: `npm run source -- disable <ats> --reason "..."`). The condition is `coalesce(t.enabled, true)` on the `LEFT JOIN ats_terms t ON t.ats = b.ats` the view already had, so it adds no join and no scan.
 
 **Thresholds, one place:** the single row of `visibility_settings` (`min_role_confidence`, `board_max_age`). `UPDATE` it and the view follows; no migration. `expires_at = verified_at + board_max_age`; the C1 zod schema still asserts 8 h, so changing it is a contract change too.
 
