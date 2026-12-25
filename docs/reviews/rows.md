@@ -8314,3 +8314,102 @@ No other must. The rest of the row is clean.
 ## Row CL1a (Lead acceptance, 2026-12-25)
 
 Built by Flash, short check by Sonnet 5.5 (`docs/briefs/check-row-cl1a.md`): BLOCKED on two musts (CI guard matched its own brief and a fake test path), ONE fix round by the same builder, accepted after the Lead read the guard step and the builder's guard run (236 pre-existing hits, all in the out-of-scope set of CL1b and the rewrite). Recruitee tests 587 passed; redacted fixtures changed only inside contact sentences; no other adapter's fixtures hold personal contacts. J159.
+
+## Row D14b-1 (Checker, 2026-12-25)
+
+Full check by Opus 5.5 (Codex has no quota and Gemini cannot open a session; the Builder was Sonnet 5.5, same family, so every probe below was rerun by the Checker with its own checker, and nothing was taken from the Builder's report, which was not in my brief). Dated by the clock: 2026-12-25 23:41 CET. Read-only on code. The row touches only `lib/data/schema.ts` (additions only, lines 579-752 and the inferred types), the new `lib/data/publication.test.ts`, and the new `pipeline/publish/` (`pack.ts`, `types.ts`, three tests, `testing/`). Nothing in `pipeline/snapshot/` and nothing in `tests/` changed. The modified `docs/playbook.md` in the working tree is not part of the row and was ignored, as the brief says. No network request was made.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint -- --max-warnings=0` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 293 files, 15,684 passed, 1 skipped (`pipeline/fields/rules.versioning.test.ts` passes) |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run test:db` (full, in the repo, own Postgres started and stopped by the runner) | 81 of 82 files, 1,761 of 1,763 tests pass, 1 skipped. The one failure is the known `pipeline/sources/cli.db.test.ts:95` (clock, backlog 259 a). `pack.db.test.ts` and `sizes.db.test.ts` pass |
+| Scratch copy outside the repo (no `.env*`), own Postgres cluster (`JB_PGDATA` at a short scratch path, only through `scripts/test-db.mjs`), my probe `zzcheck.db.test.ts` | 4 of 4 pass, run three times (see real data) |
+| Scratch pure probe `zzcheck.test.ts` (vitest in the copy) | 12 of 12 pass: the exact limits, re-home at real size, the core limit, and 5 seeded churns of 60 generations |
+| Cross-process: `tsx zzfp.ts <dumped real input>` three times (the third with the detail map reversed) | three byte-identical outputs (same SHA-256 for the core and the 7 packs, same names, same `bytes_gz`), at limits 4 and 400 |
+| Mutations: 8 runs of `pack.test.ts` + `publication.test.ts` on the scratch copy | 8 of 8 killed (table below) |
+| `sizes.db.test.ts` in the scratch copy with `SNAPSHOT_MEASUREMENTS` | 3 pass, 1 skipped (100,000, opt-in) |
+
+### Real-data results
+
+- **Real corpus (D10c, 939 real normalised postings swept with the real rules, 25 in the view, 25 published) and the five recorded feeds through the real runner (4 in the view, 4 published).** Each generation was packed with my own URL scheme, "uploaded" to a map, and read back by my own checker: gunzip, SHA-256 of the uncompressed bytes against the path and the pointer, `bytes_gz` against the real file length, `CoreBlob` and `PackBlob` parse. Then field by field: `results`, `receipts`, `companies`, `tombstones`, `health` and `known_ids` deep-equal the D14a blobs; every member's detail, from rolling or its pack, deep-equals the D14a detail and has the D14a details-index hash; every member is in `visible_postings`, and members + held out = view rows; each member's receipt board in the core is its real `postings.board_id`; every public read (`getResults`, `getJob` and `resolveOut` for every id, a departed id and an unknown id) through my own core adapter equals the same read through D14a's `loadSource`.
+- **Six-generation churn on the real corpus**, at limits 4 and 400: g1 is the first publish; g2 (same day) closes 2 postings, changes 2 details and lets one board go stale (3 more members leave as known ids); g3 (next UTC day) brings the board back (3 returning members) and changes a detail; g4 changes 6 details at once (over the small limit); g5 crashes after uploading its packs (the ledger learns the packs, nothing else); g6 (next day) reopens a closed posting. After every step: closed ids are tombstones and not indexed, departed ids are not indexed, no rolling member on a day already sealed is left unsealed, every pack except the last of a seal is full, no pack or rolling over the limit, no member lost or duplicated, and the Builder's `applyPlan` agrees with my own ledger, derived from the core and not from the plan. Line by line (limits 4): seals `size` 4/4/4/4/4/4/1, then none (rolling 2, kept 18), `size` 4/2, `size` 4/2, crash, `day` 4. At limits 400: `day` 25, none (rolling 2), `day` 6, none (rolling 6), crash, `day` 10 with 1 orphaned pack from the crash unreferenced. Planned operations equal 1 + uploaded packs every time.
+- **Determinism.** The packer is byte-identical across fresh processes on the same real input (above). Two DB runs of the same probe are NOT byte-identical, and I traced the cause: the real-corpus fixture (`pipeline/rollout/testing/db.ts` `insertPosting`) leaves `first_seen_at` to the database default `now()`, so the D14a input carries the wall clock (and the rows re-order by it). It even lands after the cut (`2026-12-25T22:29Z` against a cut of `2026-12-24T12:00Z`). This is a pre-existing fixture property, not the packer. It is a backlog candidate below.
+- **Sizes (measured by me, decimal bytes):**
+
+| Case | Members | Core raw | Core gz | Ratio | Rows gz | Packs (rows; gz each) | Pack ratio |
+|---|---|---|---|---|---|---|---|
+| Real corpus, first publish | 25 | 18,789 | 2,455 | 7.7 | 1,175 | 1 (25; 1,467) | 14.3 |
+| Real corpus, a day later, 5 changed details in rolling | 25 | 23,381 | 2,971 | 7.9 | 1,175 | none | — |
+| Real samples, first publish | 4 | 6,379 | 1,602 | 4.0 | 604 | 1 (4; 797) | 4.7 |
+| Synthetic 5,000 (uniform generator), first publish | 5,000 | 3,109,136 | 150,798 | 20.6 | 119,188 | 13 (200 to 400; 7,134 to 13,413) | 25.5 |
+| Synthetic 5,000, 400 changed details in rolling | 5,000 | 3,454,377 | 163,105 | 21.2 | 119,188 | none | — |
+
+  A real detail weighs about 920 B raw (4,590 B for 5 rolling details), less than the design's 2 KB assumption. **Extrapolation, judged:** the synthetic 20:1 ratio is not a fair basis, because the generator's rows are uniform; the only real ratio is 7.7:1 on 25 members, which is too small to be precise. My own estimate at 20,000 members: about 650 B raw per result row (the synthetic 622 B per member, backlog 236 b's 586 B) gives about 13 MB raw, plus at most 0.37 MB of rolling; at the real 7.7:1 that is about 1.7 MB gz, at a pessimistic 5:1 about 2.7 MB gz: under the 4,000,000 limit either way, and above 1 MB of transfer per cold load. At 5,000 members: about 0.4 to 0.65 MB gz. Any extrapolation that uses the synthetic ratio (about 0.6 MB at 20,000) understates the real core by about 3 times. The Builder's numbers were not given to me, so I cannot say which basis the Builder used; the Lead should check that the report quotes the real ratio for the extrapolation.
+
+### Exact limits and the crashed seal (my pure probe)
+
+- Real limits on the same sealed day: 400 rolling is no seal; 401 seals 400 + 1; 800 seals 400 + 400; 801 seals 400 + 400 + 1. Every case is verified by my checker.
+- Re-home at real size: 99 of 400 live (24.75 %) is re-homed; 100 of 400 (exactly 25 %) stays. 99 live + 301 rolling = 400 fits and is taken (rolling 400, no seal); + 302 does not fit, so the pack stays referenced and rolling is 302.
+- Core limit: a limit equal to the core's gzip size passes, one byte less is `core_too_large`. The default is 4,000,000. The pointer refuses `bytes_gz` 4,000,001 and accepts 4,000,000.
+- Five seeded churns of 60 generations, with packMax and rollingMax 6: arrivals, departures, detail changes, returning members with their old detail, day changes, 12 % of runs crashing after uploading a random prefix of their packs (the ledger learns only those), and the sweep run two publishes late. After every served run: every member is present once with its own detail; kept members really were unchanged and in an uploaded pack; re-homed packs were under 25 % by my own count; every sparse pack still referenced really did not fit; a pack reused as `alreadyUploaded` still exists with identical bytes; no ledger pack is ever uploaded again. No live member is lost after a crash.
+
+### Mutations (scratch copy; tests run: `pack.test.ts` + `publication.test.ts`, 120 tests)
+
+| Mutation | Killed by |
+|---|---|
+| M1 seal at `>=` 400 | 4 tests (incl. "exactly 400 rolling is not a seal") |
+| M2 re-home at exactly 25 % | 3 tests (incl. the strict 25 % case and the property test) |
+| M3 re-home ignores the rolling cap | 5 tests |
+| M4 gzip header not fixed (MTIME and OS byte) | 2 tests (the header assertions only; on this Mac the cross-process test alone would not catch it) |
+| M5 schema accepts a member with no index entry | 1 test |
+| O1 (mine) KEEP ignores the detail hash (a changed detail served from its old pack) | 4 tests incl. both property tests |
+| O2 (mine) a ledger row pointing at an unknown pack is kept instead of repaired | 1 test |
+| O3 (mine) re-home newest pack first | 1 test |
+
+None survives. O2 and O3 are each caught by a single test, which is enough but thin.
+
+### The Builder's nine resolved ambiguities, judged
+
+1. **`urlOf` injected**: right. The core must name its packs before they are uploaded, and a pure packer cannot ask Blob. That a Blob URL follows from the path alone is still unverified (S2b / D14b-5).
+2. **Pack size and `created_g` needed in D14b-2**: right. Re-home cannot be computed without the sealed size. `row-d14b-2.md` already adds `detail_count` and keeps `created_g`.
+3. **Re-home before seal**: right. This is the design's order (§4.4 rules 4 then 5), and it is what makes a re-home cost no extra write on a day change.
+4. **The first publish seals**: right. With no `lastSealDay` the day "differs". Above 400 it seals by size anyway (13 packs at 5,000, as §4.8 says).
+5. **Strict 25 %**: right ("under 25 %").
+6. **Decimal MB (4,000,000)**: right and conservative (stricter than 4 MiB).
+7. **Repair of unknown packs**: right, and it fails safe: the detail is republished from local bytes, never pointed at a pack the ledger does not hold as uploaded.
+8. **Detail hash recomputed like D14a**: right. Verified on real data against the D14a details index (`pack.db.test.ts` and my probe).
+9. **Pack order (created generation, then path)**: right. It is deterministic, and the design does not fix it.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-1-1 | should (grouped) | `pipeline/publish/pack.ts:67`, `:223`; `pipeline/publish/testing/ledger.ts:51` | Found only with synthetic inputs that no real run produces. (a) An unparseable `cutAt` throws a bare `RangeError` from `dayOf`, not `PublishError('invalid_input')`. (b) `deletesDue` is not checked, so a negative or fractional value gives a wrong `planned.total`. (c) The test reader `readPublication` does not check that the core's `generation` and `cut_at` equal the pointer's: W10a's reader must (AC-RD-2). |
+| D14b-1-2 | should | `pipeline/publish/pack.ts:152`, `:167`; design §4.1 | The core's bytes include each newly sealed pack's `bytes_gz`, and for an `alreadyUploaded` pack that is the size of the gzip recomputed this run, not the ledger's `bytesGz`. So a core that seals is named by a hash that depends on the zlib build, which contradicts the design's "the name does not depend on the zlib version" for cores. After a Node or zlib change between a crashed run and its retry, the core can also state a `bytes_gz` that differs from the uploaded file. Same machine and same Node give identical bytes (verified across 3 processes). No member is ever false, because the reader checks the uncompressed hash. Fix: use `existing.bytesGz` for reused packs, and state in C1 that a core name is stable only per zlib build. |
+| D14b-1-3 | should (cross-row, for D14b-4) | `pipeline/publish/pack.ts:152` | Reusing an `alreadyUploaded` pack trusts the ledger's `uploaded` state. If D14b-4's sweep deletes a blob before it marks its row, a crash between the two leaves a row that says `uploaded` for a missing file. A later identical seal (a retry) then references a missing pack: job pages fail closed (unavailable), never false. D14b-4 must mark the row non-uploaded before the `del`. |
+
+**No must.** Against every must in J117: the receipts come only from the core (the schema refuses a member whose board receipt is missing). Every member has exactly one index entry and no other id is indexed. Closed ids are tombstones and never indexed, and departed ids are never indexed (real churn and seeded churn). No detail is served from the wrong pack (every member's detail is compared after every step). The packer has no clock and no randomness, does not depend on map order, and is byte-identical across processes. Packs and rolling never exceed 400, with the exact limits tested. Nothing is lost or duplicated under seal, re-home or a crashed seal. The limits are 4,000,000 for the core and for the pointer. The schema refuses every inconsistent core in the brief's list (unused pack, index entry of a non-member, tombstone that is a member, missing receipt) and accepts the real generations. Production code imports only `node:zlib`, `lib/` and `pipeline/snapshot/` pure modules (no `pg`, Blob, Redis or network). The existing blob schemas and the W14 rules are unchanged (additions only). The D14a contract passes through a core adapter. No file outside scope changed. No gate failure comes from the row.
+
+### Candidate backlog lines
+
+- The real-corpus fixture's `first_seen_at` is the database's `now()` at insert (`pipeline/rollout/testing/db.ts`), so DB-level runs are not reproducible and `first_seen_at` lands after the cut. Pin it to the rig's clock.
+- `knownIdIndexSchema` caps `known_ids` at 5,000 (`lib/data/schema.ts:503`, pre-existing D14a). At 20,000 members, one large board going stale for a day could exceed it, and the core of a valid generation would then be refused. Decide the cap before scale.
+- A real-data size measurement at 500 or more members once the seed import runs, to replace the 25-member gzip ratio.
+
+### Checked and fine
+
+- The schema tables: 22 pointer rejects, 8 pack rejects, 26 core rejects, 5 core accepts, and the 400 / 401 rolling case. The URL rule (https, canonical, no credentials, no whitespace) accepts a Blob-shaped URL.
+- The gzip options are documented and fixed (level 9, memLevel 9, window 15, default strategy, MTIME 0, OS byte 3), and the names are the SHA-256 of the canonical uncompressed bytes.
+- The ledger changes: upserts only for new hashes or locations, `removed` exactly the non-members, `newPacks` exactly the uploads. `unreferencedPacks` equals the ledger packs not in the core.
+- The process rules: own Postgres per run (the repo's run and my scratch cluster were started and stopped by `test-db.mjs`). Another project's Postgres (`ancora-d12-full`) was left alone. No browser was used. My probes live only in the scratch copy.
+
+**Verdict: ACCEPTED** (no must; three shoulds to the backlog, D14b-1-3 into the D14b-4 brief).
+
+## Row D14b-1 (Lead acceptance, 2026-12-25)
+
+Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-1.md`): ACCEPTED with no musts (J117), no fix round. Gates: lint, typecheck, 15,684 unit tests, `test:db` all green but the known clock test (backlog 259 a); six-generation real-data churn, exact limits and determinism across processes checked; 8 mutations killed. Shoulds in backlog 263; J161. Measured: real core ratio about 7.7:1, 25 members 2.5 KB gz.

@@ -577,6 +577,181 @@ export const healthRecordSchema = z.strictObject({
 });
 
 // ---------------------------------------------------------------------------
+// Publication layout (D14b, J156): the reader pointer, the core and the detail packs
+// ---------------------------------------------------------------------------
+
+/** Format version of the pointer, the core and the packs. */
+export const PUBLICATION_VERSION = 1;
+/** The most details one sealed pack holds, and the most the core's `rolling` section holds (`docs/briefs/d14b-design.md` 4.4). */
+export const PACK_MAX = 400;
+export const ROLLING_MAX = 400;
+/** The most gzip bytes a core may weigh (decimal MB: 4 MB, as the design's own sizes are counted). Above it the publisher refuses the core (`core_too_large`). */
+export const CORE_MAX_GZ = 4_000_000;
+export const CORE_PATH_PREFIX = 's/v1/core/';
+export const PACK_PATH_PREFIX = 's/v1/pack/';
+
+const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** The absolute https URL of an immutable file: canonical, no credentials, no whitespace (the reader also checks its origin against an allow-list). */
+export const assetUrlSchema = z.string().min(1).max(2048).superRefine((value, ctx) => {
+  if (/[\s\u0000-\u001f\u007f\\]/.test(value)) {
+    ctx.addIssue({ code: 'custom', message: 'a url must not contain whitespace, control characters or backslashes' });
+    return;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    ctx.addIssue({ code: 'custom', message: 'a url must be absolute' });
+    return;
+  }
+  if (url.protocol !== 'https:' || url.hostname === '') {
+    ctx.addIssue({ code: 'custom', message: 'a url must be https with a hostname' });
+    return;
+  }
+  if (url.username !== '' || url.password !== '') {
+    ctx.addIssue({ code: 'custom', message: 'a url must not contain credentials' });
+    return;
+  }
+  if (url.href !== value) ctx.addIssue({ code: 'custom', message: 'a url must be canonical' });
+});
+
+const gzBytesSchema = z.number().int().positive();
+
+/** A reference to an immutable gzip file: the path is `{prefix}{sha256}.json.gz`, the SHA-256 is that of the canonical UNCOMPRESSED bytes. */
+function fileRefSchema(prefix: string, maxGz: number) {
+  return z
+    .strictObject({
+      path: z.string().min(1),
+      url: assetUrlSchema,
+      sha256: sha256Schema,
+      bytes_gz: gzBytesSchema.max(maxGz),
+    })
+    .superRefine((ref, ctx) => {
+      if (ref.path !== `${prefix}${ref.sha256}.json.gz`) {
+        ctx.addIssue({ code: 'custom', path: ['path'], message: `path must be "${prefix}{sha256}.json.gz"` });
+      }
+    });
+}
+
+export const coreRefSchema = fileRefSchema(CORE_PATH_PREFIX, CORE_MAX_GZ);
+export const packRefSchema = fileRefSchema(PACK_PATH_PREFIX, CORE_MAX_GZ);
+
+/** The reader pointer (the value of the Redis key `snapshot:current`): a few hundred bytes that name the one core of the served generation. */
+export const pointerSchema = z.strictObject({
+  v: z.literal(PUBLICATION_VERSION),
+  generation: z.number().int().nonnegative(),
+  cut_at: isoDateTimeSchema,
+  taxonomy_revision: z.string().min(1),
+  core: coreRefSchema,
+});
+
+/** A sealed pack: up to `PACK_MAX` details, keyed by member id. The pack hash covers every detail, so no per-detail hash is shipped. */
+export function createPackBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
+  return z
+    .strictObject({
+      v: z.literal(PUBLICATION_VERSION),
+      details: z.record(z.string().min(1), createDetailBlobSchema(taxonomy)),
+    })
+    .superRefine((pack, ctx) => {
+      const entries = Object.entries(pack.details);
+      if (entries.length === 0) ctx.addIssue({ code: 'custom', path: ['details'], message: 'a pack holds at least one detail' });
+      if (entries.length > PACK_MAX) ctx.addIssue({ code: 'custom', path: ['details'], message: `a pack holds at most ${PACK_MAX} details` });
+      for (const [id, detail] of entries) {
+        if (detail.id !== id) ctx.addIssue({ code: 'custom', path: ['details', id, 'id'], message: `the detail under "${id}" has id "${detail.id}"` });
+      }
+    });
+}
+
+export const packBlobSchema = createPackBlobSchema();
+
+/**
+ * The core: everything a request needs except the details of postings nobody asked for. ONE immutable file per generation. `details.index[id]` is a position in
+ * `details.packs`, or -1 for the detail in `details.rolling` (the details changed or added since the last seal). Every result member has exactly one entry; `rolling` holds
+ * exactly the -1 ids; every listed pack is used by at least one member. A closed or departed id is in the tombstones or the known ids, never a member.
+ */
+export function createCoreBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
+  return z
+    .strictObject({
+      v: z.literal(PUBLICATION_VERSION),
+      generation: z.number().int().nonnegative(),
+      cut_at: isoDateTimeSchema,
+      taxonomy_revision: z.string().min(1),
+      results: createResultsBlobSchema(taxonomy),
+      receipts: receiptsSchema,
+      companies: companyBlobSchema,
+      tombstones: tombstoneBlobSchema,
+      health: healthRecordSchema,
+      known_ids: knownIdIndexSchema,
+      details: z.strictObject({
+        packs: z.array(packRefSchema),
+        index: z.record(z.string().min(1), z.number().int().min(-1)),
+        rolling: z.record(z.string().min(1), createDetailBlobSchema(taxonomy)),
+      }),
+    })
+    .superRefine((core, ctx) => {
+      if (core.taxonomy_revision !== taxonomy.revision) {
+        ctx.addIssue({ code: 'custom', path: ['taxonomy_revision'], message: `taxonomy_revision must equal "${taxonomy.revision}"` });
+      }
+      const members = new Set<string>();
+      core.results.rows.forEach((row, position) => {
+        if (members.has(row.id)) ctx.addIssue({ code: 'custom', path: ['results', 'rows', position, 'id'], message: `duplicate member id ${row.id}` });
+        members.add(row.id);
+      });
+
+      // Receipts: every member names a board and that board's receipt is in this core.
+      const receiptMembers = core.results.receipts_index.members;
+      for (const id of members) {
+        const board = receiptMembers[id];
+        if (board === undefined) ctx.addIssue({ code: 'custom', path: ['results', 'receipts_index', 'members', id], message: `member ${id} has no board in the receipts index` });
+        else if (core.receipts.boards[board] === undefined) ctx.addIssue({ code: 'custom', path: ['receipts', 'boards', board], message: `the receipt of board ${board} (member ${id}) is not in the core` });
+      }
+      for (const id of Object.keys(receiptMembers)) {
+        if (!members.has(id)) ctx.addIssue({ code: 'custom', path: ['results', 'receipts_index', 'members', id], message: `receipts index names ${id}, which is not a member` });
+      }
+
+      // The details index: exactly one entry per member, no other id, positions inside `packs`, `rolling` is exactly the -1 ids, every pack is used.
+      const { packs, index, rolling } = core.details;
+      const used = new Set<number>();
+      for (const [id, position] of Object.entries(index)) {
+        if (!members.has(id)) ctx.addIssue({ code: 'custom', path: ['details', 'index', id], message: `${id} is indexed but is not a member` });
+        if (position >= packs.length) ctx.addIssue({ code: 'custom', path: ['details', 'index', id], message: `position ${position} is outside the ${packs.length} packs` });
+        else if (position >= 0) used.add(position);
+        else if (rolling[id] === undefined) ctx.addIssue({ code: 'custom', path: ['details', 'rolling', id], message: `${id} is marked rolling and has no detail in rolling` });
+      }
+      for (const id of members) {
+        if (index[id] === undefined) ctx.addIssue({ code: 'custom', path: ['details', 'index', id], message: `member ${id} has no details index entry` });
+      }
+      for (const [id, detail] of Object.entries(rolling)) {
+        if (index[id] !== -1) ctx.addIssue({ code: 'custom', path: ['details', 'rolling', id], message: `${id} is in rolling but its index entry is not -1` });
+        if (detail.id !== id) ctx.addIssue({ code: 'custom', path: ['details', 'rolling', id, 'id'], message: `the detail under "${id}" has id "${detail.id}"` });
+      }
+      if (Object.keys(rolling).length > ROLLING_MAX) ctx.addIssue({ code: 'custom', path: ['details', 'rolling'], message: `rolling holds at most ${ROLLING_MAX} details` });
+      const seenPaths = new Set<string>();
+      packs.forEach((pack, position) => {
+        if (seenPaths.has(pack.path)) ctx.addIssue({ code: 'custom', path: ['details', 'packs', position, 'path'], message: `duplicate pack ${pack.path}` });
+        seenPaths.add(pack.path);
+        if (!used.has(position)) ctx.addIssue({ code: 'custom', path: ['details', 'packs', position], message: `pack ${position} is used by no member` });
+      });
+
+      // A closed or departed id is never a member (and so never indexed).
+      core.tombstones.entries.forEach((entry, position) => {
+        if (members.has(entry.id)) ctx.addIssue({ code: 'custom', path: ['tombstones', 'entries', position, 'id'], message: `tombstone ${entry.id} is also a member` });
+      });
+      const cutMs = Date.parse(core.cut_at);
+      core.known_ids.forEach((entry, position) => {
+        if (members.has(entry.id)) ctx.addIssue({ code: 'custom', path: ['known_ids', position, 'id'], message: `known id ${entry.id} is also a member` });
+        const leftMs = Date.parse(entry.left_at);
+        if (!Number.isFinite(cutMs) || !Number.isFinite(leftMs)) return;
+        if (leftMs > cutMs) ctx.addIssue({ code: 'custom', path: ['known_ids', position, 'left_at'], message: 'left_at must not be after cut_at' });
+        else if (cutMs - leftMs > KNOWN_ID_TTL_MS) ctx.addIssue({ code: 'custom', path: ['known_ids', position, 'left_at'], message: `left_at must be within ${KNOWN_ID_TTL_DAYS} days of cut_at` });
+      });
+    });
+}
+
+export const coreBlobSchema = createCoreBlobSchema();
+
+// ---------------------------------------------------------------------------
 // Inferred types
 // ---------------------------------------------------------------------------
 
@@ -603,5 +778,11 @@ export type AssetPointer = z.infer<typeof assetPointerSchema>;
 export type ManifestPointer = z.infer<typeof manifestPointerSchema>;
 export type KnownIdEntry = z.infer<typeof knownIdEntrySchema>;
 export type Manifest = z.infer<typeof manifestSchema>;
+export type KnownIdIndex = z.infer<typeof knownIdIndexSchema>;
+export type CoreRef = z.infer<typeof coreRefSchema>;
+export type PackRef = z.infer<typeof packRefSchema>;
+export type Pointer = z.infer<typeof pointerSchema>;
+export type PackBlob = z.infer<typeof packBlobSchema>;
+export type CoreBlob = z.infer<typeof coreBlobSchema>;
 export type SourceHealth = z.infer<typeof sourceHealthSchema>;
 export type HealthRecord = z.infer<typeof healthRecordSchema>;
