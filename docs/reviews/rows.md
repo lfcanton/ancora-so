@@ -7849,3 +7849,112 @@ No must.
 **Accepted by the Lead under J117 and J140** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 11:00 to 13:00 UTC (approximate).
 
 **Built (cleanup of eleven triaged shoulds):** the report no longer calls a switched-off source overdue (one line "switched off ... N boards paused"); `--reason` refuses line breaks, control and zero-width characters; the fleet guard counts only boards that were once healthy (a never-healthy wrong-slug batch no longer opens or dilutes a hold, and a never-healthy board is never held); report statement limit as named constants (40 healthy, 7 sections, 47 maximum); the "exactly 500" test tests 500 and 501; wording ("looked at within 48 h", "1 day"); Teamtailor's 404 title must be the one `<title>` element; a future posted date (more than the observation day plus one) reads "Not stated" (shared `pipeline/adapters/common/postedDate.ts`, applied to Workable and Teamtailor); seed import takes `tenantOf` from the Workday adapter, dry run says `wouldCreate`, `lock_timeout` 2 s per company transaction; READMEs. Full `test:db` 1,735 green, 26 mutations, 25 caught by their item's own tests and 1 by the Teamtailor e2e. **Not built:** the grouped should D27c-1 (backlog 255).
+
+## Row D28a (Checker, 2026-12-25)
+
+Fresh full check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, same family, so every probe below was rerun by me and nothing was taken from the Builder's report). Read-only on code. No network request. Own Postgres only (`JB_PGDATA=/tmp/jbchk-pg`, PID 22146, stopped by its own PID at the end); the repo's `.pgdata` server was not running and was not touched.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 286 files, 14,503 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run db:generate` | "No schema changes"; `db/migrations` unchanged |
+| `JB_PGDATA=/tmp/jbchk-pg npm run test:db` (FULL) | 76 files, 1,739 passed, exit 0; none of the known flakes appeared |
+| `tsx` probes outside the repo (real captures through the real `guardedFetch` rig, `classifyFetch`, `validatePostings`, `normalizePosting`, `classifyFields` with the real `cities.tsv`) | see below |
+| A scratch end-to-end on my Postgres (real `loadKnownPostings`, `commitObservation`, `visible_postings`, own SQL) | see below |
+| 42 mutations on a scratch copy outside the repo, each run against its tests | 40 killed, 2 survivors explained below |
+
+### Real-data results
+
+- **Feed** (`list.sample.json` with every header of `list.headers.txt`): healthy, 2 postings. It took exactly one request, to `https://workwithus.pinpointhq.com/postings.json`, with `redirect: manual` at fetch level (the guard's `none`) and only `accept` and our User-Agent. A second poll after a `set-cookie` answer sent no cookie.
+- **Field by field against the raw JSON** (both postings):
+  - `externalId` is the posting `id` (`610925`, `642185`), not `job.id`.
+  - `url` and `applyUrl` are the posting `url`; `titleRaw` is verbatim, and `cleanTitle` leaves both real titles unchanged (2 titles prove nothing).
+  - `locationRaw` is `London` (the name `Remote` is dropped) and `Washington, DC, United States` (city plus country; province `Maryland` not read). The field rules read GB and US/admin DC, both from the city index.
+  - `workplaceRaw` is `remote`, which becomes remote 0.95 structured. `employmentTypeRaw` is `Full Time`, which becomes full_time.
+  - `departmentRaw` is the department name, `teamRaw` null, `requisitionId` `PIN-0415` / `PIN-0420`.
+  - Salary and `salaryRaw` are null (`compensation_visible: false`). `postedAt` is null with precision `unknown`, `revision` null.
+  - The description is the four parts in order (indices 0, 2020, 3604, 5149), each label above its part, 7,542 and 5,702 characters.
+- **`reporting_to`.** A synthetic marker value in `reporting_to` appears in no `FetchResult`, no normalized posting, no `postings` row and no `fetches` row (own SQL over `row_to_json`). The real role words do appear, but only because the employer's own description says "I'm Samantha, Head of Technical Success". That is description text, the same for every adapter.
+- **Commit path** (own SQL):
+  - Poll 1 inserts 2 open rows with the values above; `ats_posted_at` and `ats_posted_raw` are null.
+  - Poll 2 of the same feed: every column identical except `last_seen_at`.
+  - Removing `642185`: missing, miss 1, hidden; then closed, miss 2; then back open on return.
+  - An edited `benefits` moves both `desc_hash` and `input_hash`.
+- **`data: []` after a non-empty run is protected.** At h+6 and h+9 it is `suspect_drop_to_zero`: nothing is missed, both postings stay open and visible, and the receipt does not advance. At h+12 it is accepted (3 observations over 6 h): both go missing and hidden. At h+13 it is healthy and both are closed. This is C2 as written.
+- **404 on a controlled clock:**
+  - The real page with its real headers is `not_found_definitive`. `not_found_count` is 1 at h+1 and still 1 at h+12; at h+25 (24 h after the first) it reaches 2 and the tier is `gone`.
+  - The same page without `x-pinpoint-version` and `x-request-id` is `not_found_unconfirmed` at h+1, h+26 and h+52. `not_found_count` stays 0, tier stays active, and only `consecutive_failures` moves.
+- **Robots.** The recorded tenant file allows `/postings.json`; through the real gate (the Builder's test, re-read), `Disallow: /postings.json`, `/` and `/postings` each give `robots_blocked` with no feed request.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D28a-1 | should (pre-existing, shared; Lead may promote) | `pipeline/adapters/pinpoint/posting.ts:74`, `pipeline/core/classifyFetch.ts:280` | **A one-posting board whose `deadline_at` passes keeps that posting visible for hours after the deadline.** The adapter drops it correctly, but the board's count falls 1 to 0, so the shared suspect rule holds it (`suspect_drop_to_zero`, no misses). Measured on my database: deadline 14:30, still visible at 15:00 and 18:00, hidden only at 21:00, about 6.5 h after it closed. The same happens when a deadline drop is a large drop (at least 4 postings, more than half gone). The adapter knows the job is closed (`skippedByAdapter`), but the classifier compares only listed postings. A small employer with one job and a deadline is a realistic real-run case. It is the rule decision 5 asked for ("the normal closing rule applies"), and Recruitee's `close_at` (`listed: false`, D8c) has the same behaviour, so it is not a regression of this row. Two possible fixes, both shared: let the suspect comparison count adapter-skipped closed postings as present (`classifyFetch.ts`), or store the closing instant so `visible_postings` hides at it. The second also closes the smaller gap between a deadline and the next poll. |
+| D28a-2 | should | `pipeline/adapters/pinpoint/` (no `endToEnd.db.test.ts`) | **No Postgres end-to-end test for Pinpoint.** Workable (D26a) and Teamtailor (D26b) each have `endToEnd.db.test.ts`; this row's brief did not ask for one, so this is a brief gap, not a Builder deviation. The commit path, the empty-after-non-empty hold, the 404 to `gone` timing and the deadline behaviour above are proved only by my scratch run, not by a test in the repo. |
+| D28a-3 | should (grouped: synthetic inputs no real run has produced) | see items | (a) ids `"7"` and `" 7"` are two postings (`parse.ts:154` checks blank and exact uniqueness, not trimmed uniqueness). (b) A visible compensation of `0`–`0` is emitted as `salary {0,0}` (`posting.ts:59`); the field rules drop it, but no test pins that. (c) The `finalUrl === url` part of the 404 probe (`adapter.ts:81`) cannot fail with `redirect: 'none'`, and removing it survives every test (belt and braces, unreachable). (d) A posting `url` with `:443` or an upper-case host is accepted and stored verbatim (same origin, so harmless). (e) `deadline_at: ""` fails the whole board as `schema_changed` (`parse.ts:205`, the Lead's strict rule): one tenant writing a blank string would fail that board until fixed. (f) A 1 MB title fails the whole board (`validation_failed`), as for the siblings. (g) An office label as `location.name` reads "Paris, Head Office"; the parser keeps Paris/FR. This is documented and unverified. |
+
+No must.
+
+### Checked and fine
+
+- **Decision 1.**
+  - The registry row is not index-then-detail and `hostsFor` gives `{slug}.pinpointhq.com`; `[]` for a reserved label.
+  - `SLUG_PATTERN` is a DNS label that refuses `www`, `developers`, `help`, `api`, `app` and `admin`, case, `_`, `.` and 64 characters.
+  - The preconditions throw. The seed row is dated 2026-12-25 with `allow_summary` false, cites §2.1e and J139, notes the missing posting date, and is idempotent. The importer accepts a Pinpoint board, and refuses it by name when the terms row is gone.
+  - The cost row equals Recruitee's (robots plus one request, then one; `private`, no re-stamp); the reasoning is sound.
+  - No enum and no migration changed.
+  - Every list of the ATS sources (registry, runner, CLI, report, schema and reference tests) gains `pinpoint` and loses nothing.
+  - The neutrality floor is 74, the real count of adapter source files.
+  - Freshness has no Pinpoint method; Workable and Teamtailor have none either.
+- **Decision 2.**
+  - Exactly one request a poll and the exact URL; 301, 302, 307 and 308 are `unexpected_status` with one call.
+  - 429 is classified with and without `Retry-After` (one call). 500 makes one call; 503 makes 3 calls, which is the shared C3 retry ladder of `guardedFetch` and the same for every adapter, not an adapter retry. 403 is `unexpected_status`, 410 `not_found_unconfirmed`.
+  - The body cap is 16 MiB, explained by the arithmetic of 11 KB a posting at the real size. `MAX_POSTINGS` is 1,000: exactly 1,000 is healthy, 1,001 is `schema_changed` with nothing stored. Both are pinned by tests. My judgement: sensible figures for a source whose largest seen user has 33 roles. Silent truncation stays undetectable, as the Builder says.
+- **Decision 3.**
+  - The content type is matched by exact token with a UTF-8 or absent charset. `text/html`, `iso-8859-1`, a list, `vnd.api+json` and no header are all `body_malformed`.
+  - An HTML 200, truncated JSON and an empty body are malformed. A bare array, `null`, `data` missing, `{}` or `null` are `schema_changed`.
+  - `data: []` and unknown top-level keys are healthy (the lifecycle hold above decides what an empty board means).
+  - A missing, blank, numeric or duplicate id and a missing or non-string title are `schema_changed` with a path.
+  - URL rules: `http`, another tenant, another host, a suffix host, user-info, a non-default port, a relative URL and `javascript:` are all refused.
+- **Decision 4.**
+  - The rule holds on the real page: the title appears once, inside the one `<title>`.
+  - Each condition flips the verdict alone: no version header, no headers, a non-UUID request id, no title, the title twice, the title only in an `<h1>`, a commented-out title, a title with an attribute, 410, 403, a JSON type, a near-miss type, a body over 20,000 characters, and a body under 20,000 characters but over 20,000 bytes.
+  - An upper-case `<TITLE>` passes; that is fine.
+  - What a forger needs, as the Builder writes it: the very URL, `text/html`, the vendor's title, `x-pinpoint-version`, a UUID. It is honest that this proves "Pinpoint's stack answered", not "this tenant is gone". The D27b fleet guard covers a source-wide route change.
+- **Decision 5.**
+  - `Remote` is never a location, in any case, with or without a city; it falls to null when there is no city.
+  - Only the work-mode value `remote` is mapped. `hybrid`, `onsite`, `on_site`, `in_office`, `constructor`, `__proto__`, blank and null are all null (no guessed default).
+  - Employment uses the label first and the code as fallback; both seen values give full_time. Part Time, Contract and Internship map; Fixed Term is null.
+  - Salary needs `visible === true`, an amount, a 3-letter upper-case currency and an exact period (`yearly` and `gbp` give none, min above max gives none, the text is never parsed).
+  - Deadlines: one at exactly now, or before, is dropped; now+1 ms is kept; offsets are honoured; a date-only, zoneless, impossible (Feb 30), colon-less, numeric or blank deadline is `schema_changed`. `postedAt` is never set.
+  - A 300 KB description is cut to 100,000 characters; a markup-only description is `''`; all four parts null is `schema_changed`; a label with an empty body is dropped.
+- **Decisions 6 and 7.** The fixtures README separates the real captures from the marked synthetic ones, and the real fixtures are byte-identical to `docs/briefs/row-d28a-samples/`. JSON lives only under `fixtures/`, and the presence assertions are in place.
+- **Mutations caught (40 of 42).**
+  - 404 rule: version header, UUID, title element, title once, byte limit, 410, media type.
+  - Fetch and parse: redirect `follow`, body cap default, content type, duplicate id, host check, `MAX_POSTINGS` off and plus one, all-null description.
+  - Deadline: `>=`, deadline ignored, malformed accepted.
+  - Mapping: `Remote` kept, `hybrid` guessed, salary without `visible`, `postedAt` from the deadline, `reporting_to` into the department, `reporting_to` into the description, city only, employment code first, `externalId` from the requisition, description order, labels dropped, cut removed.
+  - Registry and runner: reserved slugs, host precondition, index-then-detail true, `hostsFor` reserved, cost plus one request.
+  - Seed (database): terms date, the no-date note, `pinpoint` out of `SEEDED_SOURCES`.
+- **The two survivors.** `finalUrl` is D28a-3 c. "`reporting_to` as `teamRaw`" was an equivalent mutant (the parser never reads that key, so the stronger department and description mutants replaced it, and both were killed).
+- **Clean-up.**
+  - No live process of mine; PID 22146 was stopped by its own identity.
+  - `/tmp/jbchk` and `/tmp/jbchk-pg` were removed.
+  - The scratch copy picked up `.env.local` through `rsync`. I deleted it unread at once, and it is gone with the copy.
+  - `git status` shows the same paths as at the start, plus this file.
+
+### Verdict
+
+**ACCEPTED.** No must under J117. Real data gives every field true or "Not stated", one polite request, a protected empty board, a `gone` only with the vendor's marks and 24 h, and no person data stored. Every gate is green and the guards' tests fail when the guards are broken. D28a-1 is the one finding the Lead should read first: a known-closed job stays visible about 6.5 h on a one-job board. It is shared with Recruitee and is a candidate for a J decision. D28a-2 and D28a-3 go to the backlog.
+
+## Row D28a (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J141** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 13:00 to 15:00 UTC (approximate).
+
+**Built:** `pipeline/adapters/pinpoint/` (one request per poll to `https://{slug}.pinpointhq.com/postings.json`, no redirect followed, no cookies, strict JSON parse, 16 MiB body cap, `MAX_POSTINGS` 1,000, a definitive 404 only with the vendor `<title>`, `x-pinpoint-version` and a UUID `x-request-id`; `postedAt` always unknown; `reporting_to` never stored; a posting whose `deadline_at` has passed is not emitted; `location.name` of `Remote` is a work mode, not a place; salary only when visible and structured), the `pinpoint` `ats_terms` row (`allow_summary` false), the cost row and the registry entry (reserved labels `www`, `developers`, `help`, `api`, `app`, `admin` refused as slugs). Full `test:db` 1,739 green; 42 mutations, 40 caught, 2 equivalent or unreachable. **Not built / unproven:** large boards and paging, several postings of one job (not grouped, D9 clustering), custom domains, a disabled careers site's answer, work modes other than `remote`, a filled compensation, a closed job, conditional GET. **Lead call on D28a-1:** the shared suspect-drop-to-zero rule keeps the last posting of a one-job board visible for about 6.5 h after its `deadline_at` passes (the same as Recruitee's `close_at`; a shared-rule behaviour, not a regression): kept as a should (backlog 256), not a must, because a deadline-passed job's page still exists and the hold is at most one retention window; the founder may prefer a stricter rule (morning batch).

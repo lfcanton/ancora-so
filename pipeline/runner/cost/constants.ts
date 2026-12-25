@@ -106,6 +106,16 @@ const TEAMTAILOR_FIRST_REQUESTS = 1 + TEAMTAILOR_MAX_PAGES;
 const TEAMTAILOR_REPEAT_PAGES = 3;
 const TEAMTAILOR_REPEAT_REQUESTS = TEAMTAILOR_REPEAT_PAGES + 1; // + the confirming request
 
+/**
+ * Pinpoint (`adapters/pinpoint/adapter.ts`, D28a): the whole board is ONE request (`indexThenDetail` false; the feed has no paging, no detail route and no change stamp: the adapter calls `guardedFetch` exactly once),
+ * so the single-request numbers apply unchanged: FIRST POLL the robots.txt read plus the feed (2 requests), REPEAT POLL the feed alone (1). They come from the capture, not from the body cap: the one real feed
+ * is 22,573 bytes (2 postings, about 11 KB each) and its server time was 0.14 s (`x-runtime`), well under the cost model's assumed 1 s a request; the 16 MiB body cap and the 1,000-posting cap bound the BYTES of a
+ * large board, which this model does not price (it prices requests, and a body that would take longer is a failure by the request deadline, not a planning figure). No `restampPollMs`: nothing in the feed can mark
+ * every posting as changed (a full body is read every poll). One host per company (`{company}.pinpointhq.com`): `private`. UNVERIFIED: the time of a large real board.
+ */
+const PINPOINT_FIRST_REQUESTS = SINGLE_REQUEST_FIRST;
+const PINPOINT_REPEAT_REQUESTS = SINGLE_REQUEST_REPEAT;
+
 const feed = (requests: number): number => requests * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
 
 export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Object.freeze({
@@ -122,6 +132,7 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
   },
   workable: { firstPollMs: feed(WORKABLE_FIRST_REQUESTS), repeatPollMs: feed(WORKABLE_REPEAT_REQUESTS), restampPollMs: feed(WORKABLE_FIRST_REQUESTS), hostModel: 'shared' },
   teamtailor: { firstPollMs: feed(TEAMTAILOR_FIRST_REQUESTS), repeatPollMs: feed(TEAMTAILOR_REPEAT_REQUESTS), hostModel: 'private' },
+  pinpoint: { firstPollMs: feed(PINPOINT_FIRST_REQUESTS), repeatPollMs: feed(PINPOINT_REPEAT_REQUESTS), hostModel: 'private' },
 });
 
 /** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */

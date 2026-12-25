@@ -12,8 +12,8 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The eight sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor'] as const;
+/** The nine sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b), Pinpoint in S3j (§2.1e, J139, D28a). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint'] as const;
 
 const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
 
@@ -45,12 +45,21 @@ export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: st
       'each tenant edits its own file (a named bot is already blocked there), so the per-host robots gate decides every request; whether a summary counts as ai-input is unverified. ' +
       'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; ats_terms.allow_summary only switches the summary text, so the whole source is switched off by taking its boards to tier gone or out of the registry.',
   },
+  // Pinpoint (S3j-1, J139, row D28a): Unclear, LOW risk, eligible. The feed has no posting date at all.
+  pinpoint: {
+    termsCheckedAt: '2026-12-25T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false until the adapter row D28a is accepted. Terms verdict: Unclear, low risk, eligible (docs/research.md §2.1e "Pinpoint (S3j-1)", J139): the Acceptable Use Policy and the Sales Agreement bind customers and users of the product and say nothing on bots or third-party reading of a careers feed; ' +
+      'the vendor docs (developers.pinpointhq.com, "Job Postings JSON Endpoint") describe postings.json as a no-authentication resource for an employer\'s own developers. robots.txt of a tenant (workwithus.pinpointhq.com): User-Agent *, Disallow /mydata, /admin and /companies, /postings.json not disallowed, no Crawl-delay; ' +
+      'each tenant sets its own file, so the per-host robots gate decides every request. THE FEED HAS NO POSTING DATE (no posted, created or updated date anywhere): postedAt is always unknown, so a listing can only say when ancora first saw it, never "posted on". ' +
+      'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; the whole source can be stopped with `npm run source -- disable pinpoint --reason "..."` (ats_terms.enabled); ats_terms.allow_summary only switches the summary text.',
+  },
 };
 
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's and Teamtailor's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's, Teamtailor's and Pinpoint's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));

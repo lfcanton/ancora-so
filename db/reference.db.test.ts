@@ -44,8 +44,8 @@ describe('seed', () => {
     const rows = await client.query<{ ats: string; allow_summary: boolean; terms_checked_at: string | null }>(`SELECT ats, allow_summary, terms_checked_at FROM ats_terms ORDER BY ats`);
     expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
     expect(rows.rows.every((row) => row.allow_summary === false)).toBe(true);
-    // the five sources of S3a-e carry no date; Workday (S3i), Workable (D26a, S3f) and Teamtailor (D26b, S3g) carry the day their terms, robots.txt and live check were done
-    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workday' && ats !== 'workable' && ats !== 'teamtailor').sort());
+    // the five sources of S3a-e carry no date; Workday (S3i), Workable (D26a, S3f), Teamtailor (D26b, S3g) and Pinpoint (D28a, S3j) carry the day their terms, robots.txt and live check were done
+    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workday' && ats !== 'workable' && ats !== 'teamtailor' && ats !== 'pinpoint').sort());
   });
 
   test('every seeded source is ON (enabled true, no time, no reason): seeding never switches a source off (D27a)', async () => {
@@ -88,6 +88,21 @@ describe('seed', () => {
     expect((await seedReferenceData(client)).sources).toBe(0);
     expect((await client.query(`SELECT allow_summary, notes FROM ats_terms WHERE ats = 'teamtailor'`)).rows[0]).toMatchObject({ allow_summary: true, notes: 'checked again' });
     await client.query(`UPDATE ats_terms SET allow_summary = false, terms_checked_at = '2026-12-24T00:00:00Z' WHERE ats = 'teamtailor'`);
+  });
+
+  test('Pinpoint (D28a, S3j, J139): seeded off for summaries and ON as a source, with its terms date, its verdict, its robots note and the missing posting date; nothing else is guessed', async () => {
+    const row = (await client.query<{ allow_summary: boolean; enabled: boolean; terms_checked_at: Date; notes: string }>(`SELECT allow_summary, enabled, terms_checked_at, notes FROM ats_terms WHERE ats = 'pinpoint'`)).rows[0];
+    expect(row.allow_summary).toBe(false);
+    expect(row.enabled).toBe(true);
+    expect(row.terms_checked_at.toISOString()).toBe('2026-12-25T00:00:00.000Z');
+    for (const part of ['J102', 'D28a', 'Unclear, low risk, eligible', '§2.1e', 'Pinpoint (S3j-1)', 'J139', '/postings.json not disallowed', 'NO POSTING DATE', 'companies.blocked', 'npm run source -- disable pinpoint']) expect(row.notes, part).toContain(part);
+  });
+
+  test('seeding Pinpoint again is idempotent and never overwrites a row someone changed', async () => {
+    await client.query(`UPDATE ats_terms SET allow_summary = true, notes = 'checked again', terms_checked_at = '2027-01-05T00:00:00Z' WHERE ats = 'pinpoint'`);
+    expect((await seedReferenceData(client)).sources).toBe(0);
+    expect((await client.query(`SELECT allow_summary, notes FROM ats_terms WHERE ats = 'pinpoint'`)).rows[0]).toMatchObject({ allow_summary: true, notes: 'checked again' });
+    await client.query(`UPDATE ats_terms SET allow_summary = false, terms_checked_at = '2026-12-25T00:00:00Z' WHERE ats = 'pinpoint'`);
   });
 
   test('seeding Workable again never overwrites a row someone changed (the same insert-missing rule as the five)', async () => {

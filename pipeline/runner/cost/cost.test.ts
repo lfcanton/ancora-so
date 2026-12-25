@@ -66,6 +66,13 @@ describe('the default table is derived, not guessed', () => {
     expect(worst).toBeLessThan(DEFAULT_COST_TABLE.workable.firstPollMs);
   });
 
+  test('Pinpoint prices one request a poll (D28a): robots + the feed first, the feed alone after; the same numbers as the other single-request feeds; no re-stamp; one private host per company', () => {
+    expect(DEFAULT_COST_TABLE.pinpoint).toEqual({ firstPollMs: 2 * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS, repeatPollMs: ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS, hostModel: 'private' });
+    expect(DEFAULT_COST_TABLE.pinpoint?.restampPollMs).toBeUndefined();
+    expect(DEFAULT_COST_TABLE.pinpoint).toEqual(DEFAULT_COST_TABLE.recruitee);
+    expect(DEFAULT_COST_TABLE.pinpoint?.firstPollMs).toBe(3_000);
+  });
+
   test('the host permits per host are the etiquette policy\'s', () => {
     expect(PERMITS_PER_HOST).toBe(DEFAULT_ETIQUETTE.maxPermitsPerHost);
   });

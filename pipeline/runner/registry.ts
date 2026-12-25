@@ -12,6 +12,7 @@ import { createRecruiteeAdapter, RECRUITEE_SOURCE, recruiteeHost, SLUG_PATTERN a
 import { createWorkdayAdapter, SITE_PATTERN as WORKDAY_SITE_PATTERN, TENANTS as WORKDAY_TENANT_LIST, WORKDAY_SOURCE } from '../adapters/workday/index.ts';
 import { createWorkableAdapter, SLUG_PATTERN as WORKABLE_SLUG_PATTERN, WORKABLE_HOST, WORKABLE_SOURCE } from '../adapters/workable/index.ts';
 import { createTeamtailorAdapter, SLUG_PATTERN as TEAMTAILOR_SLUG_PATTERN, TEAMTAILOR_SOURCE, teamtailorHost } from '../adapters/teamtailor/index.ts';
+import { createPinpointAdapter, SLUG_PATTERN as PINPOINT_SLUG_PATTERN, PINPOINT_SOURCE, pinpointHost } from '../adapters/pinpoint/index.ts';
 import type { AdapterEntry } from './types.ts';
 
 interface AdapterRow {
@@ -45,9 +46,11 @@ export const ADAPTER_ROWS: readonly AdapterRow[] = Object.freeze([
   { ats: WORKABLE_SOURCE, create: createWorkableAdapter, indexThenDetail: true, slugPattern: WORKABLE_SLUG_PATTERN, hostsFor: () => [WORKABLE_HOST] },
   // D26b: the feed is paged (100 items a page, at most 30 pages) and every page carries its descriptions: no detail step, no revision, so NOT index-then-detail. The host is per company.
   { ats: TEAMTAILOR_SOURCE, create: createTeamtailorAdapter, indexThenDetail: false, slugPattern: TEAMTAILOR_SLUG_PATTERN, hostsFor: (slug: string) => [teamtailorHost(slug)] },
+  // D28a: ONE request returns the whole board with every description (the feed has no paging, no detail route and no change stamp), so NOT index-then-detail. The host is per company (`{company}.pinpointhq.com`), and the vendor's own labels (`www`, `developers` ...) are no slug.
+  { ats: PINPOINT_SOURCE, create: createPinpointAdapter, indexThenDetail: false, slugPattern: PINPOINT_SLUG_PATTERN, hostsFor: (slug: string) => (PINPOINT_SLUG_PATTERN.test(slug) ? [pinpointHost(slug)] : []) },
 ]);
 
-/** The eight adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
+/** The nine adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
 export function createAdapterRegistry(guard: GuardDeps): Record<string, AdapterEntry> {
   const registry: Record<string, AdapterEntry> = {};
   for (const row of ADAPTER_ROWS) registry[row.ats] = { adapter: row.create(guard), indexThenDetail: row.indexThenDetail };

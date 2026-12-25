@@ -22,3 +22,6 @@ export * as workable from './workable/index.ts';
 // Teamtailor (D26b): the names that are its own, plus the whole module as a namespace (its `parsePage`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { createTeamtailorAdapter, MAX_PAGES as TEAMTAILOR_MAX_PAGES, PAGE_SIZE as TEAMTAILOR_PAGE_SIZE, TEAMTAILOR_DOMAIN, TEAMTAILOR_MAX_RESPONSE_BYTES, TEAMTAILOR_SOURCE, teamtailorHost } from './teamtailor/index.ts';
 export * as teamtailor from './teamtailor/index.ts';
+// Pinpoint (D28a): the names that are its own, plus the whole module as a namespace (its `parseFeed`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { createPinpointAdapter, MAX_POSTINGS as PINPOINT_MAX_POSTINGS, PINPOINT_DOMAIN, PINPOINT_MAX_RESPONSE_BYTES, PINPOINT_SOURCE, pinpointHost } from './pinpoint/index.ts';
+export * as pinpoint from './pinpoint/index.ts';
