@@ -14,6 +14,10 @@ import {
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
   NOT_CONFIDENT_JOB,
+  REMOTE_ONLY_COUNTRIES_JOB,
+  REMOTE_ONLY_FOUR_JOB,
+  REMOTE_ONLY_NONE_JOB,
+  REMOTE_ONLY_REGION_JOB,
   SPARSE_JOB,
   makeJobFacts,
 } from './fixtures';
@@ -189,6 +193,47 @@ describe('FactsBody open job', () => {
     expect(peekLevels[0]).toBe(2);
     expect(peekLevels.slice(1).every((level) => level === 3)).toBe(true);
     expect(isOrdered(peekLevels)).toBe(true);
+  });
+
+  test('remote-only jobs show the new place text in the location line and do not repeat the region', () => {
+    const cases = [
+      [REMOTE_ONLY_COUNTRIES_JOB, 'Lumen Health · Remote · Germany, France'],
+      [REMOTE_ONLY_REGION_JOB, 'Lumen Health · Remote · Europe'],
+      [REMOTE_ONLY_NONE_JOB, 'Lumen Health · Remote · Not stated'],
+      [REMOTE_ONLY_FOUR_JOB, 'Lumen Health · Remote · Germany, Spain, France +1'],
+    ] as const;
+    for (const [job, header] of cases) {
+      const { container, unmount } = render(<FactsBody job={job} />);
+      expect(screen.getByText(header)).toBeTruthy();
+      const headText = container.querySelector('[data-ph-main]')?.textContent ?? '';
+      expect(headText).toContain(header);
+      // The place line carries remote_from when there are no countries, so
+      // the region is shown once on the screen.
+      const regionJob = job === REMOTE_ONLY_REGION_JOB;
+      const labels = Array.from(container.querySelectorAll('dt')).map(
+        (node) => node.textContent,
+      );
+      expect(labels.includes('Remote from'), job.id).toBe(!regionJob && job.id !== 'p33');
+      if (regionJob) {
+        expect(
+          container.querySelector('[data-basics]')?.textContent ?? '',
+        ).not.toContain('Europe');
+        expect(
+          (container.querySelector('[data-fsub]')?.textContent?.match(/Europe/g) ?? [])
+            .length,
+        ).toBe(1);
+      }
+      unmount();
+    }
+  });
+
+  test('remote-only Apply has no loc query and there is no Also-in line', () => {
+    const { container } = render(
+      <FactsBody job={REMOTE_ONLY_COUNTRIES_JOB} />,
+    );
+    const primary = screen.getByRole('link', { name: 'Open posting' });
+    expect(primary.getAttribute('href')).toBe('/out/p31');
+    expect(container.querySelector('[data-also]')).toBeNull();
   });
 
   test('long titles stay full for assistive tech and wrap rather than truncate', () => {

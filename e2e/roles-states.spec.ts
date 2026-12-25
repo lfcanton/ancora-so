@@ -66,20 +66,20 @@ test('empty: suggested drop restores results in one history entry; zero-drop lin
   ).toBeVisible();
   const emptyText = await page.locator('[data-empty-state]').innerText();
   expect(emptyText).toContain(
-    'No roles match. Widest filter to drop: Work mode (8 roles).',
+    'No roles match. Widest filter to drop: Work mode (9 roles).',
   );
   expect(await liveText(page)).toBe('');
 
   const historyBefore = await page.evaluate(() => history.length);
   await page.getByRole('button', { name: 'Clear work mode' }).click();
   const restored = await waitForListCount(page);
-  expect(restored).toBe(8);
-  expect(await rowCount(page)).toBe(8);
+  expect(restored).toBe(9);
+  expect(await rowCount(page)).toBe(9);
   expect(new URL(page.url()).searchParams.get('levels')).toBe('Senior');
   expect(new URL(page.url()).searchParams.has('modes')).toBe(false);
   const historyAfter = await page.evaluate(() => history.length);
   expect(historyAfter).toBe(historyBefore + 1);
-  expect(await liveText(page)).toBe('8 roles');
+  expect(await liveText(page)).toBe('9 roles');
   console.log(
     `[roles-states] empty drop: restored-count=${restored} history=${historyBefore}->${historyAfter} url=${new URL(page.url()).search}`,
   );
@@ -207,7 +207,7 @@ test('loading: fast response never flashes the skeleton; delayed response shows 
 }) => {
   await page.goto('/?levels=Senior');
   const initialCount = await waitForListCount(page);
-  expect(initialCount).toBe(8);
+  expect(initialCount).toBe(9);
 
   const bodyResponse = await page.request.get('/api/roles?levels=Senior', {
     headers: { 'x-jb-region-bucket': 'europe' },
@@ -283,7 +283,7 @@ test('loading: fast response never flashes the skeleton; delayed response shows 
   const fastElapsed = Math.round(
     (fast.settledAt as number) - (fast.startedAt as number),
   );
-  expect(await liveText(page)).toBe('8 roles');
+  expect(await liveText(page)).toBe('9 roles');
   await page.unroute('**/api/roles**');
   await page.goto('/?modes=onsite&countries=DE');
   expect(await waitForListCount(page)).toBe(2);
@@ -396,8 +396,8 @@ test('error: 500 shows the error state with no rows and blank counts; Retry reco
 
   await page.getByRole('button', { name: 'Try again' }).click();
   const recovered = await waitForListCount(page);
-  expect(recovered).toBe(8);
-  expect(await rowCount(page)).toBe(8);
+  expect(recovered).toBe(9);
+  expect(await rowCount(page)).toBe(9);
   expect(
     await page.getByRole('heading', { name: "We couldn't load roles" }).count(),
   ).toBe(0);
@@ -428,12 +428,12 @@ test('data delayed shows the notice banner over the list; delayed-empty is its o
   await senior.focus();
   await senior.click();
   const delayedCount = await waitForListCount(page);
-  expect(delayedCount).toBe(8);
+  expect(delayedCount).toBe(9);
   const banner = page.locator('[data-roles-delayed] [data-line]');
   await expect(banner).toBeVisible();
   await expect(banner).toHaveAttribute('data-tone', 'notice');
   await expect(banner).toHaveText(`Data delayed, last update ${label}`);
-  expect(await rowCount(page)).toBe(8);
+  expect(await rowCount(page)).toBe(9);
   expect(await liveText(page)).toBe(
     `${delayedCount} roles. Data delayed, last update ${label}`,
   );

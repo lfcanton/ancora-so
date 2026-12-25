@@ -111,6 +111,8 @@ export interface ResolvedPosting {
   readonly level: string | null;
   readonly workMode: 'onsite' | 'hybrid' | 'remote' | null;
   readonly remoteFrom: string | null;
+  readonly remoteCountries: readonly string[];
+  readonly applyUrl: string;
   readonly locations: readonly DetailLocation[];
   readonly salary: Salary | null;
   readonly salaryText: string | null;
@@ -321,7 +323,6 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
 
   const locations: DetailLocation[] = places.map((place) => ({
     ...place,
-    apply_url: applyUrl,
     loc_key: locationKey(row.postingId, `${place.city}, ${place.country}`) ?? `${row.postingId}:0`,
   }));
 
@@ -335,10 +336,16 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
 
   // Remote from needs a published remote work mode and both remote fields to be on and confident (a half of the claim is not shown).
   let remoteFrom: string | null = null;
-  if (safeMode === 'remote' && ((row.remoteRegions ?? []).length > 0 || (row.remoteCountries ?? []).length > 0)) {
-    const regionsOk = (row.remoteRegions ?? []).length === 0 || publishable(row, 'remote_regions', ctx);
-    const countriesOk = (row.remoteCountries ?? []).length === 0 || publishable(row, 'remote_countries', ctx);
-    if (regionsOk && countriesOk) remoteFrom = remoteFromOf(row, ctx.counts);
+  let remoteCountries: string[] = [];
+  if (safeMode === 'remote') {
+    const hasRegions = (row.remoteRegions ?? []).length > 0;
+    const hasCountries = (row.remoteCountries ?? []).length > 0;
+    const regionsOk = !hasRegions || publishable(row, 'remote_regions', ctx);
+    const countriesOk = !hasCountries || publishable(row, 'remote_countries', ctx);
+    if (hasCountries && countriesOk) {
+      remoteCountries = [...new Set((row.remoteCountries ?? []).filter((code) => /^[A-Z]{2}$/.test(code)))].sort();
+    }
+    if ((hasRegions || hasCountries) && regionsOk && countriesOk) remoteFrom = remoteFromOf(row, ctx.counts);
   }
 
   const salary = salaryOf(row, ctx);
@@ -389,6 +396,8 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
       level: levelValue,
       workMode: safeMode,
       remoteFrom,
+      remoteCountries,
+      applyUrl,
       locations,
       salary,
       salaryText,
@@ -434,6 +443,7 @@ export function toResultRow(posting: ResolvedPosting): ResultRow {
     level: posting.level,
     work_mode: posting.workMode,
     remote_from: posting.remoteFrom,
+    remote_countries: [...posting.remoteCountries],
     locations: posting.locations.map(({ city, country, region }): Location => ({ city, country, region })),
     salary: posting.salary,
     salary_text: posting.salaryText,
@@ -457,6 +467,8 @@ export function toDetailBlob(posting: ResolvedPosting): DetailBlob {
     level: posting.level,
     work_mode: posting.workMode,
     remote_from: posting.remoteFrom,
+    remote_countries: [...posting.remoteCountries],
+    apply_url: posting.applyUrl,
     locations: posting.locations.map((location) => ({ ...location })),
     salary: posting.salary,
     posted_at: posting.postedAt,

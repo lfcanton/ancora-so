@@ -45,7 +45,7 @@ describe('/out/[id] route configuration', () => {
     );
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(
-      FIXTURE_SOURCE.details.p1.locations[0].apply_url,
+      FIXTURE_SOURCE.details.p1.apply_url,
     );
     expect(response.headers.get('cache-control')).toBe('no-store');
     expectNoCookie(response);
@@ -53,42 +53,51 @@ describe('/out/[id] route configuration', () => {
 });
 
 describe('/out/[id] status mapping (AC-M1)', () => {
-  test('ok redirects 302 to the exact apply_url for that location', () => {
-    const p1Url = FIXTURE_SOURCE.details.p1.locations[0].apply_url;
+  test('ok redirects 302 to the posting apply_url, with or without loc; every loc index resolves to the same URL', () => {
+    const p1Url = FIXTURE_SOURCE.details.p1.apply_url;
     expect(p1Url).toBe('https://careers.lumenhealth.example/jobs/p1');
-    const { response: p1 } = handle('/out/p1?loc=0', 'p1');
-    expect(p1.status).toBe(302);
-    expect(p1.headers.get('location')).toBe(p1Url);
-    expect(p1.headers.get('cache-control')).toBe('no-store');
-    expect(p1.headers.get('referrer-policy')).toBe('no-referrer');
-    expect(p1.headers.get('x-robots-tag')).toBe('noindex, nofollow');
-    expectNoCookie(p1);
+    for (const path of ['/out/p1?loc=0', '/out/p1']) {
+      const { response: p1 } = handle(path, 'p1');
+      expect(p1.status, path).toBe(302);
+      expect(p1.headers.get('location'), path).toBe(p1Url);
+      expect(p1.headers.get('cache-control')).toBe('no-store');
+      expect(p1.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(p1.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expectNoCookie(p1);
+    }
 
-    const p22Urls = [0, 1, 2].map(
-      (index) => FIXTURE_SOURCE.details.p22.locations[index].apply_url,
-    );
-    // The three locations of p22 have distinct targets so the index matters.
-    expect(new Set(p22Urls).size).toBe(3);
+    const p22Url = FIXTURE_SOURCE.details.p22.apply_url;
+    expect(p22Url).toBe('https://careers.fjordpay.example/jobs/p22');
     for (const index of [0, 1, 2]) {
       const { response } = handle(`/out/p22?loc=${index}`, 'p22');
-      expect(response.status).toBe(302);
-      expect(response.headers.get('location')).toBe(p22Urls[index]);
-      for (const other of [0, 1, 2].filter((item) => item !== index)) {
-        expect(response.headers.get('location')).not.toBe(p22Urls[other]);
-      }
+      expect(response.status, `loc=${index}`).toBe(302);
+      expect(response.headers.get('location'), `loc=${index}`).toBe(p22Url);
       expectNoCookie(response);
+    }
+    const { response: noLoc } = handle('/out/p22', 'p22');
+    expect(noLoc.status).toBe(302);
+    expect(noLoc.headers.get('location')).toBe(p22Url);
+  });
+
+  test('a one-location posting redirects to the posting apply_url for any valid loc including 1', () => {
+    const p5Url = FIXTURE_SOURCE.details.p5.apply_url;
+    for (const index of [0, 1]) {
+      const { response } = handle(`/out/p5?loc=${index}`, 'p5');
+      expect(response.status, `loc=${index}`).toBe(302);
+      expect(response.headers.get('location'), `loc=${index}`).toBe(p5Url);
     }
   });
 
-  test('a one-location posting redirects to its single location URL', () => {
-    const { response } = handle('/out/p5?loc=1', 'p5');
+  test('a posting with no location answers only without loc; loc on it is notFound', () => {
+    const p31Url = FIXTURE_SOURCE.details.p31.apply_url;
+    expect(FIXTURE_SOURCE.details.p31.locations).toEqual([]);
+    const { response } = handle('/out/p31', 'p31');
     expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(
-      FIXTURE_SOURCE.details.p5.locations[1].apply_url,
-    );
-    expect(response.headers.get('location')).not.toBe(
-      FIXTURE_SOURCE.details.p5.locations[0].apply_url,
-    );
+    expect(response.headers.get('location')).toBe(p31Url);
+    const withLoc = handle('/out/p31?loc=0', 'p31');
+    expect(withLoc.response.status).toBe(404);
+    expect(withLoc.response.headers.get('location')).toBeNull();
+    expect(withLoc.sink.size).toBe(0);
   });
 
   test('out-of-range index is notFound (404, no-store, noindex)', async () => {
@@ -108,16 +117,24 @@ describe('/out/[id] status mapping (AC-M1)', () => {
   });
 
   test('expired member redirects 302 to its canonical facts page, never an apply_url', () => {
-    const { response, sink } = handle('/out/p18?loc=0', 'p18');
-    expect(response.status).toBe(302);
-    expect(response.headers.get('location')).toBe(
+    const withLoc = handle('/out/p18?loc=0', 'p18');
+    expect(withLoc.response.status).toBe(302);
+    expect(withLoc.response.headers.get('location')).toBe(
       '/jobs/p18-senior-product-designer',
     );
-    expect(response.headers.get('location')).not.toContain('https://');
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
-    expectNoCookie(response);
-    expect(sink.size).toBe(0);
+    expect(withLoc.response.headers.get('location')).not.toContain('https://');
+    expect(withLoc.response.headers.get('cache-control')).toBe('no-store');
+    expect(withLoc.response.headers.get('referrer-policy')).toBe('no-referrer');
+    expectNoCookie(withLoc.response);
+    expect(withLoc.sink.size).toBe(0);
+
+    // The optional loc may also be omitted on an expired member.
+    const noLoc = handle('/out/p18', 'p18');
+    expect(noLoc.response.status).toBe(302);
+    expect(noLoc.response.headers.get('location')).toBe(
+      '/jobs/p18-senior-product-designer',
+    );
+    expect(noLoc.sink.size).toBe(0);
 
     // Even an expired member keeps the out-of-range rule: no facts page guess.
     const outOfRange = handle('/out/p18?loc=1', 'p18');
@@ -153,7 +170,7 @@ describe('/out/[id] status mapping (AC-M1)', () => {
     const { response } = handle('/out/p17?loc=0', 'p17');
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe(
-      FIXTURE_SOURCE.details.p17.locations[0].apply_url,
+      FIXTURE_SOURCE.details.p17.apply_url,
     );
     expect(response.headers.get('location')).not.toMatch(/^\/jobs\//);
   });
@@ -187,7 +204,6 @@ describe('/out/[id] loc parsing and privacy', () => {
     ['loc=-1', '/out/p22?loc=-1'],
     ['loc=1.5', '/out/p22?loc=1.5'],
     ['loc=abc', '/out/p22?loc=abc'],
-    ['no loc', '/out/p22'],
     ['leading zero', '/out/p22?loc=01'],
     ['duplicate loc', '/out/p22?loc=0&loc=1'],
     ['empty loc', '/out/p22?loc='],
@@ -205,6 +221,35 @@ describe('/out/[id] loc parsing and privacy', () => {
     expectNoCookie(response);
     expect(resolveSpy).not.toHaveBeenCalled();
     expect(sink.size).toBe(0);
+  });
+
+  test('omitted loc calls resolveOut with undefined and redirects to the posting apply_url', () => {
+    const resolveSpy = vi.fn(
+      (id: string, loc: unknown, options: { now: unknown }) => {
+        void id;
+        void loc;
+        void options;
+        return {
+          status: 'ok' as const,
+          data: {
+            url: 'https://careers.fjordpay.example/jobs/p22',
+            location_index: 0,
+            company: 'Fjordpay',
+            field: 'design',
+          },
+        };
+      },
+    );
+    const response = handleOutRequest(request('/out/p22?other=x'), 'p22', {
+      now: () => FIXED_NOW,
+      resolveOut: resolveSpy,
+    });
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(
+      'https://careers.fjordpay.example/jobs/p22',
+    );
+    expect(resolveSpy).toHaveBeenCalledTimes(1);
+    expect(resolveSpy.mock.calls[0][1]).toBeUndefined();
   });
 
   test('a non-https apply_url is refused (503), never redirected to or echoed', async () => {

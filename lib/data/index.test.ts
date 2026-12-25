@@ -823,9 +823,7 @@ describe('row W1 fixes', () => {
     const ok = resolveOut('p5', 1, { now: FIXTURE_NOW });
     expect(ok.status).toBe('ok');
     if (ok.status === 'ok') {
-      expect(ok.data.url).toBe(
-        FIXTURE_SOURCE.details.p5.locations[1].apply_url,
-      );
+      expect(ok.data.url).toBe(FIXTURE_SOURCE.details.p5.apply_url);
       expect(ok.data.location_index).toBe(1);
       expect(ok.data.company).toBe('Orbit Freight');
       expect(ok.data.url.startsWith('https://careers.')).toBe(true);
@@ -867,16 +865,54 @@ describe('row W1 fixes', () => {
     expect(resolveOut('p5', 0, { now: 'garbage' }).status).toBe('error');
   });
 
+  it('resolveOut: posting-level apply_url; omitted loc for any posting and only for a no-location posting', () => {
+    for (const id of ['p5', 'p22', 'p31']) {
+      const result = resolveOut(id, undefined, { now: FIXTURE_NOW });
+      expect(result.status, id).toBe('ok');
+      if (result.status === 'ok') {
+        expect(result.data.url, id).toBe(FIXTURE_SOURCE.details[id].apply_url);
+      }
+    }
+    // Every in-range loc of a multi-location posting resolves to the same
+    // posting apply_url.
+    for (const index of [0, 1, 2]) {
+      const result = resolveOut('p22', index, { now: FIXTURE_NOW });
+      expect(result.status, `loc ${index}`).toBe('ok');
+      if (result.status === 'ok') {
+        expect(result.data.url, `loc ${index}`).toBe(
+          FIXTURE_SOURCE.details.p22.apply_url,
+        );
+      }
+    }
+    // A posting with no location answers only the form without loc.
+    expect(FIXTURE_SOURCE.details.p31.locations).toEqual([]);
+    expect(resolveOut('p31', 0, { now: FIXTURE_NOW }).status).toBe('notFound');
+    expect(resolveOut('p31', 1, { now: FIXTURE_NOW }).status).toBe('notFound');
+    // Fault cases: unknown id, expired member, out of range, closed.
+    expect(resolveOut(FIXTURE_UNKNOWN_ID, undefined, { now: FIXTURE_NOW }).status).toBe(
+      'notFound',
+    );
+    const expired = resolveOut(FIXTURE_EXPIRED_ID, undefined, {
+      now: FIXTURE_NOW,
+    });
+    expect(expired.status).toBe('unavailable');
+    if (expired.status === 'unavailable') expect(expired.reason).toBe('expired');
+    expect(resolveOut('p22', 3, { now: FIXTURE_NOW }).status).toBe('notFound');
+    expect(resolveOut(FIXTURE_CLOSED_ID, undefined, { now: FIXTURE_NOW }).status).toBe(
+      'closed',
+    );
+  });
+
   it('returned data can be mutated without changing the next call', () => {
     const job = expectOk(getJob('p1', { now: FIXTURE_NOW }));
     job.job.title = 'Mutated';
     job.job.locations[0].city = 'Nowhere';
-    job.job.locations[0].apply_url = 'https://evil.example/';
+    job.job.apply_url = 'https://evil.example/';
     if (job.company) job.company.name = 'Mutated company';
     const jobAgain = expectOk(getJob('p1', { now: FIXTURE_NOW }));
     expect(jobAgain.job.title).toBe('Senior Product Designer');
     expect(jobAgain.job.locations[0].city).toBe('Berlin');
-    expect(jobAgain.job.locations[0].apply_url).toContain(
+    expect(jobAgain.job.apply_url).toContain(
       'careers.lumenhealth.example',
     );
     expect(jobAgain.company?.name).toBe('Lumen Health');
@@ -913,9 +949,7 @@ describe('row W1 fixes', () => {
     const outAgain = resolveOut('p5', 0, { now: FIXTURE_NOW });
     expect(outAgain.status).toBe('ok');
     if (outAgain.status === 'ok') {
-      expect(outAgain.data.url).toBe(
-        FIXTURE_SOURCE.details.p5.locations[0].apply_url,
-      );
+      expect(outAgain.data.url).toBe(FIXTURE_SOURCE.details.p5.apply_url);
     }
   });
 
@@ -1104,6 +1138,7 @@ describe('row W1 fixes', () => {
       locations: row.locations.map((location) => location.city),
       workMode: row.work_mode,
       remoteFrom: row.remote_from,
+      remoteCountries: row.remote_countries,
       level: row.level,
       salary: row.salary_text,
       postedAt: row.posted_at,

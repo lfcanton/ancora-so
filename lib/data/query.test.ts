@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { allRolesFilters } from '../filters';
+import { regionFromCountry } from '../region';
 import { fieldOfRole, type Taxonomy } from '../taxonomy';
 import {
   THREE_FIELD_TAXONOMY,
@@ -58,6 +59,7 @@ interface MemberSpec {
   }>;
   work_mode?: ResultRow['work_mode'];
   remote_from?: string | null;
+  remote_countries?: string[];
   level?: string | null;
   salary?: ResultRow['salary'];
   employment?: string | null;
@@ -96,6 +98,15 @@ function buildTestCatalog(
         value: location.country,
         label: location.country,
         region: location.region,
+      });
+    }
+    for (const code of row.remote_countries) {
+      if (seenCountries.has(code)) continue;
+      seenCountries.add(code);
+      countries.push({
+        value: code,
+        label: code,
+        region: regionFromCountry(code),
       });
     }
   }
@@ -147,6 +158,7 @@ function buildTestSource(
       level: spec.level === undefined ? 'Senior' : spec.level,
       work_mode: spec.work_mode === undefined ? 'hybrid' : spec.work_mode,
       remote_from: spec.remote_from ?? null,
+      remote_countries: spec.remote_countries ?? [],
       locations: spec.locations ?? BERLIN,
       salary: spec.salary ?? null,
       salary_text: null,
@@ -220,9 +232,10 @@ function buildTestSource(
       level: row.level,
       work_mode: row.work_mode,
       remote_from: row.remote_from,
+      remote_countries: [...row.remote_countries],
+      apply_url: `https://careers.${slug}.example/jobs/${row.id}`,
       locations: row.locations.map((location, index) => ({
         ...location,
-        apply_url: `https://careers.${slug}.example/jobs/${row.id}`,
         loc_key: `${row.id}:loc${index}`,
       })),
       salary: row.salary,
@@ -699,5 +712,115 @@ describe('W1b distinct-card facets and taxonomy catalog (injected 3-field taxono
       { now: NOW_ISO, source, taxonomy: THREE_FIELD_TAXONOMY },
     );
     expect(badRole.status).toBe('error');
+  });
+});
+
+describe('remote-only postings: country filter, remote-open-to, facets and sort (decision 5)', () => {
+  const specs: MemberSpec[] = [
+    {
+      id: 'r-countries',
+      card_id: 'card-r1',
+      role: 'product',
+      title: 'Remote across Germany and France',
+      work_mode: 'remote',
+      locations: [],
+      remote_from: null,
+      remote_countries: ['DE', 'FR'],
+    },
+    {
+      id: 'r-region',
+      card_id: 'card-r2',
+      role: 'product',
+      title: 'Remote in Europe',
+      work_mode: 'remote',
+      locations: [],
+      remote_from: 'Europe',
+    },
+    {
+      id: 'r-none',
+      card_id: 'card-r3',
+      role: 'uxui',
+      title: 'Remote not stated',
+      work_mode: 'remote',
+      locations: [],
+      remote_from: null,
+    },
+    {
+      id: 'r-city',
+      card_id: 'card-r4',
+      role: 'uxui',
+      title: 'Berlin hybrid role',
+      work_mode: 'hybrid',
+      locations: BERLIN,
+    },
+  ];
+  const source = buildTestSource(THREE_FIELD_TAXONOMY, specs);
+  const options = {
+    now: NOW_ISO,
+    source,
+    taxonomy: THREE_FIELD_TAXONOMY,
+  };
+
+  test('the country filter matches locations[].country OR remote_countries', () => {
+    const germany = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), countries: ['DE'] } },
+        options,
+      ),
+    );
+    expect(germany.rows.map((row) => row.id).sort()).toEqual([
+      'r-city',
+      'r-countries',
+    ]);
+    const france = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), countries: ['FR'] } },
+        options,
+      ),
+    );
+    expect(france.rows.map((row) => row.id)).toEqual(['r-countries']);
+    // Country facet counts follow the same predicate, distinct by card.
+    const all = expectOk(getResults({}, options));
+    expect(facetCount(all.facets.countries, 'DE')).toBe(2);
+    expect(facetCount(all.facets.countries, 'FR')).toBe(1);
+    expect(facetOption(all.facets.cities, 'Berlin')?.count).toBe(1);
+  });
+
+  test('Remote open to uses remote_from only; neither reads Not stated; facets match', () => {
+    const europe = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), remoteFrom: ['Europe'] } },
+        options,
+      ),
+    );
+    expect(europe.rows.map((row) => row.id)).toEqual(['r-region']);
+    const notStated = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), remoteFrom: ['Not stated'] } },
+        options,
+      ),
+    );
+    expect(notStated.rows.map((row) => row.id).sort()).toEqual([
+      'r-countries',
+      'r-none',
+    ]);
+    const all = expectOk(getResults({}, options));
+    expect(facetCount(all.facets.remoteFrom, 'Europe')).toBe(1);
+    expect(facetCount(all.facets.remoteFrom, 'Not stated')).toBe(2);
+  });
+
+  test('sorting, city filters and text search treat empty locations as no city and never crash', () => {
+    const all = expectOk(getResults({}, options));
+    expect(all.rows).toHaveLength(4);
+    const cities = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), cities: ['Berlin'] } },
+        options,
+      ),
+    );
+    expect(cities.rows.map((row) => row.id)).toEqual(['r-city']);
+    const text = expectOk(getResults({ q: 'not stated' }, options));
+    expect(text.rows.map((row) => row.id)).toEqual(['r-none']);
+    expect(facetOption(all.facets.cities, 'Berlin')?.count).toBe(1);
   });
 });

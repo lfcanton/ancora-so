@@ -340,7 +340,7 @@ describe('RolesPageClient', () => {
 
   test('loading skeleton is delayed 150 ms, counts and header go blank, focus stays, fast responses never flash', async () => {
     const { queue } = renderPage('?levels=Senior');
-    expect(jobLinks().length).toBe(8);
+    expect(jobLinks().length).toBe(9);
     const senior = checkboxByText('Senior');
     senior.focus();
     fireEvent.click(checkboxByText('Mid'));
@@ -349,7 +349,7 @@ describe('RolesPageClient', () => {
 
     // Under the delay: old rows stay, numbers already blank, no skeleton yet.
     expect(skeletonCount()).toBe(0);
-    expect(jobLinks().length).toBe(8);
+    expect(jobLinks().length).toBe(9);
     expect(rolesHeadingText()).toMatch(/^Roles$/);
     expect(liveText()).toBe('');
     act(() => {
@@ -453,7 +453,7 @@ describe('RolesPageClient', () => {
     ).toBeTruthy();
     expect(
       document.querySelector('[data-empty-state]')?.textContent,
-    ).toContain('Widest filter to drop: Work mode (8 roles).');
+    ).toContain('Widest filter to drop: Work mode (9 roles).');
     const drop = screen.getByRole('button', { name: 'Clear work mode' });
     const reset = screen.getByRole('button', { name: 'Reset filters' });
     expect(reset).toBeTruthy();
@@ -473,16 +473,16 @@ describe('RolesPageClient', () => {
     expect(checkboxByText('Senior').checked).toBe(true);
     advanceLoading();
     const settled = await resolveCall(queue.calls[1]);
-    expect(settled.total).toBe(8);
-    expect(jobLinks().length).toBe(8);
-    expect(liveText()).toBe('8 roles');
+    expect(settled.total).toBe(9);
+    expect(jobLinks().length).toBe(9);
+    expect(liveText()).toBe('9 roles');
   });
 
   test('empty suggestion is hidden while pending, never recomputed for another state, and a double click drops once', async () => {
     const { queue } = renderPage('?levels=Senior&modes=onsite');
     expect(
       document.querySelector('[data-empty-state]')?.textContent,
-    ).toContain('No roles match. Widest filter to drop: Work mode (8 roles).');
+    ).toContain('No roles match. Widest filter to drop: Work mode (9 roles).');
     const drop = screen.getByRole('button', { name: 'Clear work mode' });
     drop.focus();
     pushStateSpy.mockClear();
@@ -510,17 +510,17 @@ describe('RolesPageClient', () => {
     expect(liveText()).toBe(ROLES_LIVE_LOADING);
 
     const settled = await resolveCall(queue.calls[0]);
-    expect(settled.total).toBe(8);
-    expect(liveText()).toBe('8 roles');
+    expect(settled.total).toBe(9);
+    expect(liveText()).toBe('9 roles');
   });
 
   test('changing a filter from an empty view never shows the old drop line during the pending window', async () => {
     const { queue } = renderPage('?levels=Senior&modes=onsite');
     expect(
       document.querySelector('[data-empty-state]')?.textContent,
-    ).toContain('Widest filter to drop: Work mode (8 roles).');
+    ).toContain('Widest filter to drop: Work mode (9 roles).');
 
-    // Toggle the checked Work mode filter off: the new state has 8 roles, so
+    // Toggle the checked Work mode filter off: the new state has 9 roles, so
     // the old empty line and its Clear button must disappear at once.
     fireEvent.click(checkboxByText('On-site'));
     expect(queue.calls).toHaveLength(1);
@@ -537,8 +537,8 @@ describe('RolesPageClient', () => {
     expect(screen.queryByText(/Widest filter to drop/)).toBeNull();
 
     const settled = await resolveCall(queue.calls[0]);
-    expect(settled.total).toBe(8);
-    expect(liveText()).toBe('8 roles');
+    expect(settled.total).toBe(9);
+    expect(liveText()).toBe('9 roles');
   });
 
   test('Reset filters in the empty state moves focus to the first rail control', async () => {

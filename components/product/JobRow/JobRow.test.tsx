@@ -10,7 +10,7 @@ import {
   locationSummary,
   orderLocations,
 } from './JobRow';
-import { makeRoleRow, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
+import { makeRoleRow, REMOTE_ONLY_ROWS, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -93,6 +93,52 @@ describe('JobRow', () => {
     cleanup();
     renderRow({ row: SAMPLE_ROWS[8] });
     expect(screen.getByText('Remote · from Spain')).toBeTruthy();
+  });
+
+  test('remote-only rows show the new place text where cities would be, without repeating the region', () => {
+    const expected = [
+      'Remote · Germany, France',
+      'Remote · Europe',
+      'Remote · Not stated',
+      'Remote · Germany, Spain, France +1',
+    ] as const;
+    for (const [index, text] of expected.entries()) {
+      const { container, unmount } = render(
+        <RowList in="panel">
+          <JobRow row={REMOTE_ONLY_ROWS[index]} now={SAMPLE_NOW} />
+        </RowList>,
+      );
+      const places = container.querySelector('[data-job-location]') as HTMLElement;
+      expect(places.textContent).toBe(text);
+      expect(
+        places.className.includes('jb:text-text-tertiary'),
+        `${text} is stated, not unknown`,
+      ).toBe(false);
+      const workMode = container.querySelector('[data-job-work-mode]') as HTMLElement;
+      expect(workMode.textContent).toBe('Remote');
+      const locationColumn = container.querySelector(
+        '[data-job-col="location"]',
+      ) as HTMLElement;
+      expect(
+        (locationColumn.textContent?.match(/Europe/g) ?? []).length,
+        text,
+      ).toBe(text === 'Remote · Europe' ? 1 : 0);
+      unmount();
+    }
+  });
+
+  test('remote roles with cities keep the city place text and the remote-from work-mode line', () => {
+    const { container } = render(
+      <RowList in="panel">
+        <JobRow row={SAMPLE_ROWS[8]} now={SAMPLE_NOW} />
+      </RowList>,
+    );
+    expect(
+      (container.querySelector('[data-job-location]') as HTMLElement).textContent,
+    ).toBe('Madrid, Barcelona');
+    expect(
+      (container.querySelector('[data-job-work-mode]') as HTMLElement).textContent,
+    ).toBe('Remote · from Spain');
   });
 
   test('without a posted date the first-seen date shows a First seen trigger and explanation', () => {

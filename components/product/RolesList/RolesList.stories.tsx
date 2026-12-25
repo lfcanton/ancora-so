@@ -1,7 +1,12 @@
 import preview from '../../../.storybook/preview';
 import { Button } from '../../primitives/Button';
 import { Line } from '../../primitives/Line';
-import { SAMPLE_NOW, SAMPLE_ROWS, makeRoleRow } from '../JobRow/fixtures';
+import {
+  REMOTE_ONLY_ROWS,
+  SAMPLE_NOW,
+  SAMPLE_ROWS,
+  makeRoleRow,
+} from '../JobRow/fixtures';
 import { RolesList } from './RolesList';
 
 const meta = preview.meta({
@@ -112,6 +117,16 @@ export const RemoteEligibility = meta.story({
           ]}
           now={SAMPLE_NOW}
         />
+      </div>
+    </div>
+  ),
+});
+
+export const RemoteOnlyPlaces = meta.story({
+  render: () => (
+    <div className={PADDED_SHELL}>
+      <div className={WIDE}>
+        <RolesList rows={REMOTE_ONLY_ROWS} now={SAMPLE_NOW} />
       </div>
     </div>
   ),

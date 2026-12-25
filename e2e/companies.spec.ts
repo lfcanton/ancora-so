@@ -782,7 +782,7 @@ test.describe('companies page (W8)', () => {
       ).toHaveText('–');
       await expect(
         pageCompanyRow(page, 'Lumen Health').locator('[data-coverage-col="open"]'),
-      ).toHaveText('2');
+      ).toHaveText('3');
 
       const search = page.getByRole('searchbox', { name: 'Search companies' });
       const live = page.locator('[data-companies-live]');

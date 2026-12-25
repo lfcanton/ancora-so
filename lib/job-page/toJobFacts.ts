@@ -11,6 +11,7 @@
  * `closed` stays undefined: open pages only, the closed state is W4b.
  */
 import type { ClosedResult, JobPayload } from '../data';
+import { placeText } from '../place';
 import type {
   JobBasics,
   JobCompany,
@@ -47,6 +48,7 @@ function toBasics(job: JobPayload['job']): JobBasics {
     level: job.level,
     workMode: job.work_mode,
     remoteFrom: job.remote_from,
+    remoteCountries: job.remote_countries,
     salary: formatSalary(job.salary),
     posted,
     firstSeen,
@@ -92,7 +94,15 @@ function toSimilarRoles(result: ClosedResult): SimilarRole[] {
     id: role.id,
     title: role.title,
     company: role.company,
-    location: role.locations[0]?.city ?? null,
+    location: placeText(
+      {
+        cities: role.locations.map((location) => location.city),
+        workMode: role.work_mode,
+        remoteFrom: role.remote_from,
+        remoteCountries: role.remote_countries,
+      },
+      { maxCities: 3 },
+    ),
     logo: role.logo,
     level: role.level,
     href: role.href,

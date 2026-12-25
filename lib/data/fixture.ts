@@ -231,6 +231,12 @@ function levelOf(level: string | null): string | null {
   return level;
 }
 
+function remoteCountriesOf(posting: {
+  remoteCountries?: readonly string[];
+}): string[] {
+  return [...new Set(posting.remoteCountries ?? [])].sort();
+}
+
 function buildCatalog(rows: readonly ResultRow[]): FacetCatalog {
   // Role/field options come from the configured live taxonomy (GC-3), never
   // from surviving members; non-Role options stay restricted to visible rows.
@@ -254,8 +260,10 @@ function buildCatalog(rows: readonly ResultRow[]): FacetCatalog {
     SAMPLE_DATA.countryNames,
   )
     .filter(([value]) =>
-      rows.some((row) =>
-        row.locations.some((location) => location.country === value),
+      rows.some(
+        (row) =>
+          row.locations.some((location) => location.country === value) ||
+          row.remote_countries.includes(value),
       ),
     )
     .map(([value, label]) => ({
@@ -462,6 +470,7 @@ function buildFixture(): SnapshotSource {
       level: levelOf(posting.level),
       work_mode: posting.mode,
       remote_from: posting.remoteFrom,
+      remote_countries: remoteCountriesOf(posting),
       locations: posting.locations.map(locationOf),
       salary,
       salary_text: formatSalary(salary),
@@ -529,13 +538,12 @@ function buildFixture(): SnapshotSource {
       level: levelOf(posting.level),
       work_mode: posting.mode,
       remote_from: posting.remoteFrom,
-      locations: posting.locations.map((location, locationIndex) => {
+      remote_countries: remoteCountriesOf(posting),
+      apply_url: `https://careers.${company.website}/jobs/${posting.id}`,
+      locations: posting.locations.map((location) => {
         const base = locationOf(location);
-        const locationQuery =
-          posting.locations.length > 1 ? `?loc=${locationIndex}` : '';
         return {
           ...base,
-          apply_url: `https://careers.${company.website}/jobs/${posting.id}${locationQuery}`,
           loc_key: `${posting.id}:${sha256Hex(
             `${posting.id}:${base.city}:${base.country}:${base.region}`,
           ).slice(0, 16)}`,

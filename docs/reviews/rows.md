@@ -8070,3 +8070,63 @@ D27d-2 (a to i, less d, which this round fixed) stays as listed for the backlog.
 ## Row S2 (Lead acceptance, 2026-12-25)
 
 Docs-only research row (brief `docs/briefs/row-s2.md`, Opus 5.5, 29 vendor pages read, section 6 of `docs/research.md`). Spot check by a fresh Opus 5.5 because Gemini failed to open a session and Codex had no quota (J116/J125 pattern): Blob advanced operations 2,000 a month, `.so` at EuroDNS €69.50 ex VAT, GitHub Free private $12 included, and the EUR 15.18 worst case all CONFIRMED; one nit fixed (€107.27). The budget does not fit the old €10 cap: the founder raised the ceiling to €16 (J148 O3) and deferred the Anthropic account to L4 (J149 O1). Findings that change the plan: Blob 2,000 advanced writes a month (D14b must pack detail blobs, about 5 writes a publish), Neon egress 5 GB, Neon compute only at fixed 0.25 CU with the 4 shards at the same time, Anthropic needs a card. Unverified items are listed in section 6.1 and stay unverified.
+
+## Row W14 (Checker, 2026-12-25)
+
+Fresh full check of the uncommitted W14 diff (brief `docs/briefs/row-w14.md`, Builder Flash). Checker: Sonnet 5.5 (different family from the Builder). Read-only on code, no network, no `.env`, no Neon. Probes were run with `tsx` from the scratchpad against the real `lib/data` fixtures.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | exit 0, all 50 component files have a story |
+| `npm test -- --maxWorkers=2` | 291 files passed, **14,604 passed, 1 skipped** (no regression) |
+| `npm run test:db -- pipeline/snapshot` | 8 files, 68 tests passed (Postgres started and stopped by the script) |
+| `npm run e2e` (wrapper, 2 workers) | **344 passed** (6.5 min), including `j-g-remote-only` (axe: 0 violations) |
+| tsx probes 1 to 8 (`getJob`, `getResults`, `resolveOut`, `parseOptionalLocFromParams`, SSR render of `JobRow` and `FactsBody`, schema accept/reject, filters and facets, `placeText` edge cases) | results below |
+
+Not run: `build-storybook` (not on my list; `check:stories` passes and the new stories are in the diff).
+
+### Real-data results
+
+- **p31 to p34 detail** (`getJob`): all valid, `locations` empty, `apply_url` at posting level (`https://careers.<company>.example/jobs/pNN`). p31 `rc=[DE,FR]`, p32 `remote_from=Europe`, p33 neither, p34 `rc=[DE,ES,FR,NL]`.
+- **Click-out** (`parseOptionalLocFromParams` + `resolveOut`, same as the handler): on p31 to p34 no `loc` gives `ok` with the posting URL; `loc=0`, `loc=1` give `notFound`; `loc=-1`, `01`, `1e0`, `0&loc=1`, empty, `abc` give 404 at parse. On p1 (one city): no `loc` and `loc=0` give the same posting URL, `loc=1` is `notFound`, malformed forms are 404. Nothing resolves to a guessed URL.
+- **Results blob**: the serialised `getResults` payload contains no `apply_url`. Rows p31 to p34 carry `remote_countries` and `locations: []`.
+- **Place text** (rendered): card/row p31 "Remote · Germany, France", p32 "Remote · Europe", p33 "Remote · Not stated", p34 "Remote · Germany, Spain, France +1". Facts page head: "Lumen Health · Remote · Germany, France" and so on. Similar-role list (closed page) gives the same strings; company panel uses the same helper (`toCoverage`, read). p1 still reads "Berlin". Apply link is `/out/p31` (no `loc`) for p31 to p34 and `/out/p1?loc=0` for p1.
+- **Region not repeated**: p32 hides the "Remote from" row (place line already says Europe); p31/p34 keep "Remote from: Not stated" next to the country list (see W14-1).
+- **`placeText` edge cases**: `Anywhere` gives "Remote · Worldwide"; `Not stated` and blank give "Remote · Not stated"; `north america` gives "North America"; cities always win; a non-remote role with no city gives `null`; `XK` gives Kosovo; an unknown `ZZ` falls back to the code.
+- **Filters** (all 14 country options, one query each): each facet count equals the distinct cards returned, except SE and DK where the same card-collapse behaviour as before W14 applies (p22 is a hidden member of a card; count equals rows returned, no duplicate `card_id`). DE returns p31 and p34, FR p31 and p34, NL and ES p34. Region Europe returns p31, p32, p34 and not p33; Worldwide returns all four. Remote-open-to "Not stated" returns p31, p33, p34 (and p11), count 4 = facet 4. Sorting and the text search never touched `locations` (no crash).
+- **Schema probes** (detail and row): `apply_url` on a location rejected (strict, unrecognised key); posting `apply_url` missing, `http:` and credentialed all rejected; empty `locations` with `onsite`, `hybrid` or `null` mode rejected for blob and row; `remote_countries` unsorted, duplicate, lowercase, alpha-3, missing all rejected; a row carrying `apply_url` or a blob carrying a stray `loc_key` is rejected. p1 and p31 valid.
+- **Pipeline diff**: every detail blob is built with the new fields and `build.db.test` asserts `createDetailBlobSchema` on all of them; `locationsOf` is untouched, so city-less postings are still dropped as before.
+- **Stories**: new states exist for JobRow (RemoteOnly...), FactsBody (four states), Peek and RolesList.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| W14-1 | should | `lib/data/query.ts:200` (`remoteFromValue`), `components/product/FactsBody/FactsBody.tsx:~150` | By decision 5 the "Remote open to" filter still reads `remote_from` only, so p31 and p34 (card: "Remote · Germany, France") sit under "Remote open to: Not stated", and their facts page shows "Remote from: Not stated" beside the country list. Nothing false is displayed (the field really is unstated), but it reads as a contradiction. Suggest a later row: derive a "Remote from" line from the countries, or hide the row when countries exist. |
+| W14-2 | should | `pipeline/snapshot/mapping.ts:~336-350`, `pipeline/snapshot/blobs.ts:87` | Pipeline touched beyond "keep the schema compiling": `remote_countries` and posting-level `apply_url` are now filled for postings that do have cities (valid, tested, harmless). The facet catalog in `blobs.ts` still builds countries from `locations` only, so a country present only in `remote_countries` would have no option live (the fixture catalog does handle it). Leave to D14c. |
+| W14-3 | should | `components/product/StickyBar/StickyBar.tsx:~246-262` | Out of the brief's scope (an existing e2e failure, 10b-1). Judged: safe. The ResizeObserver now recomputes the frozen footprint only when the surface width changes; `window` resize still calls `update`. It cannot show a false value; the cost is that a height change while the bar is hidden no longer re-measures. Full e2e (including `sticky-bar.spec.ts`) passes. Should be recorded in the row note. |
+| W14-4 | should (grouped, synthetic inputs only) | `lib/place.ts:~95`, `lib/data/schema.ts` (`remoteCountriesSchema`), `components/product/JobRow/JobRow.tsx:~120` | (a) Countries are shown in code order, so the three shown out of five are the first three codes, not the first three names ("Germany, Spain, France"): true but unordered. (b) `remote_countries` accepts any `[A-Z]{2}` (for example `ZZ` shows as "ZZ", `AQ` as "Antarctica") and is accepted on a non-remote row. (c) A remote-only row shows "Remote · …" on line 1 and a bare "Remote" work mode on line 2, which is redundant. None of these can be produced by today's snapshot. |
+
+No must found.
+
+### Checked and fine
+
+- Click-out is strict: `loc` in range only on postings with locations; out-of-range, any `loc` on a no-location posting, malformed or repeated `loc` never resolve a URL; `location_index` is only echoed.
+- `apply_url` is absent from the results blob and from every client component.
+- `lib/` and `components/` have no `next/*` import (lint clean); no hard-coded colour or size (lint clean).
+- No crash on empty `locations`: sort, text search, city facets, similar roles, company panel (`toCoverage`), meta description, and the closed page all ran or were read.
+- Every place line comes from one helper (`lib/place.ts`); cities still win; remote-only text never reads a bare "Remote" as the place.
+- Expected-value changes in tests (26 to 30 rows, e2e counts 8 to 9, 2 to 3, 3 to 4) all follow from the four new fixture postings.
+- e2e journey `j-g-remote-only` reads the card, opens the job page, Apply 302 to the posting URL, click counted, axe 0.
+
+### Verdict
+
+**ACCEPTED** (no must; four shoulds for the backlog).
+
+## Row W14 (Lead acceptance, 2026-12-25)
+
+Built by Flash (DeepSeek V4.1 Flash), full check by Sonnet 5.5 (`docs/briefs/check-row-w14.md`): ACCEPTED with no musts (J117), no fix round; gates re-run by the Checker: lint, typecheck, check:stories, 14,604 unit tests, 68 of 68 DB snapshot tests, e2e 344 passed with the new `j-g-remote-only` journey and axe 0. Shoulds in backlog 258; contract amendment `ca` in `docs/contracts.md`; J154. D14c (the pipeline mapping for city-less roles) is the next pipeline row.

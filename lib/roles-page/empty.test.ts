@@ -48,10 +48,10 @@ describe('suggestDrop', () => {
     expect(result.suggestion).toEqual({
       key: 'modes',
       label: 'Work mode',
-      count: 8,
+      count: 9,
     });
     expect(result.line).toBe(
-      'No roles match. Widest filter to drop: Work mode (8 roles).',
+      'No roles match. Widest filter to drop: Work mode (9 roles).',
     );
 
     const next = reduce(state, dropActionFor(state, 'modes'));
@@ -60,7 +60,7 @@ describe('suggestDrop', () => {
     expect(historyIntent(state, next)).toBe('push');
     expect(
       loadResults(next, { now: FIXTURE_NOW, regionBucket: 'Europe' }).total,
-    ).toBe(8);
+    ).toBe(9);
   });
 
   test('ties keep the filter order of the rail', () => {
@@ -78,9 +78,9 @@ describe('suggestDrop', () => {
     const countryCity = suggest('?cities=Berlin&countries=NL');
     expect(countryCity.view.total).toBe(0);
     expect(countryCity.result.suggestion).toEqual({
-      key: 'countries',
-      label: 'Country',
-      count: 3,
+      key: 'cities',
+      label: 'City',
+      count: 4,
     });
   });
 
@@ -99,10 +99,10 @@ describe('suggestDrop', () => {
     expect(result.suggestion).toEqual({
       key: 'q',
       label: 'Search',
-      count: 24,
+      count: 27,
     });
     expect(result.line).toBe(
-      'No roles match. Widest filter to drop: Search (24 roles).',
+      'No roles match. Widest filter to drop: Search (27 roles).',
     );
     const next = reduce(state, dropActionFor(state, 'q'));
     expect(next.q).toBe('');
@@ -137,6 +137,6 @@ describe('suggestDrop', () => {
         now: FIXTURE_NOW,
         regionBucket: 'Europe',
       }).total,
-    ).toBe(26);
+    ).toBe(30);
   });
 });

@@ -22,7 +22,7 @@ import {
   isKnownBot,
   type ClickSink,
 } from '../metrics';
-import { parseLocFromParams } from './loc';
+import { parseOptionalLocFromParams } from './loc';
 
 export interface OutDeps {
   now: () => Date;
@@ -138,13 +138,13 @@ export function handleOutRequest(
   try {
     const deps: OutDeps = { ...defaultDeps(), ...overrides };
     const url = new URL(request.url);
-    const loc = parseLocFromParams(url.searchParams);
-    if (loc === null) {
+    const loc = parseOptionalLocFromParams(url.searchParams);
+    if (loc.present && loc.value === null) {
       return textResponse(404, 'Not Found', {});
     }
 
     const now = deps.now();
-    const result = deps.resolveOut(id, loc, { now });
+    const result = deps.resolveOut(id, loc.value, { now });
 
     switch (result.status) {
       case 'ok': {

@@ -1,6 +1,7 @@
 'use client';
 
 import type { MouseEvent as ReactMouseEvent, Ref } from 'react';
+import { orderPlaceCities, placeText } from '../../../lib/place';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 import { Mark } from '../../primitives/Mark';
 import { Row, RowRaised } from '../../primitives/Row';
@@ -20,6 +21,8 @@ export interface RoleRow {
   locations: string[];
   workMode: WorkMode | null;
   remoteFrom: string | null;
+  /** ISO alpha-2 remote-eligibility countries, sorted (C1 amendment `ca`). */
+  remoteCountries: string[];
   level: string | null;
   /** Already formatted for display, for example "€75k–90k / year". */
   salary: string | null;
@@ -93,31 +96,28 @@ export function orderLocations(
   locations: readonly string[],
   matchedLocation?: string,
 ): string[] {
-  const ordered = [...locations];
-  if (!matchedLocation) return ordered;
-  const index = ordered.findIndex(
-    (location) => location.toLowerCase() === matchedLocation.toLowerCase(),
-  );
-  if (index > 0) {
-    const [match] = ordered.splice(index, 1);
-    ordered.unshift(match);
-  }
-  return ordered;
+  return orderPlaceCities(locations, matchedLocation);
 }
 
 export function locationSummary(
   locations: readonly string[],
   matchedLocation?: string,
 ): string {
-  const ordered = orderLocations(locations, matchedLocation);
-  if (ordered.length === 0) return '';
-  const shown = ordered.slice(0, 2);
-  const extra = ordered.length - shown.length;
-  return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
+  return (
+    placeText(
+      { cities: locations },
+      { maxCities: 2, matchedCity: matchedLocation },
+    ) ?? ''
+  );
 }
 
-function remoteLine(row: RoleRow): { text: string; unknown: boolean } {
+function remoteLine(row: RoleRow, hasCities: boolean): { text: string; unknown: boolean } {
   if (row.workMode === 'remote') {
+    // Remote-only rows already show "Remote · <where>" as their place text;
+    // keep the second line to the work mode so the region is never repeated.
+    if (!hasCities) {
+      return { text: WORK_MODE_LABELS.remote, unknown: false };
+    }
     const from = row.remoteFrom?.trim();
     if (!from || from === 'Not stated') {
       return { text: 'Remote · eligibility not stated', unknown: true };
@@ -171,9 +171,18 @@ export function JobRow({
   const company = row.company.trim() || 'Company not stated';
   const companyUnknown = company === 'Company not stated';
   const title = row.title.trim() || 'Role title not stated';
-  const places = locationSummary(row.locations, matchedLocation);
-  const placesUnknown = places.length === 0;
-  const remote = remoteLine(row);
+  const places = placeText(
+    {
+      cities: row.locations,
+      workMode: row.workMode,
+      remoteFrom: row.remoteFrom,
+      remoteCountries: row.remoteCountries,
+    },
+    { maxCities: 2, matchedCity: matchedLocation },
+  );
+  const placesUnknown = places === null;
+  const hasCities = orderPlaceCities(row.locations).length > 0;
+  const remote = remoteLine(row, hasCities);
   const level = row.level?.trim() ? row.level.trim() : '';
   const levelUnknown = level.length === 0;
   const salary = row.salary?.trim() ? row.salary.trim() : '';

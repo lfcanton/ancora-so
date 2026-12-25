@@ -20,6 +20,7 @@ import {
   type Region,
 } from '../filters';
 import { REGIONS } from '../filters';
+import { regionFromCountry } from '../region';
 import { normaliseScope, type Scope } from '../scope';
 import {
   TAXONOMY,
@@ -145,7 +146,8 @@ export function catalogForRows(
     ),
     countries: catalog.countries.filter((option) =>
       rows.some((row) =>
-        row.locations.some((location) => location.country === option.value),
+        row.locations.some((location) => location.country === option.value) ||
+        row.remote_countries.includes(option.value),
       ),
     ),
     cities: catalog.cities.filter((option) =>
@@ -223,7 +225,15 @@ function matchesRegion(
 ): boolean {
   if (region === 'all') return true;
   if (row.locations.some((location) => location.region === region)) return true;
-  if (row.work_mode !== 'remote' || !row.remote_from) return false;
+  if (row.work_mode !== 'remote') return false;
+  if (
+    row.remote_countries.some(
+      (code) => regionFromCountry(code) === region,
+    )
+  ) {
+    return true;
+  }
+  if (!row.remote_from) return false;
   const remote = row.remote_from.trim().toLowerCase();
   if (remote === 'anywhere') return true;
   if (REGIONS.some((name) => name.toLowerCase() === remote && name === region)) {
@@ -321,6 +331,9 @@ function prepareMatcher(
       filters.countries.length > 0 &&
       !row.locations.some((location) =>
         filters.countries.includes(location.country),
+      ) &&
+      !row.remote_countries.some((country) =>
+        filters.countries.includes(country),
       )
     ) {
       failed.add('countries');
@@ -639,9 +652,10 @@ export function selectRows(
     const value = remoteFromValue(row);
     return value === null ? [] : [value];
   });
-  const countriesIndex = indexCardsByValue(countriesSubset, (row) =>
-    row.locations.map((location) => location.country),
-  );
+  const countriesIndex = indexCardsByValue(countriesSubset, (row) => [
+    ...row.locations.map((location) => location.country),
+    ...row.remote_countries,
+  ]);
   const citiesIndex = indexCardsByValue(citiesSubset, (row) =>
     row.locations.map((location) => location.city.toLowerCase()),
   );

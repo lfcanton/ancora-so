@@ -1,12 +1,13 @@
 'use client';
 
 import { useId, type ReactNode } from 'react';
+import { placeText } from '../../../lib/place';
 import { PRODUCT_NAME } from '../../../lib/brand';
 import { Chip } from '../../primitives/Chip';
 import { Mark } from '../../primitives/Mark';
 import { Fuse } from '../Fuse';
 import { AboutCompany } from './AboutCompany';
-import { ActionsRow, orderLocationsWithIndex } from './ActionsRow';
+import { ActionsRow } from './ActionsRow';
 import { Closed } from './Closed';
 import { FactList, type FactItem } from './FactList';
 import { FromPosting } from './FromPosting';
@@ -42,15 +43,17 @@ const WORK_MODE_LABELS: Record<FactsWorkMode, string> = {
   remote: 'Remote',
 };
 
-function placesSummary(locations: readonly JobFacts['locations'][number][]): string {
-  const ordered = orderLocationsWithIndex(locations);
-  const cities = ordered
-    .map((location) => location.city.trim())
-    .filter(Boolean);
-  if (cities.length === 0) return '';
-  const shown = cities.slice(0, 3);
-  const extra = cities.length - shown.length;
-  return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
+function placesSummary(job: JobFacts): string | null {
+  const matched = job.locations.find((location) => location.matched);
+  return placeText(
+    {
+      cities: job.locations.map((location) => location.city),
+      workMode: job.basics?.workMode,
+      remoteFrom: job.basics?.remoteFrom,
+      remoteCountries: job.basics?.remoteCountries,
+    },
+    { maxCities: 3, matchedCity: matched?.city ?? null },
+  );
 }
 
 function receiptClasses(): string {
@@ -125,7 +128,17 @@ export function FactsBody({
   const closed = Boolean(job.closed);
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const titleId = `facts-title-${reactId}`;
-  const places = placesSummary(job.locations);
+  const places = placesSummary(job);
+  const hasCities = job.locations.some(
+    (location) => location.city.trim().length > 0,
+  );
+  const hasRemoteCountries = (job.basics?.remoteCountries ?? []).some(
+    (code) => code.trim().length > 0,
+  );
+  // A remote-only place line with no countries already shows remote_from
+  // (or "Not stated"); do not repeat the region a second time in the basics.
+  const remoteFromInPlace =
+    !hasCities && job.basics?.workMode === 'remote' && !hasRemoteCountries;
 
   const basics = job.basics ?? {};
   const modeLabel = basics.workMode
@@ -135,7 +148,7 @@ export function FactsBody({
     { label: 'Level', value: basics.level },
     { label: 'Work mode', value: modeLabel },
   ];
-  if (basics.workMode === 'remote') {
+  if (basics.workMode === 'remote' && !remoteFromInPlace) {
     basicsItems.push({ label: 'Remote from', value: basics.remoteFrom });
   }
   basicsItems.push(

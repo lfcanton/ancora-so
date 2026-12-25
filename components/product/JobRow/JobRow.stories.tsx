@@ -3,7 +3,7 @@ import preview from '../../../.storybook/preview';
 import { RowList } from '../../primitives/RowList';
 import { Surface } from '../../primitives/Surface';
 import { JobRow } from './JobRow';
-import { makeRoleRow, SAMPLE_LOGO, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
+import { makeRoleRow, REMOTE_ONLY_ROWS, SAMPLE_LOGO, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
 
 const meta = preview.meta({
   title: 'Product/JobRow',
@@ -88,6 +88,16 @@ export const RemoteEligibility = meta.story({
         SAMPLE_ROWS[0],
         SAMPLE_ROWS[5],
       ].map((row) => (
+        <JobRow key={row.id} row={row} now={SAMPLE_NOW} />
+      ))}
+    </Frame>
+  ),
+});
+
+export const RemoteOnlyPlaces = meta.story({
+  render: () => (
+    <Frame>
+      {REMOTE_ONLY_ROWS.map((row) => (
         <JobRow key={row.id} row={row} now={SAMPLE_NOW} />
       ))}
     </Frame>

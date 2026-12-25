@@ -131,9 +131,28 @@ export const applyUrlSchema = z
     }
   });
 
-/** Detail-only location: facts locations plus the click-out data (C1 amendment). */
+/** ISO 3166-1 alpha-2 remote-eligibility countries: sorted ascending and unique (may be empty). */
+export const remoteCountriesSchema = z
+  .array(z.string().regex(/^[A-Z]{2}$/))
+  .superRefine((codes, ctx) => {
+    codes.forEach((code, index) => {
+      if (index === 0) return;
+      const previous = codes[index - 1];
+      if (code <= previous) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [index],
+          message:
+            code === previous
+              ? `Duplicate remote_countries code: ${code}`
+              : 'remote_countries must be sorted ascending',
+        });
+      }
+    });
+  });
+
+/** Detail-only location: facts location plus its click-out identity (`loc_key`). */
 export const detailLocationSchema = locationSchema.extend({
-  apply_url: applyUrlSchema,
   loc_key: z.string().min(1).regex(/^[^:\s]+:[^:\s]+$/),
 });
 
@@ -212,7 +231,9 @@ export function createResultRowSchema(taxonomy: Taxonomy = TAXONOMY) {
       level: z.string().min(1).nullable(),
       work_mode: workModeSchema.nullable(),
       remote_from: z.string().min(1).nullable(),
-      locations: z.array(locationSchema).min(1),
+      remote_countries: remoteCountriesSchema,
+      /** May be empty only for a remote-only posting (refined below). */
+      locations: z.array(locationSchema),
       salary: salarySchema.nullable(),
       /** Display form for the result row, for example "€75k–90k / year" (RoleRow). */
       salary_text: z.string().min(1).nullable(),
@@ -223,7 +244,17 @@ export function createResultRowSchema(taxonomy: Taxonomy = TAXONOMY) {
       first_seen_at: isoDateTimeSchema,
       href: z.string().min(1),
     })
-    .superRefine((row, ctx) => checkTaxonomyRole(row, taxonomy, ctx));
+    .superRefine((row, ctx) => {
+      checkTaxonomyRole(row, taxonomy, ctx);
+      if (row.locations.length === 0 && row.work_mode !== 'remote') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['locations'],
+          message:
+            'a posting with no locations must have work_mode "remote"',
+        });
+      }
+    });
 }
 
 export const resultRowSchema = createResultRowSchema();
@@ -318,7 +349,11 @@ export function createDetailBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
       level: z.string().min(1).nullable(),
       work_mode: workModeSchema.nullable(),
       remote_from: z.string().min(1).nullable(),
-      locations: z.array(detailLocationSchema).min(1),
+      remote_countries: remoteCountriesSchema,
+      /** The posting-level click-out link (https, no credentials). */
+      apply_url: applyUrlSchema,
+      /** May be empty only for a remote-only posting (refined below). */
+      locations: z.array(detailLocationSchema),
       salary: salarySchema.nullable(),
       posted_at: isoDateTimeSchema.nullable(),
       posted_source: z.enum(POSTED_SOURCES),
@@ -345,6 +380,14 @@ export function createDetailBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
     })
     .superRefine((detail, ctx) => {
       checkTaxonomyRole(detail, taxonomy, ctx);
+      if (detail.locations.length === 0 && detail.work_mode !== 'remote') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['locations'],
+          message:
+            'a posting with no locations must have work_mode "remote"',
+        });
+      }
       const seen = new Set<string>();
       detail.locations.forEach((location, index) => {
         if (!location.loc_key.startsWith(`${detail.id}:`)) {

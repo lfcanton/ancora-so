@@ -11,6 +11,7 @@
  */
 import { clampedAgeMs, isVerifiedAhead } from '../freshness';
 import { canonicalJobPath } from '../job-page/slug';
+import { placeText } from '../place';
 import type {
   CompanyStatus,
   CompanyRole,
@@ -47,6 +48,9 @@ export interface CoverageRoleInput {
   title: string;
   href?: string | null;
   locations?: readonly CoverageRoleLocationInput[];
+  workMode?: string | null;
+  remoteFrom?: string | null;
+  remoteCountries?: readonly string[] | null;
   level?: string | null;
 }
 
@@ -286,14 +290,25 @@ function toCompanyRole(role: CoverageRoleInput): CompanyRole {
     typeof role.href === 'string' && role.href.trim() !== ''
       ? role.href
       : canonicalJobPath(role.id, role.title);
-  const firstCity = role.locations?.find(
-    (location) => typeof location.city === 'string' && location.city.trim() !== '',
-  )?.city;
+  const cityNames = (role.locations ?? [])
+    .map((location) =>
+      typeof location.city === 'string' ? location.city.trim() : '',
+    )
+    .filter(Boolean);
+  const place = placeText(
+    {
+      cities: cityNames,
+      workMode: role.workMode,
+      remoteFrom: role.remoteFrom,
+      remoteCountries: role.remoteCountries,
+    },
+    { maxCities: 2 },
+  );
   const level =
     typeof role.level === 'string' && role.level.trim() !== ''
       ? role.level.trim()
       : null;
-  const subtitleParts = [firstCity?.trim(), level].filter(
+  const subtitleParts = [place, level].filter(
     (part): part is string => Boolean(part),
   );
   return {

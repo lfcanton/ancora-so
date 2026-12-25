@@ -2048,6 +2048,216 @@ export const SAMPLE_DATA = {
       "reportsTo": "Head of Design",
       "equity": null,
       "applyByDays": 12
+    },
+    {
+      "id": "p31",
+      "companyId": "c1",
+      "title": "Senior Product Designer, Distributed Team",
+      "role": "product",
+      "level": "Senior",
+      "mode": "remote",
+      "remoteFrom": null,
+      "remoteCountries": [
+        "DE",
+        "FR"
+      ],
+      "locations": [],
+      "salary": {
+        "min": 75000,
+        "max": 90000,
+        "cur": "EUR",
+        "per": "year"
+      },
+      "postedDaysAgo": 2,
+      "postedSource": "posted",
+      "employment": "Full-time",
+      "department": "Platform",
+      "checkedHoursAgo": 1.2,
+      "ats": "Greenhouse",
+      "firstSeenDaysAgo": 1.8,
+      "experience": {
+        "min": 5,
+        "max": null
+      },
+      "languages": [
+        "English"
+      ],
+      "visa": "No sponsorship",
+      "relocation": "Relocation support",
+      "tools": [
+        "Figma"
+      ],
+      "hours": "Overlap with CET 10:00–15:00",
+      "summary": "Design distributed product experiences across Germany and France.",
+      "focus": [
+        "Remote",
+        "B2B"
+      ],
+      "skills": [
+        "Design systems",
+        "Prototyping"
+      ],
+      "portfolio": null,
+      "interview": null,
+      "reportsTo": "Head of Design",
+      "equity": "Equity offered",
+      "applyByDays": 12
+    },
+    {
+      "id": "p32",
+      "companyId": "c4",
+      "title": "UX Researcher, Remote Europe",
+      "role": "research",
+      "level": "Mid",
+      "mode": "remote",
+      "remoteFrom": "Europe",
+      "remoteCountries": [],
+      "locations": [],
+      "salary": null,
+      "postedDaysAgo": 3,
+      "postedSource": "posted",
+      "employment": "Contract",
+      "department": "Research",
+      "checkedHoursAgo": 1.8,
+      "ats": "Lever",
+      "firstSeenDaysAgo": 2.2,
+      "experience": {
+        "min": 3,
+        "max": null
+      },
+      "languages": [
+        "English",
+        "German"
+      ],
+      "visa": null,
+      "relocation": null,
+      "tools": [
+        "Dovetail",
+        "Maze"
+      ],
+      "hours": "Within CET working hours",
+      "summary": "Plan and run remote usability studies across Europe.",
+      "focus": [
+        "Research",
+        "Remote"
+      ],
+      "skills": [
+        "Usability testing",
+        "Interviewing"
+      ],
+      "portfolio": null,
+      "interview": "2 stages",
+      "reportsTo": "Head of Research",
+      "equity": null,
+      "applyByDays": 10
+    },
+    {
+      "id": "p33",
+      "companyId": "c2",
+      "title": "Design Systems Designer, Remote",
+      "role": "systems",
+      "level": "Senior",
+      "mode": "remote",
+      "remoteFrom": null,
+      "remoteCountries": [],
+      "locations": [],
+      "salary": {
+        "min": 650000,
+        "max": 780000,
+        "cur": "NOK",
+        "per": "year"
+      },
+      "postedDaysAgo": 4,
+      "postedSource": "posted",
+      "employment": "Full-time",
+      "department": "Design Platform",
+      "checkedHoursAgo": 0.6,
+      "ats": "Ashby",
+      "firstSeenDaysAgo": 3.6,
+      "experience": {
+        "min": 4,
+        "max": null
+      },
+      "languages": [
+        "English"
+      ],
+      "visa": null,
+      "relocation": null,
+      "tools": [
+        "Figma",
+        "Storybook"
+      ],
+      "hours": null,
+      "summary": "Own the design system for a remote-first fintech team.",
+      "focus": [
+        "Design systems",
+        "Fintech"
+      ],
+      "skills": [
+        "Tokens",
+        "Documentation"
+      ],
+      "portfolio": null,
+      "interview": null,
+      "reportsTo": "Design Director",
+      "equity": "Equity offered",
+      "applyByDays": null
+    },
+    {
+      "id": "p34",
+      "companyId": "c9",
+      "title": "Content Designer, Distributed",
+      "role": "content",
+      "level": "Mid",
+      "mode": "remote",
+      "remoteFrom": null,
+      "remoteCountries": [
+        "DE",
+        "ES",
+        "FR",
+        "NL"
+      ],
+      "locations": [],
+      "salary": {
+        "min": 55000,
+        "max": 65000,
+        "cur": "EUR",
+        "per": "year"
+      },
+      "postedDaysAgo": 6,
+      "postedSource": "posted",
+      "employment": "Full-time",
+      "department": "Content",
+      "checkedHoursAgo": 2.1,
+      "ats": "Recruitee",
+      "firstSeenDaysAgo": 5.4,
+      "experience": {
+        "min": 3,
+        "max": 5
+      },
+      "languages": [
+        "English"
+      ],
+      "visa": null,
+      "relocation": null,
+      "tools": [
+        "Notion"
+      ],
+      "hours": "Async with two overlap hours",
+      "summary": "Write clear product content for energy customers across Europe.",
+      "focus": [
+        "Content",
+        "Energy"
+      ],
+      "skills": [
+        "UX writing",
+        "Content strategy"
+      ],
+      "portfolio": "Portfolio required",
+      "interview": null,
+      "reportsTo": "Content Lead",
+      "equity": null,
+      "applyByDays": 20
     }
   ],
   "closed": {

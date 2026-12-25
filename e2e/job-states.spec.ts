@@ -297,7 +297,7 @@ test('Back then Forward into a peek keeps the filtered list state (W4b-2)', asyn
   await waitForList(page);
   const links = page.locator('[data-roles-list] a[data-row-link]');
   const total = await listCount(page);
-  expect(total).toBe(3);
+  expect(total).toBe(4);
   const hrefs = await links.evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute('href') ?? ''),
   );

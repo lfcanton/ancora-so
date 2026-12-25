@@ -127,7 +127,7 @@ describe('CompaniesPageClient route shell', () => {
     expect(
       companyRow('Lumen Health').querySelector('[data-coverage-col="open"]')
         ?.textContent,
-    ).toBe('2');
+    ).toBe('3');
   });
 
   test('unavailable renders an honest EmptyState with no stale counts', () => {

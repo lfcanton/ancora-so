@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const BASE_URL = 'http://localhost:3100';
 
-test('Apply links resolve 302 to each location’s own fixture apply_url (no-store, no cookie)', async ({
+test('Apply links resolve 302 to the posting apply_url (no-store, no cookie), same target for every loc index', async ({
   page,
 }) => {
   // One-location job p1: its single Apply link goes to its fixture URL.
@@ -23,7 +23,7 @@ test('Apply links resolve 302 to each location’s own fixture apply_url (no-sto
   expect(p1.headers()['x-robots-tag']).toBe('noindex, nofollow');
   expect(p1.headers()['set-cookie']).toBeUndefined();
 
-  // Three-location job p22: each loc index has its own fixture URL.
+  // Three-location job p22: every loc index targets the posting's own URL.
   await page.goto('/jobs/p22-senior-product-designer-onboarding');
   const p22Hrefs = await page
     .locator('a[href^="/out/p22?"]')
@@ -35,31 +35,44 @@ test('Apply links resolve 302 to each location’s own fixture apply_url (no-sto
     '/out/p22?loc=1',
     '/out/p22?loc=2',
   ]);
-  const expectedP22 = [
-    'https://careers.fjordpay.example/jobs/p22?loc=0',
-    'https://careers.fjordpay.example/jobs/p22?loc=1',
-    'https://careers.fjordpay.example/jobs/p22?loc=2',
-  ];
+  const expectedP22 = 'https://careers.fjordpay.example/jobs/p22';
   const observed: string[] = [];
-  for (const [index, href] of p22Hrefs.entries()) {
+  for (const href of p22Hrefs) {
     const response = await page.request.get(`${BASE_URL}${href}`, {
       maxRedirects: 0,
     });
     expect(response.status(), href).toBe(302);
-    expect(response.headers()['location'], href).toBe(expectedP22[index]);
+    expect(response.headers()['location'], href).toBe(expectedP22);
     expect(response.headers()['cache-control'], href).toBe('no-store');
     expect(response.headers()['set-cookie'], href).toBeUndefined();
-    for (const other of expectedP22.filter((_, i) => i !== index)) {
-      expect(response.headers()['location'], href).not.toBe(other);
-    }
     observed.push(`${href} -> ${response.status()} ${response.headers()['location']}`);
   }
+  // Omitted loc also resolves to the same posting URL.
+  const p22NoLoc = await page.request.get(`${BASE_URL}/out/p22`, {
+    maxRedirects: 0,
+  });
+  expect(p22NoLoc.status()).toBe(302);
+  expect(p22NoLoc.headers()['location']).toBe(expectedP22);
+  observed.push(`/out/p22 -> ${p22NoLoc.status()} ${p22NoLoc.headers()['location']}`);
+
+  // A posting with no location answers only the form without loc.
+  const p31NoLoc = await page.request.get(`${BASE_URL}/out/p31`, {
+    maxRedirects: 0,
+  });
+  expect(p31NoLoc.status()).toBe(302);
+  expect(p31NoLoc.headers()['location']).toBe(
+    'https://careers.lumenhealth.example/jobs/p31',
+  );
+  const p31WithLoc = await page.request.get(`${BASE_URL}/out/p31?loc=0`, {
+    maxRedirects: 0,
+  });
+  expect(p31WithLoc.status()).toBe(404);
   console.log(
-    `[out-route] p1 ${p1Href} -> ${p1.status()} ${p1.headers()['location']} cache-control=${p1.headers()['cache-control']} set-cookie=none; p22 ${observed.join(' | ')}`,
+    `[out-route] p1 ${p1Href} -> ${p1.status()} ${p1.headers()['location']} cache-control=${p1.headers()['cache-control']} set-cookie=none; p22 ${observed.join(' | ')}; p31 no-loc=${p31NoLoc.status()} loc=0 -> ${p31WithLoc.status()}`,
   );
 });
 
-test('invalid loc, missing loc and unknown id return 404 (no-store, noindex, no cookie)', async ({
+test('invalid loc, missing loc on a no-location posting and unknown id return 404 (no-store, noindex, no cookie)', async ({
   page,
 }) => {
   const cases: Array<[string, string]> = [
@@ -67,7 +80,7 @@ test('invalid loc, missing loc and unknown id return 404 (no-store, noindex, no 
     ['loc=-1', '/out/p22?loc=-1'],
     ['loc=1.5', '/out/p22?loc=1.5'],
     ['loc=abc', '/out/p22?loc=abc'],
-    ['no loc', '/out/p22'],
+    ['loc on no-location posting', '/out/p31?loc=0'],
     ['unknown id', '/out/p404-missing?loc=0'],
   ];
   const rows: string[] = [];

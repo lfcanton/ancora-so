@@ -243,9 +243,19 @@ export function StickyBar({
       );
     };
     update();
+    // Only a width change (viewport/container resize) recomputes the frozen
+    // footprint: a chip removal while hidden shrinks the chip row height, and
+    // shrinking the footprint there would re-anchor the document scroll and
+    // prematurely reveal the search (10b-1).
+    let observedWidth = surface.getBoundingClientRect().width;
     const observer =
       typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => update())
+        ? new ResizeObserver(() => {
+            const width = surface.getBoundingClientRect().width;
+            if (width === observedWidth) return;
+            observedWidth = width;
+            update();
+          })
         : null;
     observer?.observe(surface);
     if (inner) observer?.observe(inner);

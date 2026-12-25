@@ -7,6 +7,10 @@ import {
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
   NOT_CONFIDENT_JOB,
+  REMOTE_ONLY_COUNTRIES_JOB,
+  REMOTE_ONLY_FOUR_JOB,
+  REMOTE_ONLY_NONE_JOB,
+  REMOTE_ONLY_REGION_JOB,
   SPARSE_JOB,
   makeJobFacts,
 } from './fixtures';
@@ -108,6 +112,38 @@ export const MultiLocationMatchedFirst = meta.story({
   render: () => (
     <PageFrame>
       <FactsBody job={MULTI_LOCATION_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const RemoteOnlyCountries = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={REMOTE_ONLY_COUNTRIES_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const RemoteOnlyRegion = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={REMOTE_ONLY_REGION_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const RemoteOnlyNotStated = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={REMOTE_ONLY_NONE_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const RemoteOnlyFourCountries = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={REMOTE_ONLY_FOUR_JOB} />
     </PageFrame>
   ),
 });

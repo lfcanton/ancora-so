@@ -110,6 +110,7 @@ describe('loadResults', () => {
       locations: rawRow.locations.map((location) => location.city),
       workMode: rawRow.work_mode,
       remoteFrom: rawRow.remote_from,
+      remoteCountries: rawRow.remote_countries,
       level: rawRow.level,
       salary: rawRow.salary_text,
       postedAt: rawRow.posted_at,

@@ -300,14 +300,15 @@ describe('C1 snapshot schema', () => {
     expect(manifestSchema.safeParse(manifest).success).toBe(false);
   });
 
-  it('DetailBlob locations carry validated https click-out data; ResultsBlob never does', () => {
+  it('DetailBlob carries the posting-level apply_url and loc_key per location; ResultsBlob never carries apply_url', () => {
     for (const detail of Object.values(FIXTURE_SOURCE.details)) {
+      expect(detail.apply_url).toMatch(
+        /^https:\/\/careers\.[a-z0-9-]+\.example\/jobs\//,
+      );
+      expect(detail.apply_url).not.toContain('@');
       for (const location of detail.locations) {
-        expect(location.apply_url).toMatch(
-          /^https:\/\/careers\.[a-z0-9-]+\.example\//,
-        );
-        expect(location.apply_url).not.toContain('@');
         expect(location.loc_key.startsWith(`${detail.id}:`)).toBe(true);
+        expect('apply_url' in location).toBe(false);
       }
     }
     for (const row of FIXTURE_SOURCE.results.rows) {
@@ -315,11 +316,12 @@ describe('C1 snapshot schema', () => {
         expect('apply_url' in location).toBe(false);
         expect('loc_key' in location).toBe(false);
       }
+      expect(Array.isArray(row.remote_countries)).toBe(true);
     }
     expect(JSON.stringify(FIXTURE_SOURCE.results)).not.toContain('apply_url');
 
     const detail = structuredClone(FIXTURE_SOURCE.details.p1);
-    const original = detail.locations[0].apply_url;
+    const original = detail.apply_url;
     for (const bad of [
       original.replace('https:', 'http:'),
       original.replace('https://', 'https://user:pass@'),
@@ -328,11 +330,24 @@ describe('C1 snapshot schema', () => {
       '',
       'not a url',
     ]) {
-      detail.locations[0].apply_url = bad;
+      detail.apply_url = bad;
       expect(detailBlobSchema.safeParse(detail).success).toBe(false);
     }
-    detail.locations[0].apply_url = original;
+    detail.apply_url = original;
     expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+
+    const missingApply = structuredClone(FIXTURE_SOURCE.details.p1) as Record<
+      string,
+      unknown
+    >;
+    delete missingApply.apply_url;
+    expect(detailBlobSchema.safeParse(missingApply).success).toBe(false);
+
+    const perLocationApply = structuredClone(FIXTURE_SOURCE.details.p1);
+    (perLocationApply.locations[0] as Record<string, unknown>).apply_url =
+      original;
+    expect(detailBlobSchema.safeParse(perLocationApply).success).toBe(false);
+
     detail.locations[0].loc_key = '';
     expect(detailBlobSchema.safeParse(detail).success).toBe(false);
 
@@ -340,6 +355,83 @@ describe('C1 snapshot schema', () => {
     const rowLocation = results.rows[0].locations[0] as Record<string, unknown>;
     rowLocation.apply_url = original;
     expect(resultsBlobSchema.safeParse(results).success).toBe(false);
+  });
+
+  it('accepts a remote-only posting with no locations at result-row and detail level', () => {
+    for (const id of ['p31', 'p32', 'p33', 'p34']) {
+      const detail = FIXTURE_SOURCE.details[id];
+      expect(detail.locations).toEqual([]);
+      expect(detail.work_mode).toBe('remote');
+      expect(detailBlobSchema.safeParse(detail).success, id).toBe(true);
+      const row = FIXTURE_SOURCE.results.rows.find((item) => item.id === id);
+      expect(row, id).toBeDefined();
+      if (!row) continue;
+      expect(row.locations).toEqual([]);
+      expect(row.work_mode).toBe('remote');
+      expect(resultRowSchema.safeParse(row).success, id).toBe(true);
+    }
+  });
+
+  it('rejects empty locations unless work_mode is remote, for rows and detail blobs', () => {
+    const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+    row.locations = [];
+    for (const mode of ['onsite', 'hybrid', null] as const) {
+      row.work_mode = mode;
+      expect(resultRowSchema.safeParse(row).success, `row ${String(mode)}`).toBe(
+        false,
+      );
+    }
+    row.work_mode = 'remote';
+    expect(resultRowSchema.safeParse(row).success).toBe(true);
+
+    const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+    detail.locations = [];
+    for (const mode of ['onsite', 'hybrid', null] as const) {
+      detail.work_mode = mode;
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${String(mode)}`,
+      ).toBe(false);
+    }
+    detail.work_mode = 'remote';
+    expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+  });
+
+  it('validates remote_countries: alpha-2 uppercase, sorted, deduplicated, may be empty', () => {
+    const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+    for (const good of [[], ['DE'], ['DE', 'FR'], ['AT', 'DE', 'ES', 'NL']]) {
+      row.remote_countries = [...good];
+      expect(resultRowSchema.safeParse(row).success, JSON.stringify(good)).toBe(
+        true,
+      );
+      const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+      detail.remote_countries = [...good];
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${JSON.stringify(good)}`,
+      ).toBe(true);
+    }
+    for (const bad of [
+      ['de'],
+      ['DEU'],
+      ['DE', 'DE'],
+      ['FR', 'DE'],
+      ['DE', 'F'],
+      ['D1'],
+      [null],
+      ['DE', 42],
+    ]) {
+      row.remote_countries = bad as unknown as string[];
+      expect(resultRowSchema.safeParse(row).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+      const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+      detail.remote_countries = bad as unknown as string[];
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${JSON.stringify(bad)}`,
+      ).toBe(false);
+    }
   });
 
   it('applyUrlSchema accepts only canonical https URLs', () => {

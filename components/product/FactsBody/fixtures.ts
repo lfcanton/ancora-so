@@ -69,6 +69,7 @@ export function makeJobFacts(overrides: Partial<JobFacts> = {}): JobFacts {
       level: 'Senior',
       workMode: 'hybrid',
       remoteFrom: null,
+      remoteCountries: [],
       salary: '€75k–90k / year',
       posted: 'Dec 18',
       firstSeen: 'Dec 18',
@@ -150,6 +151,7 @@ export const SPARSE_JOB = makeJobFacts({
     level: null,
     workMode: 'remote',
     remoteFrom: null,
+    remoteCountries: [],
     salary: null,
     posted: null,
     firstSeen: 'Dec 14',
@@ -311,5 +313,65 @@ export const NOT_CONFIDENT_JOB = makeJobFacts({
   summary: {
     text: 'This guessed summary should never appear on screen.',
     confident: false,
+  },
+});
+
+export const REMOTE_ONLY_COUNTRIES_JOB = makeJobFacts({
+  id: 'p31',
+  title: 'Senior Product Designer, Distributed Team',
+  locations: [],
+  basics: {
+    level: 'Senior',
+    workMode: 'remote',
+    remoteFrom: null,
+    remoteCountries: ['DE', 'FR'],
+    salary: '€75k–90k / year',
+    posted: 'Dec 18',
+    firstSeen: 'Dec 18',
+  },
+});
+
+export const REMOTE_ONLY_REGION_JOB = makeJobFacts({
+  id: 'p32',
+  title: 'UX Researcher, Remote Europe',
+  locations: [],
+  basics: {
+    level: 'Mid',
+    workMode: 'remote',
+    remoteFrom: 'Europe',
+    remoteCountries: [],
+    salary: null,
+    posted: 'Dec 17',
+    firstSeen: 'Dec 17',
+  },
+});
+
+export const REMOTE_ONLY_NONE_JOB = makeJobFacts({
+  id: 'p33',
+  title: 'Design Systems Designer, Remote',
+  locations: [],
+  basics: {
+    level: 'Senior',
+    workMode: 'remote',
+    remoteFrom: null,
+    remoteCountries: [],
+    salary: null,
+    posted: 'Dec 16',
+    firstSeen: 'Dec 16',
+  },
+});
+
+export const REMOTE_ONLY_FOUR_JOB = makeJobFacts({
+  id: 'p34',
+  title: 'Content Designer, Distributed',
+  locations: [],
+  basics: {
+    level: 'Mid',
+    workMode: 'remote',
+    remoteFrom: null,
+    remoteCountries: ['DE', 'ES', 'FR', 'NL'],
+    salary: null,
+    posted: 'Dec 14',
+    firstSeen: 'Dec 14',
   },
 });

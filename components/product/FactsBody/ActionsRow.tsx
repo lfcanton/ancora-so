@@ -57,7 +57,8 @@ export function ActionsRow({
     ordered.length > 1 && first?.city
       ? `Open posting · ${first.city}`
       : 'Open posting';
-  const primaryHref = `/out/${jobId}?loc=${first?.index ?? 0}`;
+  const primaryHref =
+    ordered.length === 0 ? `/out/${jobId}` : `/out/${jobId}?loc=${first?.index ?? 0}`;
 
   return (
     <div

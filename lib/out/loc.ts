@@ -21,3 +21,19 @@ export function parseLocFromParams(params: URLSearchParams): number | null {
   if (values.length !== 1) return null;
   return parseLoc(values[0]);
 }
+
+export type OptionalLoc =
+  | { present: false; value: undefined }
+  | { present: true; value: number | null };
+
+/**
+ * Optional `loc` for `/out/{id}`: absent is allowed (the posting's own
+ * apply_url); a present value is parsed as strictly as before, and any
+ * malformed, empty or repeated form is invalid (null), never a fallback.
+ */
+export function parseOptionalLocFromParams(params: URLSearchParams): OptionalLoc {
+  const values = params.getAll('loc');
+  if (values.length === 0) return { present: false, value: undefined };
+  if (values.length !== 1) return { present: true, value: null };
+  return { present: true, value: parseLoc(values[0]) };
+}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { placeText } from '../../../lib/place';
 import preview from '../../../.storybook/preview';
 import { Button } from '../../primitives/Button';
 import { Row } from '../../primitives/Row';
@@ -8,6 +9,8 @@ import {
   FULL_JOB,
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
+  REMOTE_ONLY_COUNTRIES_JOB,
+  REMOTE_ONLY_REGION_JOB,
 } from '../FactsBody/fixtures';
 import type { JobFacts, ReportState } from '../FactsBody';
 import { Peek } from './Peek';
@@ -79,7 +82,17 @@ function DemoPeek({
                     density="compact"
                     href={`#job-${item.id}`}
                     title={item.title}
-                    subtitle={`${item.company.name} · ${item.locations[0]?.city ?? ''}`}
+                    subtitle={`${item.company.name} · ${
+                      placeText(
+                        {
+                          cities: item.locations.map((location) => location.city),
+                          workMode: item.basics?.workMode,
+                          remoteFrom: item.basics?.remoteFrom,
+                          remoteCountries: item.basics?.remoteCountries,
+                        },
+                        { maxCities: 2 },
+                      ) ?? ''
+                    }`}
                     selected={open && position === index}
                     linkRef={position === index ? returnFocusRef : undefined}
                     onClick={(event) => {
@@ -160,6 +173,15 @@ export const FirstRole = meta.story({
 
 export const LastRole = meta.story({
   render: () => <DemoPeek initialIndex={2} />,
+});
+
+export const RemoteOnly = meta.story({
+  render: () => (
+    <DemoPeek
+      jobs={[REMOTE_ONLY_COUNTRIES_JOB, REMOTE_ONLY_REGION_JOB]}
+      initialIndex={0}
+    />
+  ),
 });
 
 export const ClosedJob = meta.story({

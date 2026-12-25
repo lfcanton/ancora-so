@@ -78,7 +78,8 @@ describe('a published posting (4f, 4g)', () => {
     expect(resultRowSchema.safeParse(result).success).toBe(true);
     expect(detailBlobSchema.safeParse(detail).success).toBe(true);
     expect(JSON.stringify(result)).not.toMatch(/apply_url|loc_key|https:/);
-    expect(detail.locations[0]).toMatchObject({ city: 'Berlin', apply_url: 'https://boards.example.com/acme/jobs/1/apply' });
+    expect(detail.apply_url).toBe('https://boards.example.com/acme/jobs/1/apply');
+    expect(detail.locations[0]).not.toHaveProperty('apply_url');
     expect(detail.locations[0]?.loc_key).toMatch(/^1:[0-9a-f]{12}$/);
     expect(detail).toMatchObject({ posted_source: 'posted', department: 'Product', summary: null, summary_confident: false, allow_summary: false, experience: null, visa: null });
   });
@@ -141,7 +142,8 @@ describe('locations (4b)', () => {
       ['New York City', 'US', 'North America'],
     ]);
     expect(new Set(detail.locations.map((location) => location.loc_key)).size).toBe(3);
-    expect(detail.locations.every((location) => location.apply_url === 'https://boards.example.com/acme/jobs/1/apply')).toBe(true);
+    expect(detail.apply_url).toBe('https://boards.example.com/acme/jobs/1/apply');
+    expect(detail.locations.every((location) => !('apply_url' in location))).toBe(true);
   });
 
   test('a remote-only, a country-only and an unresolved-city posting have no representable location: held out, counted, never guessed', () => {

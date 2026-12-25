@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { parseLoc, parseLocFromParams } from './loc';
+import {
+  parseLoc,
+  parseLocFromParams,
+  parseOptionalLocFromParams,
+} from './loc';
 
 describe('parseLoc (W5 click-out location index)', () => {
   test('accepts plain non-negative integer strings', () => {
@@ -45,5 +49,29 @@ describe('parseLoc (W5 click-out location index)', () => {
     expect(parseLocFromParams(new URLSearchParams(''))).toBeNull();
     expect(parseLocFromParams(new URLSearchParams('loc=0&loc=1'))).toBeNull();
     expect(parseLocFromParams(new URLSearchParams('loc='))).toBeNull();
+  });
+
+  test('optional loc: absent is allowed, present follows the strict rules', () => {
+    expect(parseOptionalLocFromParams(new URLSearchParams(''))).toEqual({
+      present: false,
+      value: undefined,
+    });
+    expect(parseOptionalLocFromParams(new URLSearchParams('other=x'))).toEqual({
+      present: false,
+      value: undefined,
+    });
+    expect(parseOptionalLocFromParams(new URLSearchParams('loc=0'))).toEqual({
+      present: true,
+      value: 0,
+    });
+    expect(
+      parseOptionalLocFromParams(new URLSearchParams('loc=2&other=x')),
+    ).toEqual({ present: true, value: 2 });
+    for (const query of ['loc=', 'loc=01', 'loc=0&loc=1', 'loc=-1', 'loc=abc']) {
+      expect(
+        parseOptionalLocFromParams(new URLSearchParams(query)),
+        query,
+      ).toEqual({ present: true, value: null });
+    }
   });
 });

@@ -434,8 +434,8 @@ describe('(ix) no secret and no URL query leave the details', () => {
     const store = createMemoryStore();
     const report = await rig.build({}, store);
     const source = await loadSource(store, 1);
-    expect(source.details['50']?.locations[0]?.apply_url).toBe('https://boards.example.com/Acme/jobs/50');
-    expect(source.details['51']?.locations[0]?.apply_url).toBe('https://boards.example.com/acme/jobs/51');
+    expect(source.details['50']?.apply_url).toBe('https://boards.example.com/Acme/jobs/50');
+    expect(source.details['51']?.apply_url).toBe('https://boards.example.com/acme/jobs/51');
     expect(report.mapped).toMatchObject({ applyUrlCanonicalised: 1, applyFallbackToUrl: 1 });
     for (const detail of Object.values(source.details)) expect(createDetailBlobSchema().safeParse(detail).success).toBe(true);
   });

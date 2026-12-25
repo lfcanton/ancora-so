@@ -677,15 +677,21 @@ export function resolveOut(
     const nowMs = nowMillis(options, source);
     if (nowMs === null) return errorResult(new Error('Invalid now'));
     if (revisionMismatch) return errorResult(revisionMismatch);
-    if (typeof loc !== 'number' || !Number.isInteger(loc) || loc < 0) {
+    const hasLoc = loc !== undefined;
+    if (
+      hasLoc &&
+      (typeof loc !== 'number' || !Number.isInteger(loc) || loc < 0)
+    ) {
       return { status: 'notFound' };
     }
+    const locIndex = hasLoc ? (loc as number) : 0;
 
     const row = source.results.rows.find((item) => item.id === id);
     if (row) {
       const detail = source.details[id];
-      // An index out of range is notFound even when the member has expired.
-      if (detail && loc >= detail.locations.length) {
+      // An index out of range (including any loc on a posting with no
+      // location) is notFound even when the member has expired.
+      if (hasLoc && detail && locIndex >= detail.locations.length) {
         return { status: 'notFound' };
       }
       const receipt = memberReceipt(id, source);
@@ -729,8 +735,7 @@ export function resolveOut(
           checked_age_minutes: ageMinutes(receipt.verified_at, nowMs),
         };
       }
-      const location = detail.locations[loc];
-      const applyUrl = applyUrlSchema.safeParse(location.apply_url);
+      const applyUrl = applyUrlSchema.safeParse(detail.apply_url);
       if (!applyUrl.success) {
         return errorResult(new Error('Invalid apply_url'));
       }
@@ -738,7 +743,7 @@ export function resolveOut(
         status: 'ok',
         data: {
           url: applyUrl.data,
-          location_index: loc,
+          location_index: locIndex,
           company: row.company,
           field: detail.field,
         },
