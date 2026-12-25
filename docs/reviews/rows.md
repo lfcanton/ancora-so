@@ -8130,3 +8130,70 @@ No must found.
 ## Row W14 (Lead acceptance, 2026-12-25)
 
 Built by Flash (DeepSeek V4.1 Flash), full check by Sonnet 5.5 (`docs/briefs/check-row-w14.md`): ACCEPTED with no musts (J117), no fix round; gates re-run by the Checker: lint, typecheck, check:stories, 14,604 unit tests, 68 of 68 DB snapshot tests, e2e 344 passed with the new `j-g-remote-only` journey and axe 0. Shoulds in backlog 258; contract amendment `ca` in `docs/contracts.md`; J154. D14c (the pipeline mapping for city-less roles) is the next pipeline row.
+
+## Row D29 (Checker, 2026-12-25)
+
+Short check by Sonnet 5.5 (Builder: Flash). Brief `docs/briefs/check-row-d29.md`. Read-only on code; no network request, no connection to a non-loopback host (the only real pg connection was to `127.0.0.1:1`, refused).
+
+**Verdict: ACCEPTED** (0 must, 1 grouped should). The only red test, `pipeline/sources/cli.db.test.ts:95`, is unrelated to the diff.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, no output (0 warnings) |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 291 files, 14,908 passed, 1 skipped, exit 0 (includes the D29 matrix, the spawn test and `tests/scripts-load.test.ts` for `db/migrate.ts`) |
+| `npm run test:db` (full, started and stopped its own Postgres) | 79 of 80 files pass, 1750 of 1751 tests; the one failure is `pipeline/sources/cli.db.test.ts:95` (below). No migrator test, `scale.db.test.ts`, `fixRound` or `runShard.db.test.ts:424` failed this run |
+| Own probe script with the real `runMigrate` and a fake connector (38 cases) | table below |
+| Real `pg.Client` against `127.0.0.1:1` with a user and password in the URL | message is `connect ECONNREFUSED 127.0.0.1:1`; no URL, user or password |
+
+### The failing test is not from this diff
+
+`cli.db.test.ts:95` expects `visiblePostings: 1` for greenhouse. The fixture hard-codes `AS_OF = 2026-12-25T12:00Z`, `NOW = 11:00Z` and `last_healthy_fetch_at = 2026-12-25T11:00:00Z` (lines 23, 24, 45), while the `visible_postings` view reads the real clock (it is 20:57 to 21:02 local on 2026-12-25 and the freshness window has passed, so the view returns 0). The diff touches only `db/migrate.ts`, `db/migrate.test.ts`, `scripts/db-guard.ts`, `scripts/ingest.ts`, `scripts/purge.ts`, `tests/scripts-load.test.ts` (and the `docs/playbook.md` edit, not read): nothing in `pipeline/sources` or the view. Same failure the Builder reported. Clock-dependent test: for the backlog, not a D29 matter.
+
+### Results of the probes
+
+(Env always without `JB_DATABASE_URL` unless said. "no connect" = the fake connector was never called.)
+
+| Probe | Outcome |
+|---|---|
+| remote, `sslmode=require`, `ALLOW_REMOTE_DB=1` | accepted, connects (host in the URL, `ssl={}` after pg's parser, so TLS on) |
+| user-info with `@` and `%` (encoded), and a raw `@` in the password | accepted; same host the pg parser sees; nothing printed |
+| raw `@` in password with a `-pooler` host | refused (pooled), no connect |
+| `[::1]`, with or without the switch | local path, accepted (same as before) |
+| `localhost.` (trailing dot) | not loopback: refused without the switch; with it and TLS it goes the remote path (correct) |
+| `127.0.0.1.evil.example` | refused without the switch; with it and TLS: remote path (correct) |
+| `?sslmode=require` | accepted |
+| `?ssl=true`, `sslmode=prefer`, `sslmode=allow` | refused "does not ask for TLS", no connect |
+| `sslmode=require&ssl=0` / `ssl=false` | accepted; pg still ends with `ssl={}` (TLS stays on) |
+| `PGSSLMODE=require` in the env, no `sslmode` in the URL | refused (only the URL counts) |
+| `ALLOW_REMOTE_DB=1 ` (trailing space), `01`, `0`, `true` | refused, no connect |
+| uppercase `EP-X-POOLER...` / trailing dot / with port | refused (pooled), no connect |
+| empty `DATABASE_URL` + `JB_DATABASE_URL` remote + switch | refused (local rules), no connect |
+| `DATABASE_URL` remote + `--url` loopback | `--url` wins, loopback, connects (local rules) |
+| `DATABASE_URL` remote + `--url` remote | refused, no connect |
+| `JB_DATABASE_URL` remote only, with the switch | refused, no connect |
+| `DATABASE_URL` loopback + `JB_DATABASE_URL` remote | `DATABASE_URL` wins, loopback |
+| `down` and `down zero`, remote, switch on | refused before any connect, message names the rule |
+| unix-socket host (`%2Ftmp%2Fsock`), no host, malformed URL, `?host=`, `?hostaddr=` | refused, no connect |
+| `127.0.0.1@remote` or `127.0.0.1:x@remote` user-info tricks | the parser reads the real host (remote); goes the remote path with all rules |
+| any refusal or error above | no URL, user name, password or token in stdout/stderr (checked by pattern and by the matrix test); only `error.message` is printed, never `cause` or `stack` |
+| `status` against remote | does not take the advisory lock; `appliedIds` runs `CREATE TABLE IF NOT EXISTS schema_migrations`, so a first `status` creates the ledger table (see D29-2) |
+| `up` against remote | same `migrateTo`: advisory lock, ledger, one transaction per migration; one code path (`runMigrate` calls the same `migrateTo` for local and remote) |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D29-1 | should (grouped) | `scripts/db-guard.ts` `checkDirect`; `db/migrate.ts` `assertRemoteTls`; `runMigrate` | Inputs no real operator would type: (a) a `-pooler` host written with a percent-encoded hyphen, `ep-x%2Dpooler.eu.neon.tech`, passes `checkDirect` (it tests the raw `new URL().hostname`) while the pg parser decodes it to `ep-x-pooler...`: a pooled host reached. Fix: decode the host in `checkDirect` as `assertRemoteTls` already does. (b) `sslcert`, `sslkey` and `sslrootcert` parameters are accepted on the remote path; the pg parser reads those files at parse time and a missing file throws an ENOENT message with the file path (no credential). (c) `status` on a remote database runs `CREATE TABLE IF NOT EXISTS` without the lock (same as local before; a first `status` creates the ledger table, and racing an `up` on an empty database could fail on the table creation, not corrupt). (d) A `DATABASE_URL` that is set but local now overrides `JB_DATABASE_URL` and the local server, and a set non-loopback one is refused instead of ignored: matches decision 1 ("without DATABASE_URL: exactly today's") but is a visible change for anyone who exports `DATABASE_URL` for the web app. |
+
+No must: no way found to reach a non-loopback host without `DATABASE_URL` from the environment, `ALLOW_REMOTE_DB` exactly `1`, a (normally written) non-`-pooler` host and `sslmode` of require, verify-ca or verify-full; `down` never connects remotely; `--url` and `JB_DATABASE_URL` never reach a remote host; the local default path is unchanged (existing migrator tests green); gates green.
+
+Unproven (as the Builder says): a real Neon connection and the TLS negotiation. Note for L1: pg 8.23 treats `sslmode=require` and `verify-ca` as `verify-full` and prints a one-time SECURITY WARNING (host-free, no secret); that is the stronger behaviour.
+
+**Verdict: ACCEPTED.**
+
+## Row D29 (Lead acceptance, 2026-12-25)
+
+Built by Flash, short check by Sonnet 5.5 (`docs/briefs/check-row-d29.md`): ACCEPTED with no musts and one grouped should (J117); no fix round. Gates: lint, typecheck, 14,908 unit tests; `test:db` all green except `pipeline/sources/cli.db.test.ts:95`, a pre-existing clock-dependent test (backlog 259 a). The Checker ran 38 probes with the real `runMigrate` and a fake connector (no network). C6 amendment `cb`, backlog 259, J155. Unproven until L1-3: a real Neon connection and TLS negotiation.

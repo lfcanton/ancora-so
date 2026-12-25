@@ -15,7 +15,9 @@ import { loadPlaceIndex } from '../pipeline/classifier-guard/placeIndex.ts';
 import type { FetchLike } from '../pipeline/core/adapter.ts';
 import { attachPoolErrorHandler, connectionErrorLine, resetConnectionErrorStats } from '../pipeline/core/checkout.ts';
 import { createProductionDeps, parseIngestEnv, runShard, type RunSummary } from '../pipeline/runner/index.ts';
-import { assertLocalDatabaseUrl } from './local-url-guard.mjs';
+import { checkHost } from './db-guard.ts';
+
+export { checkHost };
 
 /** What the caller may replace (a test passes a fake `fetch` and a stream; the process passes nothing). */
 export interface IngestIo {
@@ -24,20 +26,6 @@ export interface IngestIo {
   readonly stderr?: { write(text: string): unknown };
   /** An external abort (SIGTERM, SIGINT): the shard stops starting boards, aborts running fetches and releases its leases. */
   readonly signal?: AbortSignal;
-}
-
-/**
- * Track D is local-only until L1: a database whose host is not this machine is refused unless `ALLOW_REMOTE_DB=1`. The message names the refused host and never the URL
- * (it may hold a password). `assertLocal` is the guard of the other entry points (`scripts/local-url-guard.mjs`); a test passes a stub.
- */
-export function checkHost(databaseUrl: string, allowRemote: boolean, assertLocal: (url: string) => void = assertLocalDatabaseUrl): void {
-  try {
-    assertLocal(databaseUrl);
-  } catch (error) {
-    if (!allowRemote) {
-      throw new Error(`refusing a database that is not on this machine (${error instanceof Error ? error.message.split(':')[0] : 'not local'}): Track D is local-only until L1; set ALLOW_REMOTE_DB=1 to override`);
-    }
-  }
 }
 
 /** Runs one shard from an environment. Returns the exit code; prints the summary line. Never throws: a run that could not start is exit code 1 with one line on stderr. */

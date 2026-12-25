@@ -13,21 +13,10 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { connectionErrorLine, resetConnectionErrorStats, watchClient } from '../pipeline/core/checkout.ts';
 import { parsePurgeEnv, runPurge, type PurgeSummary } from '../pipeline/retention/index.ts';
+import { checkDirect } from './db-guard.ts';
 import { checkHost } from './ingest.ts';
 
-/**
- * `runPurge` holds a SESSION advisory lock for the whole run (one purge at a time), which a transaction-mode pooler would leave on a pooled server connection. A Neon pooled endpoint
- * names itself `-pooler` in its host: refused, with the host and never the URL in the message. (A heuristic on Neon's naming; D17 must hand the purge the direct URL.)
- */
-export function checkDirect(databaseUrl: string): void {
-  let host = '';
-  try {
-    host = new URL(databaseUrl).hostname;
-  } catch {
-    return; // an unparsable URL is the guard's to refuse
-  }
-  if (/-pooler(\.|$)/i.test(host)) throw new Error(`refusing a pooled connection (${host}): the purge holds a session advisory lock and needs a direct DATABASE_URL`);
-}
+export { checkDirect };
 
 export interface PurgeIo {
   readonly stdout?: { write(text: string): unknown };

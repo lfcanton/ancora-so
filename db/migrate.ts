@@ -6,7 +6,16 @@
 //   node db/migrate.ts up [id|latest] apply pending migrations up to id (default: all); id must be later than the current state
 //   node db/migrate.ts down [id|zero] roll back to id (kept), or to zero; id must be earlier than the current state; default: one step
 //   node db/migrate.ts status
-//   add --url postgres://… (loopback only) or set JB_DATABASE_URL; default is the local server.
+//   local (default): add --url postgres://… (loopback only), or set JB_DATABASE_URL, or use the local server.
+//   remote (L1, D29): up and status only, with the URL in the environment variable DATABASE_URL,
+//   ALLOW_REMOTE_DB=1 (exact), a direct (non -pooler) host and TLS asked in the URL
+//   (sslmode=require, verify-ca or verify-full; anything else or none is refused):
+//
+//     DATABASE_URL=postgres://…/db?sslmode=require ALLOW_REMOTE_DB=1 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON db/migrate.ts up
+//
+//   `down` is never allowed against a non-loopback database. Without DATABASE_URL the local-only
+//   behaviour above is unchanged (`--url` and JB_DATABASE_URL always assert loopback). No message
+//   prints the URL, a user name, a password or a token: at most a host name, when needed.
 //
 // A target in the wrong direction (`up zero`, `up <applied id>`, `down <pending id>`, `down latest`)
 // is refused before any migration SQL runs (D1a-5). A target equal to the current state is a no-op.
@@ -15,7 +24,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { resolveDatabaseUrl } from './connection.ts';
+import { checkDirect, checkHost } from '../scripts/db-guard.ts';
+import { assertLocalDatabaseUrl } from '../scripts/local-url-guard.mjs';
+import { url as localServerUrl } from '../scripts/pg-local.mjs';
 
 export const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
 export const LEDGER_TABLE = 'schema_migrations';
@@ -217,36 +228,185 @@ export function parseArgs(argv: string[]): ParsedArgs {
 
 const USAGE = 'Usage: node db/migrate.ts up [id] | down [id|zero] | status [--url postgres://…]';
 
-async function main(): Promise<void> {
-  const { command, target, url } = parseArgs(process.argv.slice(2));
-  if (command !== 'up' && command !== 'down' && command !== 'status') throw new Error(USAGE);
-  const client = new pg.Client({ connectionString: resolveDatabaseUrl(url) });
-  await client.connect();
+const TLS_SSLMODES = new Set(['require', 'verify-full', 'verify-ca']);
+
+/** Remote path (D29): a real host (no unix socket, no host override) and TLS asked with an accepted sslmode. */
+export function assertRemoteTls(databaseUrl: string): void {
+  let parsed: URL;
   try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    throw new Error('Database URL is not a valid URL.');
+  }
+  for (const key of parsed.searchParams.keys()) {
+    const lower = key.toLowerCase();
+    if (lower === 'host' || lower === 'hostaddr') {
+      throw new Error(`Refusing a database URL with a "${key}" query parameter on the remote path: the host must be in the URL authority.`);
+    }
+  }
+  let host = parsed.hostname;
+  try {
+    host = decodeURIComponent(host);
+  } catch {
+    // keep the raw hostname; the checks below still judge it
+  }
+  if (host === '' || host.startsWith('/')) {
+    throw new Error('Refusing a non-loopback database URL without a network host.');
+  }
+  const modes = parsed.searchParams.getAll('sslmode');
+  const sslmode = modes[modes.length - 1];
+  if (sslmode === undefined || !TLS_SSLMODES.has(sslmode)) {
+    throw new Error('Refusing a non-loopback database URL that does not ask for TLS: set sslmode to require, verify-ca or verify-full.');
+  }
+}
+
+/**
+ * Chooses the database URL of the command line. Local sources (`--url`, then JB_DATABASE_URL,
+ * then the local server when DATABASE_URL is not set) always assert loopback. A non-loopback
+ * URL is allowed only from DATABASE_URL, with ALLOW_REMOTE_DB=1, a direct host, TLS in the
+ * URL, and never for `down` (D29).
+ */
+export function resolveMigrateDatabase(
+  explicitUrl: string | undefined,
+  command: 'up' | 'down' | 'status',
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  if (explicitUrl !== undefined) {
+    assertLocalDatabaseUrl(explicitUrl);
+    return explicitUrl;
+  }
+  const databaseUrl = env.DATABASE_URL;
+  if (databaseUrl === undefined || databaseUrl === '') {
+    const value = env.JB_DATABASE_URL ?? localServerUrl();
+    if (!value) throw new Error('No local Postgres is running. Start it with: npm run db:start');
+    assertLocalDatabaseUrl(value);
+    return value;
+  }
+  try {
+    assertLocalDatabaseUrl(databaseUrl);
+    return databaseUrl;
+  } catch {
+    // Not a local URL: apply the remote rules below.
+  }
+  if (command === 'down') {
+    throw new Error('Refusing "down" against a non-loopback database: down is never allowed against a remote database.');
+  }
+  checkHost(databaseUrl, env.ALLOW_REMOTE_DB === '1');
+  checkDirect(databaseUrl, 'the migration runner');
+  assertRemoteTls(databaseUrl);
+  return databaseUrl;
+}
+
+/** Removes every URL, user name, password and token form from a message before it is printed. */
+export function redactSecrets(message: string, databaseUrl: string | null): string {
+  let safe = message;
+  const secrets = new Set<string>();
+  const users = new Set<string>();
+  const decode = (value: string): string => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  if (databaseUrl) {
+    secrets.add(databaseUrl);
+    try {
+      const parsed = new URL(databaseUrl);
+      for (const rawUser of [parsed.username, decode(parsed.username)]) {
+        if (rawUser) users.add(rawUser);
+      }
+      for (const rawPassword of [parsed.password, decode(parsed.password)]) {
+        if (rawPassword) secrets.add(rawPassword);
+      }
+      for (const [key, value] of parsed.searchParams.entries()) {
+        if (value !== '' && /pass|secret|token|key|auth/i.test(key)) {
+          secrets.add(value);
+          secrets.add(encodeURIComponent(value));
+        }
+      }
+    } catch {
+      // an unparsable URL is still removed as text below
+    }
+  }
+  for (const secret of [...secrets].sort((left, right) => right.length - left.length)) {
+    if (secret) safe = safe.split(secret).join('[redacted]');
+  }
+  for (const user of [...users].sort((left, right) => right.length - left.length)) {
+    const escaped = user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    safe = safe.replace(new RegExp(`(?<![\\w])${escaped}(?![\\w])`, 'g'), '[redacted]');
+  }
+  return safe.replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, 'postgres://[redacted]');
+}
+
+export type MigrateClient = Queryable & Pick<pg.Client, 'connect' | 'end'>;
+export type Connector = (url: string) => MigrateClient;
+
+export interface MigrateCliIo {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly connector?: Connector;
+  readonly stdout?: (line: string) => void;
+  readonly stderr?: (line: string) => void;
+}
+
+/** The command line as a function: returns the exit code, never throws, prints one line per error. */
+export async function runMigrate(argv: string[], io: MigrateCliIo = {}): Promise<number> {
+  const env = io.env ?? process.env;
+  const stdout = io.stdout ?? ((line: string) => console.log(line));
+  const stderr = io.stderr ?? ((line: string) => console.error(line));
+  const connector = io.connector ?? ((url: string) => new pg.Client({ connectionString: url }));
+  let client: MigrateClient | null = null;
+  let attemptedUrl: string | null = null;
+  let credentialsInUse = false;
+  try {
+    const { command, target, url: explicitUrl } = parseArgs(argv);
+    if (command !== 'up' && command !== 'down' && command !== 'status') throw new Error(USAGE);
+    const databaseUrl = env.DATABASE_URL;
+    attemptedUrl = explicitUrl ?? (databaseUrl !== undefined && databaseUrl !== '' ? databaseUrl : env.JB_DATABASE_URL ?? null);
+    const resolved = resolveMigrateDatabase(explicitUrl, command, env);
+    attemptedUrl = resolved;
+    credentialsInUse = true;
+    client = connector(resolved);
+    await client.connect();
     const migrations = listMigrations();
     const before = await appliedIds(client);
     if (command === 'status') {
       for (const migration of migrations) {
-        console.log(`${before.includes(migration.id) ? 'applied ' : 'pending '} ${migration.id}`);
+        stdout(`${before.includes(migration.id) ? 'applied ' : 'pending '} ${migration.id}`);
       }
-      return;
+      return 0;
     }
     const goal =
       command === 'up'
         ? (target ?? 'latest')
         : (target ?? (before.length > 1 ? before[before.length - 2] : 'zero'));
     const { up, down } = await migrateTo(client, goal, { direction: command });
-    for (const id of down) console.log(`rolled back ${id}`);
-    for (const id of up) console.log(`applied ${id}`);
-    if (up.length === 0 && down.length === 0) console.log('nothing to do');
+    for (const id of down) stdout(`rolled back ${id}`);
+    for (const id of up) stdout(`applied ${id}`);
+    if (up.length === 0 && down.length === 0) stdout('nothing to do');
+    return 0;
+  } catch (error) {
+    const message = redactSecrets(error instanceof Error ? error.message : String(error), credentialsInUse ? attemptedUrl : null);
+    stderr(message);
+    return 1;
   } finally {
-    await client.end();
+    if (client) {
+      try {
+        await client.end();
+      } catch {
+        // closing a failed connection must not hide the real error or change the exit code
+      }
+    }
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
-  });
+  runMigrate(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    () => {
+      process.exitCode = 1;
+    },
+  );
 }
