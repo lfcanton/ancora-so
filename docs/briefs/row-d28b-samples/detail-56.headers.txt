@@ -1,0 +1,16 @@
+HTTP/2 200 
+date: Fri, 25 Dec 2026 13:05:43 GMT
+content-type: application/json
+server: cloudflare
+expires: Thu, 19 Nov 1981 08:52:00 GMT
+cache-control: no-store, no-cache, must-revalidate
+cache-control: no-cache, private
+pragma: no-cache
+x-request-id: 4408209504977351668
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+vary: Authorization,User-Agent
+x-content-type-options: nosniff
+cf-cache-status: DYNAMIC
+cf-ray: a6f80f17cf2fac8c-MAD
+alt-svc: h3=":443"; ma=86400
+

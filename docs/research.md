@@ -463,3 +463,110 @@ hiringcafe.com (HTTP 403). Personio's XML help article (HTTP 403) and its Market
 |---|---|
 | **OpenAI Platform** ([projects](https://mobbin.com/screens/33fe4ddf-be14-468f-8937-d19529a4a5ce), [evaluation](https://mobbin.com/screens/1e333598-e1f1-4222-9096-006e800550e2)) | White content panel on a very light grey ground, near-invisible hairlines, quiet column headers, small pill filters |
 | **Contra** ([job postings](https://mobbin.com/screens/f2d6fc94-f077-48ac-a690-681c30239080), [job feed](https://mobbin.com/screens/f3e7333b-3b2d-416a-a1c4-780ca6702862), contacts table sent by the founder) | Table in a bordered rounded card with a count row ("10 contacts"); two-line cells (name over a grey descriptor); slate-charcoal primary instead of black; soft pastel pills; generous row height and side padding |
+
+## 6. Vendor limits and the EUR budget
+
+Row S2 (step L1-1 of `docs/briefs/row-l1.md`), read on **2026-12-25** from each vendor's own page. Quotes are short extracts of the sentence or table row that states the figure. **Unverified** marks every figure no page states, and every assumption.
+
+### 6.0 Findings that change the plan
+
+1. **Blob advanced operations (uploads, copies, lists) are 2,000 a month on Hobby.** About 64 a day. One detail blob per new posting (about 150 a day) plus the results, company, tombstone and manifest blobs on 12 publishes a day comes to about 6,100 a month, three times the allowance. At the limit Blob stops for 30 days (no charge, but the site has no snapshot). The detail-blob layout and the publish budget (C1) must fit **at most about 5 writes per publish at 12 publishes a day**.
+2. **The €10 cap breaks on fixed charges, not on overages.** The `.so` domain costs about €7.01 to €8.94 a month (amortised, VAT included), and the $5 model guard cap is €6.24. Total worst case **€15.18**. Expected total **€10.57**. To fit €10 with the domain, the guard cap would need to be at most about **$2.40** (domain at EuroDNS) or **$0.85** (domain at Vercel). This is the founder's call.
+3. **A private repository breaks Actions.** GitHub Free includes $12 a month for private repositories, about 2,000 Linux minutes. Ingest alone needs about 22,300. Public repositories on standard runners are free. With no payment method, usage is blocked (no charge). This confirms J147 O1 (public).
+4. **Neon Free also caps network transfer (egress) at 5 GB a month per project**, which the architecture did not list. Each publish reads the visible set from Neon. At 12 publishes a day the budget is about 13 MB read per publish, all pipeline reads included (unverified until L2 measures it). At the limit the compute is suspended until next month.
+5. **Neon compute fits only if the 4 shards run at the same time and the compute stays at 0.25 CU.** Free autoscales up to 2 CU. At 2 CU, or with the shards run one after another, the 100 CU-hours run out (§6.3).
+6. **Anthropic cannot run with no payment method.** The API has no free tier. Credits are bought by card, minimum $5. The billable path is bounded by the console's own monthly spend limit (settable below the tier cap) and by the prepaid balance, not by having no card.
+7. **No metered overage can reach €10 without a hard stop**, as long as no card is on Vercel, Upstash, Neon or GitHub and no tier changes. Every free tier read here stops, pauses or blocks at its limit. The cost of hitting a limit is an outage, not money.
+
+### 6.1 Vendor figures
+
+| # | Figure | Plan | Value | Source (read 2026-12-25) | Quote |
+|---|---|---|---|---|---|
+| 1a | Blob storage | Vercel Hobby | 1 GB a month (GB-month average) | [Blob pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing) | "Blob Storage Size … 1GB/month" |
+| 1b | Blob simple operations (metadata, cache-miss reads by URL) | Hobby | 10,000 a month | same | "Blob Simple Operations … First 10,000" |
+| 1c | Blob advanced operations (store create, upload, copy, list, TTL; dashboard browsing counts) | Hobby | 2,000 a month | same | "Blob Advanced Operations … First 2,000" |
+| 1d | Blob data transfer | Hobby | 10 GB a month | same | "Blob Data Transfer … First 10 GB" |
+| 1e | Blob rate limits | Hobby | 1,200 simple and 1,500 advanced a minute | same | "Hobby 1,200/min (20/s) 1,500/min (25/s)" |
+| 1f | Blob at the limit | Hobby | Hard stop for 30 days, no charge | same | "If you exceed a limit, you lose access to Blob and must wait 30 days to use it again on Hobby. You won't incur overage charges." |
+| 1g | Hobby allowance shared | Hobby | CDN requests and Fast Origin Transfer of blobs count against the project's Hobby allowance | same | "The included resource usage for the Hobby plan is shared across all Vercel services in your project." |
+| 2a | Function max duration | Hobby | 300 s, default and max | [Limits](https://vercel.com/docs/limits) | "300s (5 minutes) default and max" |
+| 2b | Function memory | Hobby | 2 GB, 1 vCPU, fixed | same; [Functions pricing](https://vercel.com/docs/functions/usage-and-pricing) | "2 GB / 1 vCPU default and max"; "Hobby teams can't change function memory." |
+| 2c | Invocations | Hobby | 1,000,000 a month | [Hobby plan](https://vercel.com/docs/plans/hobby) | "Function Invocations … First 1,000,000" |
+| 2d | Active CPU, provisioned memory | Hobby | 4 CPU-hours; 360 GB-hours a month | same | "Active CPU 4 CPU-hrs"; "Provisioned Memory 360 GB-hrs" |
+| 2e | Bandwidth | Hobby | Fast Data Transfer 100 GB, Fast Origin Transfer 10 GB, CDN requests 1,000,000 a month | same | "Fast Data Transfer First 100 GB"; "Fast Origin Transfer First 10 GB"; "CDN Requests First 1,000,000" |
+| 2f | Builds | Hobby | 45 min per build, 1 concurrent build, 100 deployments a day; **monthly build minutes not stated on the page** | [Limits](https://vercel.com/docs/limits); [Hobby plan](https://vercel.com/docs/plans/hobby) | "The maximum duration of the Build Step is 45 minutes."; "Deployments per day 100" |
+| 2g | Cron | Hobby | Once a day, within the scheduled UTC hour (closes the C7 probe's unverified note: hourly is not possible on Hobby) | [Cron usage](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing) | "Hobby accounts are limited to cron jobs that run once per day." |
+| 2h | At the limit | Hobby | Paused, not billed; **does not resume on its own** (visitors get 503) | [Plans](https://vercel.com/docs/plans); [Fair use](https://vercel.com/docs/limits/fair-use-guidelines); [Functions pricing](https://vercel.com/docs/functions/usage-and-pricing) | "Hobby plans will be paused when they exceed the included free tier usage"; "a paused Hobby team doesn't resume on its own when that period ends"; "visitors see a 503 DEPLOYMENT_PAUSED error" |
+| 2i | Card to stay on Hobby | Hobby | **Not stated on the pages read.** A card is asked only on upgrade. Assumption: no card needed (**unverified**) | [Hobby plan](https://vercel.com/docs/plans/hobby) | "Enter your card details" (upgrade steps only) |
+| 2j | Non-commercial use | Hobby | Personal or non-commercial only; "commercial" is not defined | [Terms §4](https://vercel.com/legal/terms), updated 2026-10-19 | "You shall only use the Services under a Hobby plan for your personal or non-commercial use." |
+| 2k | Fair use | all plans | "Scrapers" are listed as never fair use. The pipeline runs on GitHub Actions, not Vercel; the site only reads Blob | [Fair use](https://vercel.com/docs/limits/fair-use-guidelines) | "Never fair use … Scrapers" |
+| 3a | Redis commands | Upstash Free | 500,000 a month (no daily limit stated) | [Upstash pricing](https://upstash.com/pricing/redis); [Upstash docs pricing](https://upstash.com/docs/redis/overall/pricing) | "Free tier includes 250MB data size and 500K commands per month." |
+| 3b | Storage, bandwidth, throughput | Upstash Free | 250 MB data (the comparison table says 256 MB), 10 GB bandwidth a month, 10,000 commands a second, 10 MB request, 1 database | same | "Monthly bandwidth 10 GB"; "Max request size 10MB"; "A free account can have 1 database." |
+| 3c | Connections | Upstash Free | **Not stated.** The REST client used by the site has no connection limit issue | [Max connections](https://upstash.com/docs/redis/troubleshooting/max_concurrent_connections) | "REST based so it does not have any connection related problems" |
+| 3d | At the limit | Upstash Free | Hard stop: commands over the limit fail | [Upstash FAQ](https://upstash.com/docs/redis/help/faq) | "The exceeding commands return an exception." |
+| 3e | Card | Upstash | Entering a card moves the database to pay-as-you-go at $0.20 per 100,000 commands. Whether the Vercel Marketplace install needs a payment method: **not stated** on [the Marketplace page](https://vercel.com/marketplace/upstash) (**unverified**; a Vercel community report says Marketplace integrations can keep a card locked on the account) | [Upstash pricing](https://upstash.com/pricing/redis) | "Once you enter your credit card, your database will be upgraded to the pay-as-you-go plan" |
+| 4a | Compute | Neon Free | 100 CU-hours a month per project (400 h at 0.25 CU); autoscaling up to 2 CU | [Neon plans](https://neon.com/docs/introduction/plans) | "100 CU-hours/project"; "Up to 2 CU (8 GB RAM)" |
+| 4b | Storage | Neon Free | 1 GB per project, 20 GB per account; over it, writes are blocked | same; [Neon pricing](https://neon.com/pricing) | "1 GB/project, 20 GB account total" |
+| 4c | Egress | Neon Free | 5 GB a month per project | [Neon pricing](https://neon.com/pricing) | "5 GB per project included" |
+| 4d | Connections | Neon, 0.25 CU | Direct: max_connections 112, about 105 usable. Pooled: 10,000 clients, pool 90 % of max_connections. Session advisory locks and `SET` do not work pooled (matches the purge's refusal of `-pooler`) | [Connection pooling](https://neon.com/docs/connect/connection-pooling) | "On a 0.25 CU compute (112 max_connections), your application can open about 105 direct connections."; "Session-level advisory locks" (unsupported in transaction mode) |
+| 4e | Scale to zero | Neon Free | After 5 min idle, cannot be disabled; wakes in a few hundred ms | [Scale to zero](https://neon.com/docs/introduction/scale-to-zero) | "For Neon Free plan users, this setting is fixed."; "reactivates automatically within a few hundred milliseconds" |
+| 4f | History, branches | Neon Free | Restore window 6 h (up to 1 GB of changes); 10 branches per project | [Neon plans](https://neon.com/docs/introduction/plans) | "6 hours, up to 1 GB of changes"; "10/project" |
+| 4g | At the limit | Neon Free | Hard stop: that project's compute is suspended until next month, no data deleted, no card needed | same; [Neon pricing](https://neon.com/pricing) | "that project's compute is suspended until the next billing period or until you upgrade"; "None of these limits delete your data." |
+| 4h | "80 % of compute allowance" notice | Neon | **Not explained by the pages read.** They describe 80 % and 100 % emails only for paid dollar spending limits ("Not available" on Free). L1 §0 already showed it is not from `<neon-project-id>` (about 0.04 compute-hours used). Which project sent it: **unverified** | [Neon pricing](https://neon.com/pricing) | Spending notifications: "-" for Free |
+| 5a | Actions, public repos | GitHub | Free on standard hosted runners; larger runners are billed | [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) | "Standard GitHub-hosted runners in public repositories" stay free; "Larger runners are billed for public repositories." |
+| 5b | Actions, private repos | GitHub Free | $12 a month of included compute, about 2,000 Linux 2-core minutes at $0.006 (derived) | same; [Runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) | "The included compute usage is expressed as a monetary amount"; "Linux 2-core (x64) … $0.006" |
+| 5c | At the limit | GitHub, no payment method | Hard stop | [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) | "If your account does not have a valid payment method on file, usage is blocked once you consume the included compute usage." |
+| 5d | Concurrency and limits | GitHub Free | 20 concurrent jobs, 6 h per job, 256 matrix jobs, `GITHUB_TOKEN` 1,000 API requests an hour per repo | [Actions limits](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours"; "1,000 requests per hour per repository" |
+| 5e | 60-day rule | public repos | Scheduled workflows are disabled after 60 days without repository activity. **What counts as activity (a `GITHUB_TOKEN` bot commit included) is not stated.** Conservative assumption: a bot commit does NOT keep the schedule alive (**unverified**); the weekly report must keep flagging a disabled workflow | [Disable workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows) | "In a public repository, scheduled workflows are automatically disabled when no repository activity has occurred in 60 days." |
+| 5f | Cron interval and delay | GitHub | Minimum 5 min; default branch only; delay under load, and jobs can be dropped. **No delay figure is stated** | [Events: schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) | "The shortest interval you can run scheduled workflows is once every 5 minutes."; "some queued jobs may be dropped" |
+| 6a | Haiku price | Claude API | Haiku 5.5, prompts up to 100,000 tokens: $0.10 input, $0.50 output per million tokens; over 100,000 tokens: $0.50 / $2.50 (confirms architecture §1) | [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) | "Claude Haiku 5.5 (for prompts up to 100,000 tokens) \| $0.10 / MTok … \| $0.50 / MTok" |
+| 6b | Caching and batch | Claude API | Cache hit 0.1x input ($0.01); 5-min cache write 1.25x; Batch API 50 % off ($0.05 / $0.25) | same | "The Batch API allows asynchronous processing … with a 50 percent discount" |
+| 6c | Card and credits | Claude API | No free tier; credits bought by card, minimum $5 | same | "The Claude API has no free tier"; "The minimum purchase is $5 USD." |
+| 6d | Spend limit | Claude API | Monthly limit settable below the tier cap (Start tier cap $500). At the limit requests return HTTP 400 until the stated resume time. Whether usage can run past the prepaid balance, auto-reload, and the smallest limit allowed: **not stated** (**unverified**) | [Rate limits](https://platform.claude.com/docs/en/api/rate-limits) | "You can also set your own spend limit below your tier's cap"; "requests return HTTP 400 with error type invalid_request_error" |
+| 6e | Rate limits | Claude API | "Tier 1" no longer exists: the tiers are Start, Build, Scale. Start, Haiku 5.5: 4,000 requests, 2,000,000 input and 400,000 output tokens a minute. New organisations may begin in a lower "Evaluation tier" with unstated limits, and ramp limits apply to bursts | same | "Claude Haiku 5.5 \| 4,000 \| 2,000,000 \| 400,000"; "may start in the Evaluation tier, with limits below the standard limits" |
+| 7a | `.so` price, registrar | EuroDNS | €69.50 a year, renewal €69.50, VAT excluded | [EuroDNS .so](https://www.eurodns.com/domain-extensions/so-domain-registration) | "Annual registration fee: €69.50"; "all prices exclude VAT" |
+| 7b | `.so` at Vercel | Vercel Domains | Sold: $85.99 a year, renewal $85.99, transfer in not listed, no WHOIS privacy; tax not stated | [Vercel domain pricing](https://vercel.com/domains/pricing) | ".so \| $85.99 \| $85.99 \| Not listed \| 1 year \| Not included" |
+| 7c | Who holds `ancora.so` today, where and at what price | — | **Unverified** (not looked up: no outside query with project details). Porkbun does not list `.so`; Namecheap and Dynadot answered 403 | — | — |
+| 8a | USD to EUR | ECB reference rate | 1.0695 USD per EUR on 2026-12-24; the lowest since 2026-09-01 was 1.0678 (2026-12-23). **Budget rate (assumption): €1.031 per $1** (the lowest rate, plus a 10 % buffer that also covers card FX fees) | [ECB EUR/USD](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html) | "1.0695" (24 December 2026) |
+| 8b | VAT | Spain | **Assumption: 21 %** on every charge, consumer-style invoices. Vercel says its prices exclude tax; Anthropic's page states USD prices but says nothing about tax | [Hobby plan](https://vercel.com/docs/plans/hobby) | "All prices shown are in USD and exclude value-added tax (VAT)" |
+
+### 6.2 EUR budget (tax included)
+
+Rate €1.031 per $1 × VAT 1.21 = **€1.248 per $1**. Monthly figures. The domain is amortised over 12 months (in its renewal month the cash charge is the whole year: €84.10 at EuroDNS, €107.27 at Vercel).
+
+| Line | Expected / month | Worst case / month | Billable path stays OFF? (how) |
+|---|---|---|---|
+| Vercel Hobby (web, functions, CDN) | €0 | €0 | Yes: stay on Hobby, no card, no Pro trial. At the limit the team is paused (2h) |
+| Vercel Blob | €0 | €0 | Yes: Hobby has no overage (1f). At the limit Blob stops for 30 days |
+| Upstash Redis Free | €0 | €0 | Yes: no card on Upstash (a card switches to pay-as-you-go, 3e); keep the Marketplace plan on Free. Marketplace payment method: **unverified** |
+| Neon Free | €0 | €0 | Yes: no card, no upgrade. At the limit the compute is suspended (4g) |
+| GitHub Actions | €0 | €0 | Yes: public repo (J147), standard runners only, no payment method on GitHub (5c) |
+| Anthropic API (guard cap $5, C5) | €3.56 (≈ $2.85: core $0.5, extraction $1.8, company < $0.05, eval ≤ $0.5, architecture §7) | €6.24 ($5) | Bounded, not off: card needed to buy credits (6c). Console spend limit = $5 = the guard cap; buy only $5 of credit; no auto-reload (whether it exists: **unverified**) |
+| Domain `ancora.so` | €7.01 (EuroDNS €69.50 + VAT) | €8.94 (Vercel $85.99, rate and VAT) | Fixed yearly charge, not metered |
+| Resend, R2, uptime monitor, paid tiers | €0 | €0 | Not used in R1; stay off |
+| **Total** | **€10.57** | **€15.18** | **Both above the €10 cap (principle 7)** |
+
+The worst case is over €10 by €5.18 and the expected case by €0.57. The breach comes from the domain plus the model cap, not from any metered overage: with every card-free path above off, no metered service can bill at all.
+
+### 6.3 R1 envelope (first launch)
+
+Each figure shows its inputs. **All derived figures are unverified until L2 measures them.**
+
+| Quantity | Envelope | Inputs |
+|---|---|---|
+| Boards by tier | 1,000: 600 active, 300 watching, 100 dormant | Gate B (`docs/reviews/gate-b.md`, ATS row): 5 ATS × 200 boards |
+| Board checks a day | 7,514 (all-active stress 12,000) | 600 × 12 + 300 × 1 + 100 ÷ 7 (gate B) |
+| Requests a day | about 8,700 | checks + about 150 detail calls for new postings + at most about 1,000 robots refreshes (assumption); Workday and Greenhouse detail pages come on top and are not yet known |
+| Boards per shard-run | about 157 | 7,514 ÷ (4 shards × 12 runs); about 23 s of budget each with 4 lanes in 900 s |
+| Actions minutes a month | 22,320 for ingest; about 25,000 with scan, discover, report, purge, CI | 4 × 12 × 15 min × 31 days; architecture §7. Public: free. Private: 2,000 (5b), used up in under 3 days |
+| Publishes a day | 12 | one per 2 h cycle (active cadence, architecture §4.1; assumption) |
+| Blob writes a day | **at most about 60** (5 per publish) | 2,000 advanced operations ÷ 31 days = 64, minus a margin for list, sweep and dashboard browsing (1c). The current layout (one detail blob per new posting) does not fit |
+| Bytes published a day | about 7.5 MB | results 200 KB × 12 + details 150 × 2 KB + company and tombstone ≤ 200 KB each × 12 (assumption) |
+| Blob storage | about 190 MB of 1 GB | 15 generations kept (24 h grace × 12 a day + 3) × about 5.6 MB with no reuse + logos 1,000 × 100 KB |
+| Blob cache-miss reads | at most 322 a day | 10,000 simple operations ÷ 31 (1b): a new generation's URL misses once per CDN region, so the web must read few blobs per generation |
+| Blob transfer | at most 330 MB a day | 10 GB ÷ 31 (1d) |
+| Redis commands a day for N views | 3N + about 3,000 for the drain ≤ 16,129, so **N ≤ about 4,300 views and clicks a day** | 500,000 ÷ 31 (3a); 3 commands per view or click (architecture §6, §7); drain cost is an assumption |
+| Function invocations | at most 32,258 a day | 1,000,000 ÷ 31 (2c); Active CPU (4 h a month, 2d) binds first if a request uses more than about 14 ms of CPU |
+| Neon compute | about 41 of 100 CU-hours a month | 12 runs × (15 min + 5 min idle tail) × 0.25 CU × 31 = 31, + about 10 for scan, purge, report and drain (assumption). Holds only if the 4 shards run **at the same time** (one after another: 124) and the compute is **fixed at 0.25 CU** (at 2 CU: 248) |
+| Neon egress | at most 161 MB a day, about 13 MB per publish | 5 GB ÷ 31 (4c) ÷ 12 publishes, pipeline reads included |
+| Neon connections | at most about 105 direct | 4 shards with a small pool each; pooled connections cannot hold the advisory locks (4d) |

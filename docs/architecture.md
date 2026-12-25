@@ -274,7 +274,7 @@ Writes are rate-limited per salted IP hash (60 a minute), and known bots are ski
 | Company industry (J36) | ~20 new companies a month × ~500 tokens | < $0.05 |
 | CI model eval | Capped at $0.50 a run, on trusted branches only | ≤ $0.50 |
 | Blob storage and egress (snapshots, detail blobs, logos) | Results blob ≈ 200 KB gzipped; detail blobs ≈ 2 KB each; logos ≤ 100 KB each, cached immutable. Inside the Hobby quota (**unverified**) | $0 |
-| **Total** | Models are hard-capped at $5 by the guard, plus the domain at about €1–3 | **≈ €3–6 a month expected, at most about €8. Hard cap €10 (J5)** |
+| **Total** | Models are hard-capped at $5 by the guard, plus the domain at about €1–3 | **S2 (research §6.2, 2026-12-25): expected €10.57, worst case €15.18 a month, tax included (the domain `.so` is €7 to €9 a month, not €1–3). Hard cap €16 (J148, raised from €10 in J5)** |
 
 ## 8. Security and privacy
 

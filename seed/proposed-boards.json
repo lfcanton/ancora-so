@@ -1,0 +1,2865 @@
+{
+  "version": 1,
+  "companies": [
+    {
+      "name": "AirHelp",
+      "canonicalDomain": "airhelp.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "workable",
+          "slug": "airhelp",
+          "evidence": "GET https://apply.workable.com/api/v1/widget/accounts/airhelp 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Hugging Face",
+      "canonicalDomain": "huggingface.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "workable",
+          "slug": "huggingface",
+          "evidence": "GET https://apply.workable.com/api/v1/widget/accounts/huggingface 2026-12-25: 200, 7 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Helloprint",
+      "canonicalDomain": "helloprint.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "recruitee",
+          "slug": "helloprint",
+          "evidence": "GET https://helloprint.recruitee.com/api/offers/ 2026-12-25: 200, 3 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Trusted Shops",
+      "canonicalDomain": "trustedshops.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "recruitee",
+          "slug": "trustedshops",
+          "evidence": "GET https://trustedshops.recruitee.com/api/offers/ 2026-12-25: 200, 14 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "CM.com",
+      "canonicalDomain": "cm.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "recruitee",
+          "slug": "cmcom",
+          "evidence": "GET https://cmcom.recruitee.com/api/offers/ 2026-12-25: 200, 19 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Personio",
+      "canonicalDomain": "personio.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "personio",
+          "host": "personio.jobs.personio.de",
+          "evidence": "GET https://personio.jobs.personio.de/xml 2026-12-25: 200, 68 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Clark",
+      "canonicalDomain": "clark.de",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "clark",
+          "host": "clark.jobs.personio.de",
+          "evidence": "GET https://clark.jobs.personio.de/xml 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "orderbird",
+      "canonicalDomain": "orderbird.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "orderbird",
+          "host": "orderbird.jobs.personio.de",
+          "evidence": "GET https://orderbird.jobs.personio.de/xml 2026-12-25: 200, 4 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Ratepay",
+      "canonicalDomain": "ratepay.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "ratepay",
+          "host": "ratepay.jobs.personio.de",
+          "evidence": "GET https://ratepay.jobs.personio.de/xml 2026-12-25: 200, 1 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "ottonova",
+      "canonicalDomain": "ottonova.de",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "ottonova",
+          "host": "ottonova.jobs.personio.de",
+          "evidence": "GET https://ottonova.jobs.personio.de/xml 2026-12-25: 200, 9 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Contabo",
+      "canonicalDomain": "contabo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "contabo",
+          "host": "contabo.jobs.personio.de",
+          "evidence": "GET https://contabo.jobs.personio.de/xml 2026-12-25: 200, 10 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "RaiseNow",
+      "canonicalDomain": "raisenow.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "raisenow",
+          "host": "raisenow.jobs.personio.de",
+          "evidence": "GET https://raisenow.jobs.personio.de/xml 2026-12-25: 200, 1 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mobimeo",
+      "canonicalDomain": "mobimeo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "mobimeo",
+          "host": "mobimeo.jobs.personio.de",
+          "evidence": "GET https://mobimeo.jobs.personio.de/xml 2026-12-25: 200, 1 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Everphone",
+      "canonicalDomain": "everphone.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "personio",
+          "slug": "everphone",
+          "host": "everphone.jobs.personio.de",
+          "evidence": "GET https://everphone.jobs.personio.de/xml 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Polestar",
+      "canonicalDomain": "polestar.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "teamtailor",
+          "slug": "polestar",
+          "evidence": "GET https://polestar.teamtailor.com/jobs.rss?offset=0&per_page=100 2026-12-25: 200, 15 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Bambuser",
+      "canonicalDomain": "bambuser.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "teamtailor",
+          "slug": "bambuser",
+          "evidence": "GET https://bambuser.teamtailor.com/jobs.rss?offset=0&per_page=100 2026-12-25: 200, 3 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Schibsted",
+      "canonicalDomain": "schibsted.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "teamtailor",
+          "slug": "schibsted",
+          "evidence": "GET https://schibsted.teamtailor.com/jobs.rss?offset=0&per_page=100 2026-12-25: 200, 32 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Templafy",
+      "canonicalDomain": "templafy.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "teamtailor",
+          "slug": "templafy",
+          "evidence": "GET https://templafy.teamtailor.com/jobs.rss?offset=0&per_page=100 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Palantir",
+      "canonicalDomain": "palantir.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "palantir",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/palantir?mode=json 2026-12-25: 200, 315 postings, 14 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wattpad",
+      "canonicalDomain": "wattpad.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "wattpad",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/wattpad?mode=json 2026-12-25: 200, 17 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Outreach",
+      "canonicalDomain": "outreach.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "outreach",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/outreach?mode=json 2026-12-25: 200, 14 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Kapwing",
+      "canonicalDomain": "kapwing.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "kapwing",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/kapwing?mode=json 2026-12-25: 200, 1 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Veeva",
+      "canonicalDomain": "veeva.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "veeva",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/veeva?mode=json 2026-12-25: 200, 869 postings, 5 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Heetch",
+      "canonicalDomain": "heetch.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "heetch",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/heetch?mode=json 2026-12-25: 200, 29 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Swile",
+      "canonicalDomain": "swile.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "swile",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/swile?mode=json 2026-12-25: 200, 25 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Zeta",
+      "canonicalDomain": "zeta.tech",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "zeta",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/zeta?mode=json 2026-12-25: 200, 31 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "OpenAI",
+      "canonicalDomain": "openai.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "openai",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/openai?includeCompensation=true 2026-12-25: 200, 878 postings, 37 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Notion",
+      "canonicalDomain": "notion.so",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "notion",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/notion?includeCompensation=true 2026-12-25: 200, 174 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Linear",
+      "canonicalDomain": "linear.app",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "linear",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true 2026-12-25: 200, 30 postings, 5 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Supabase",
+      "canonicalDomain": "supabase.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "supabase",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/supabase?includeCompensation=true 2026-12-25: 200, 78 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "PostHog",
+      "canonicalDomain": "posthog.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "posthog",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/posthog?includeCompensation=true 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Perplexity",
+      "canonicalDomain": "perplexity.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "perplexity",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/perplexity?includeCompensation=true 2026-12-25: 200, 152 postings, 11 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "ElevenLabs",
+      "canonicalDomain": "elevenlabs.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "elevenlabs",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/elevenlabs?includeCompensation=true 2026-12-25: 200, 66 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Synthesia",
+      "canonicalDomain": "synthesia.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "synthesia",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/synthesia?includeCompensation=true 2026-12-25: 200, 14 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Lovable",
+      "canonicalDomain": "lovable.dev",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "lovable",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/lovable?includeCompensation=true 2026-12-25: 200, 72 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "n8n",
+      "canonicalDomain": "n8n.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "n8n",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/n8n?includeCompensation=true 2026-12-25: 200, 75 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Attio",
+      "canonicalDomain": "attio.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "attio",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/attio?includeCompensation=true 2026-12-25: 200, 25 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Zapier",
+      "canonicalDomain": "zapier.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "zapier",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/zapier?includeCompensation=true 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Replit",
+      "canonicalDomain": "replit.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "replit",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/replit?includeCompensation=true 2026-12-25: 200, 31 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Vanta",
+      "canonicalDomain": "vanta.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "vanta",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/vanta?includeCompensation=true 2026-12-25: 200, 37 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Sentry",
+      "canonicalDomain": "sentry.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "sentry",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/sentry?includeCompensation=true 2026-12-25: 200, 32 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Render",
+      "canonicalDomain": "render.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "render",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/render?includeCompensation=true 2026-12-25: 200, 48 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Runway",
+      "canonicalDomain": "runwayml.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "runway",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/runway?includeCompensation=true 2026-12-25: 200, 3 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Cohere",
+      "canonicalDomain": "cohere.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "cohere",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/cohere?includeCompensation=true 2026-12-25: 200, 141 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Harvey",
+      "canonicalDomain": "harvey.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "harvey",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/harvey?includeCompensation=true 2026-12-25: 200, 329 postings, 16 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Gamma",
+      "canonicalDomain": "gamma.app",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "gamma",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/gamma?includeCompensation=true 2026-12-25: 200, 18 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Pleo",
+      "canonicalDomain": "pleo.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "pleo",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/pleo?includeCompensation=true 2026-12-25: 200, 19 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Alan",
+      "canonicalDomain": "alan.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "alan",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/alan?includeCompensation=true 2026-12-25: 200, 119 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Zilch",
+      "canonicalDomain": "zilch.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "zilch",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/zilch?includeCompensation=true 2026-12-25: 200, 19 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Griffin",
+      "canonicalDomain": "griffin.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "griffin",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/griffin?includeCompensation=true 2026-12-25: 200, 7 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Preply",
+      "canonicalDomain": "preply.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "preply",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/preply?includeCompensation=true 2026-12-25: 200, 96 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mural",
+      "canonicalDomain": "mural.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "mural",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/mural?includeCompensation=true 2026-12-25: 200, 9 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "WHOOP",
+      "canonicalDomain": "whoop.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "whoop",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/whoop?includeCompensation=true 2026-12-25: 200, 71 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Eight Sleep",
+      "canonicalDomain": "eightsleep.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "eightsleep",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/eightsleep?includeCompensation=true 2026-12-25: 200, 33 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Substack",
+      "canonicalDomain": "substack.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "substack",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/substack?includeCompensation=true 2026-12-25: 200, 22 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Watershed",
+      "canonicalDomain": "watershed.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "watershed",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/watershed?includeCompensation=true 2026-12-25: 200, 39 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Speak",
+      "canonicalDomain": "speak.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "speak",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/speak?includeCompensation=true 2026-12-25: 200, 28 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Suno",
+      "canonicalDomain": "suno.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "suno",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/suno?includeCompensation=true 2026-12-25: 200, 44 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Modal",
+      "canonicalDomain": "modal.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "modal",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/modal?includeCompensation=true 2026-12-25: 200, 73 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "LangChain",
+      "canonicalDomain": "langchain.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "langchain",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/langchain?includeCompensation=true 2026-12-25: 200, 99 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Pinecone",
+      "canonicalDomain": "pinecone.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "pinecone",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/pinecone?includeCompensation=true 2026-12-25: 200, 10 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Weaviate",
+      "canonicalDomain": "weaviate.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "weaviate",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/weaviate?includeCompensation=true 2026-12-25: 200, 1 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Resend",
+      "canonicalDomain": "resend.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "resend",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/resend?includeCompensation=true 2026-12-25: 200, 15 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Persona",
+      "canonicalDomain": "withpersona.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "persona",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/persona?includeCompensation=true 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mercor",
+      "canonicalDomain": "mercor.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "mercor",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/mercor?includeCompensation=true 2026-12-25: 200, 97 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Modern Treasury",
+      "canonicalDomain": "moderntreasury.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "moderntreasury",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/moderntreasury?includeCompensation=true 2026-12-25: 200, 4 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Aurora Solar",
+      "canonicalDomain": "aurorasolar.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "aurorasolar",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/aurorasolar?includeCompensation=true 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Headway",
+      "canonicalDomain": "headway.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "headway",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/headway?includeCompensation=true 2026-12-25: 200, 76 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Rula",
+      "canonicalDomain": "rula.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "rula",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/rula?includeCompensation=true 2026-12-25: 200, 24 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Krea",
+      "canonicalDomain": "krea.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "krea",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/krea?includeCompensation=true 2026-12-25: 200, 7 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Merge",
+      "canonicalDomain": "merge.dev",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "merge",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/merge?includeCompensation=true 2026-12-25: 200, 20 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Drata",
+      "canonicalDomain": "drata.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "drata",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/drata?includeCompensation=true 2026-12-25: 200, 7 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Secureframe",
+      "canonicalDomain": "secureframe.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "secureframe",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/secureframe?includeCompensation=true 2026-12-25: 200, 12 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "RunPod",
+      "canonicalDomain": "runpod.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "runpod",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/runpod?includeCompensation=true 2026-12-25: 200, 15 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Baseten",
+      "canonicalDomain": "baseten.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "baseten",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/baseten?includeCompensation=true 2026-12-25: 200, 118 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Braintrust",
+      "canonicalDomain": "braintrust.dev",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "braintrust",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/braintrust?includeCompensation=true 2026-12-25: 200, 41 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Sardine",
+      "canonicalDomain": "sardine.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "sardine",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/sardine?includeCompensation=true 2026-12-25: 200, 36 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Ashby",
+      "canonicalDomain": "ashbyhq.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "ashby",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true 2026-12-25: 200, 57 postings, 8 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Adyen",
+      "canonicalDomain": "adyen.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "adyen",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/adyen/jobs 2026-12-25: 200, 194 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Catawiki",
+      "canonicalDomain": "catawiki.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "catawiki",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/catawiki/jobs 2026-12-25: 200, 19 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Elastic",
+      "canonicalDomain": "elastic.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "elastic",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/elastic/jobs 2026-12-25: 200, 316 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Celonis",
+      "canonicalDomain": "celonis.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "celonis",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/celonis/jobs 2026-12-25: 200, 249 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Contentful",
+      "canonicalDomain": "contentful.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "contentful",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/contentful/jobs 2026-12-25: 200, 12 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "commercetools",
+      "canonicalDomain": "commercetools.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "commercetools",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/commercetools/jobs 2026-12-25: 200, 17 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "HelloFresh",
+      "canonicalDomain": "hellofresh.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "hellofresh",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/hellofresh/jobs 2026-12-25: 200, 331 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "SumUp",
+      "canonicalDomain": "sumup.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "sumup",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/sumup/jobs 2026-12-25: 200, 312 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "N26",
+      "canonicalDomain": "n26.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "n26",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/n26/jobs 2026-12-25: 200, 17 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Trade Republic",
+      "canonicalDomain": "traderepublic.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "traderepublicbank",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/traderepublicbank/jobs 2026-12-25: 200, 36 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Bitpanda",
+      "canonicalDomain": "bitpanda.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "bitpanda",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/bitpanda/jobs 2026-12-25: 200, 18 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Raisin",
+      "canonicalDomain": "raisin.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "raisin",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/raisin/jobs 2026-12-25: 200, 26 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Grover",
+      "canonicalDomain": "grover.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "grover",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/grover/jobs 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "trivago",
+      "canonicalDomain": "trivago.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "trivago",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/trivago/jobs 2026-12-25: 200, 14 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Solaris",
+      "canonicalDomain": "solarisgroup.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "solarisbank",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/solarisbank/jobs 2026-12-25: 200, 15 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Monzo",
+      "canonicalDomain": "monzo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "monzo",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/monzo/jobs 2026-12-25: 200, 63 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "GoCardless",
+      "canonicalDomain": "gocardless.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "gocardless",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/gocardless/jobs 2026-12-25: 200, 27 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Deliveroo",
+      "canonicalDomain": "deliveroo.co.uk",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "deliveroo",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/deliveroo/jobs 2026-12-25: 200, 182 postings, 5 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Tide",
+      "canonicalDomain": "tide.co",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "tide",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/tide/jobs 2026-12-25: 200, 81 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Intercom",
+      "canonicalDomain": "intercom.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "intercom",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/intercom/jobs 2026-12-25: 200, 168 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wise",
+      "canonicalDomain": "wise.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "wise",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/wise/jobs 2026-12-25: 200, 18 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Gymshark",
+      "canonicalDomain": "gymshark.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "gymshark",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/gymshark/jobs 2026-12-25: 200, 10 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Cleo",
+      "canonicalDomain": "meetcleo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "cleo",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/cleo/jobs 2026-12-25: 200, 11 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Tines",
+      "canonicalDomain": "tines.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "tines",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/tines/jobs 2026-12-25: 200, 30 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Algolia",
+      "canonicalDomain": "algolia.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "algolia",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/algolia/jobs 2026-12-25: 200, 22 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mirakl",
+      "canonicalDomain": "mirakl.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "mirakl",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/mirakl/jobs 2026-12-25: 200, 19 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Dataiku",
+      "canonicalDomain": "dataiku.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "dataiku",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/dataiku/jobs 2026-12-25: 200, 32 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Cabify",
+      "canonicalDomain": "cabify.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "cabify",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/cabify/jobs 2026-12-25: 200, 24 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wallapop",
+      "canonicalDomain": "wallapop.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "wallapop",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/wallapop/jobs 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Typeform",
+      "canonicalDomain": "typeform.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "typeform",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/typeform/jobs 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Veriff",
+      "canonicalDomain": "veriff.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "veriff",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/veriff/jobs 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wolt",
+      "canonicalDomain": "wolt.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "wolt",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/wolt/jobs 2026-12-25: 200, 190 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Truecaller",
+      "canonicalDomain": "truecaller.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "truecaller",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/truecaller/jobs 2026-12-25: 200, 39 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Oura",
+      "canonicalDomain": "ouraring.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "oura",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/oura/jobs 2026-12-25: 200, 98 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Sword Health",
+      "canonicalDomain": "swordhealth.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "swordhealth",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/swordhealth/jobs 2026-12-25: 200, 19 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Feedzai",
+      "canonicalDomain": "feedzai.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "feedzai",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/feedzai/jobs 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Remote",
+      "canonicalDomain": "remote.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "remote",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/remote/jobs 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "GitLab",
+      "canonicalDomain": "gitlab.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "gitlab",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/gitlab/jobs 2026-12-25: 200, 246 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Canonical",
+      "canonicalDomain": "canonical.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "canonical",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/canonical/jobs 2026-12-25: 200, 319 postings, 8 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mozilla",
+      "canonicalDomain": "mozilla.org",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "mozilla",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/mozilla/jobs 2026-12-25: 200, 129 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wikimedia Foundation",
+      "canonicalDomain": "wikimedia.org",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "wikimedia",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/wikimedia/jobs 2026-12-25: 200, 17 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Proton",
+      "canonicalDomain": "proton.me",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "proton",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/proton/jobs 2026-12-25: 200, 42 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Bitwarden",
+      "canonicalDomain": "bitwarden.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "bitwarden",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/bitwarden/jobs 2026-12-25: 200, 21 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Tailscale",
+      "canonicalDomain": "tailscale.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "tailscale",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/tailscale/jobs 2026-12-25: 200, 102 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Lattice",
+      "canonicalDomain": "lattice.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "lattice",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/lattice/jobs 2026-12-25: 200, 14 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Culture Amp",
+      "canonicalDomain": "cultureamp.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "cultureamp",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/cultureamp/jobs 2026-12-25: 200, 24 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Calendly",
+      "canonicalDomain": "calendly.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "calendly",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/calendly/jobs 2026-12-25: 200, 2 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Grafana Labs",
+      "canonicalDomain": "grafana.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "grafanalabs",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/grafanalabs/jobs 2026-12-25: 200, 97 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Netlify",
+      "canonicalDomain": "netlify.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "netlify",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/netlify/jobs 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Contentstack",
+      "canonicalDomain": "contentstack.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "contentstack",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/contentstack/jobs 2026-12-25: 200, 14 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Storyblok",
+      "canonicalDomain": "storyblok.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "storyblok",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/storyblok/jobs 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Stripe",
+      "canonicalDomain": "stripe.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "stripe",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/stripe/jobs 2026-12-25: 200, 721 postings, 25 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Airbnb",
+      "canonicalDomain": "airbnb.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "airbnb",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/airbnb/jobs 2026-12-25: 200, 198 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Figma",
+      "canonicalDomain": "figma.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "figma",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/figma/jobs 2026-12-25: 200, 152 postings, 20 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Discord",
+      "canonicalDomain": "discord.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "discord",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/discord/jobs 2026-12-25: 200, 27 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Dropbox",
+      "canonicalDomain": "dropbox.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "dropbox",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/dropbox/jobs 2026-12-25: 200, 82 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Asana",
+      "canonicalDomain": "asana.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "asana",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/asana/jobs 2026-12-25: 200, 117 postings, 11 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Datadog",
+      "canonicalDomain": "datadoghq.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "datadog",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/datadog/jobs 2026-12-25: 200, 375 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "MongoDB",
+      "canonicalDomain": "mongodb.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "mongodb",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/mongodb/jobs 2026-12-25: 200, 441 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Twilio",
+      "canonicalDomain": "twilio.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "twilio",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/twilio/jobs 2026-12-25: 200, 111 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Cloudflare",
+      "canonicalDomain": "cloudflare.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "cloudflare",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/cloudflare/jobs 2026-12-25: 200, 542 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Coinbase",
+      "canonicalDomain": "coinbase.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "coinbase",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/coinbase/jobs 2026-12-25: 200, 214 postings, 7 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Reddit",
+      "canonicalDomain": "reddit.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "reddit",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/reddit/jobs 2026-12-25: 200, 170 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Pinterest",
+      "canonicalDomain": "pinterest.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "pinterest",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/pinterest/jobs 2026-12-25: 200, 137 postings, 4 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Squarespace",
+      "canonicalDomain": "squarespace.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "squarespace",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/squarespace/jobs 2026-12-25: 200, 28 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Duolingo",
+      "canonicalDomain": "duolingo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "duolingo",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/duolingo/jobs 2026-12-25: 200, 61 postings, 9 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Instacart",
+      "canonicalDomain": "instacart.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "instacart",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/instacart/jobs 2026-12-25: 200, 67 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Lyft",
+      "canonicalDomain": "lyft.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "lyft",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/lyft/jobs 2026-12-25: 200, 154 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Robinhood",
+      "canonicalDomain": "robinhood.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "robinhood",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/robinhood/jobs 2026-12-25: 200, 218 postings, 11 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Gusto",
+      "canonicalDomain": "gusto.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "gusto",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/gusto/jobs 2026-12-25: 200, 87 postings, 5 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mixpanel",
+      "canonicalDomain": "mixpanel.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "mixpanel",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/mixpanel/jobs 2026-12-25: 200, 42 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Airtable",
+      "canonicalDomain": "airtable.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "airtable",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/airtable/jobs 2026-12-25: 200, 10 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Peloton",
+      "canonicalDomain": "onepeloton.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "peloton",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/peloton/jobs 2026-12-25: 200, 56 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Anthropic",
+      "canonicalDomain": "anthropic.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "anthropic",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/anthropic/jobs 2026-12-25: 200, 736 postings, 15 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Vercel",
+      "canonicalDomain": "vercel.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "vercel",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/vercel/jobs 2026-12-25: 200, 81 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Okta",
+      "canonicalDomain": "okta.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "okta",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/okta/jobs 2026-12-25: 200, 314 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Brex",
+      "canonicalDomain": "brex.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "brex",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/brex/jobs 2026-12-25: 200, 283 postings, 22 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Faire",
+      "canonicalDomain": "faire.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "faire",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/faire/jobs 2026-12-25: 200, 69 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Carta",
+      "canonicalDomain": "carta.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "carta",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/carta/jobs 2026-12-25: 200, 60 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Toast",
+      "canonicalDomain": "toasttab.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "toast",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/toast/jobs 2026-12-25: 200, 307 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Klaviyo",
+      "canonicalDomain": "klaviyo.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "klaviyo",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/klaviyo/jobs 2026-12-25: 200, 114 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "LaunchDarkly",
+      "canonicalDomain": "launchdarkly.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "launchdarkly",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/launchdarkly/jobs 2026-12-25: 200, 29 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "PagerDuty",
+      "canonicalDomain": "pagerduty.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "pagerduty",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/pagerduty/jobs 2026-12-25: 200, 47 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "HackerRank",
+      "canonicalDomain": "hackerrank.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "hackerrank",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/hackerrank/jobs 2026-12-25: 200, 30 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Khan Academy",
+      "canonicalDomain": "khanacademy.org",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "khanacademy",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/khanacademy/jobs 2026-12-25: 200, 5 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Calm",
+      "canonicalDomain": "calm.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "calm",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/calm/jobs 2026-12-25: 200, 2 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "MyFitnessPal",
+      "canonicalDomain": "myfitnesspal.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "myfitnesspal",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/myfitnesspal/jobs 2026-12-25: 200, 5 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Epic Games",
+      "canonicalDomain": "epicgames.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "epicgames",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/epicgames/jobs 2026-12-25: 200, 105 postings, 15 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Riot Games",
+      "canonicalDomain": "riotgames.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "riotgames",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/riotgames/jobs 2026-12-25: 200, 189 postings, 17 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Roblox",
+      "canonicalDomain": "roblox.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "roblox",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/roblox/jobs 2026-12-25: 200, 255 postings, 7 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Twitch",
+      "canonicalDomain": "twitch.tv",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "twitch",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/twitch/jobs 2026-12-25: 200, 46 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Nextdoor",
+      "canonicalDomain": "nextdoor.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "nextdoor",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/nextdoor/jobs 2026-12-25: 200, 34 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Kickstarter",
+      "canonicalDomain": "kickstarter.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "kickstarter",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/kickstarter/jobs 2026-12-25: 200, 3 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "StockX",
+      "canonicalDomain": "stockx.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "stockx",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/stockx/jobs 2026-12-25: 200, 13 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Checkr",
+      "canonicalDomain": "checkr.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "checkr",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/checkr/jobs 2026-12-25: 200, 33 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Samsara",
+      "canonicalDomain": "samsara.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "samsara",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/samsara/jobs 2026-12-25: 200, 309 postings, 8 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Databricks",
+      "canonicalDomain": "databricks.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "databricks",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/databricks/jobs 2026-12-25: 200, 719 postings, 10 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Glean",
+      "canonicalDomain": "glean.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "gleanwork",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/gleanwork/jobs 2026-12-25: 200, 111 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Together AI",
+      "canonicalDomain": "together.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "togetherai",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/togetherai/jobs 2026-12-25: 200, 81 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Stability AI",
+      "canonicalDomain": "stability.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "stabilityai",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/stabilityai/jobs 2026-12-25: 200, 5 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mercury",
+      "canonicalDomain": "mercury.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "mercury",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/mercury/jobs 2026-12-25: 200, 54 postings, 5 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Chime",
+      "canonicalDomain": "chime.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "chime",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/chime/jobs 2026-12-25: 200, 75 postings, 3 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Affirm",
+      "canonicalDomain": "affirm.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "affirm",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/affirm/jobs 2026-12-25: 200, 202 postings, 7 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "SoFi",
+      "canonicalDomain": "sofi.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "sofi",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/sofi/jobs 2026-12-25: 200, 70 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Betterment",
+      "canonicalDomain": "betterment.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "betterment",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/betterment/jobs 2026-12-25: 200, 14 postings, 2 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Musixmatch",
+      "canonicalDomain": "musixmatch.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "lever",
+          "slug": "musixmatch",
+          "host": "api.lever.co",
+          "evidence": "GET https://api.lever.co/v0/postings/musixmatch?mode=json 2026-12-25: 200, 6 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Parloa",
+      "canonicalDomain": "parloa.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "parloa",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/parloa?includeCompensation=true 2026-12-25: 200, 26 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "DeepL",
+      "canonicalDomain": "deepl.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "deepl",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/deepl?includeCompensation=true 2026-12-25: 200, 7 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Langdock",
+      "canonicalDomain": "langdock.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "langdock",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/langdock?includeCompensation=true 2026-12-25: 200, 4 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "PhotoRoom",
+      "canonicalDomain": "photoroom.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "photoroom",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/photoroom?includeCompensation=true 2026-12-25: 200, 7 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "lemlist",
+      "canonicalDomain": "lemlist.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "lemlist",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/lemlist?includeCompensation=true 2026-12-25: 200, 20 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Swan",
+      "canonicalDomain": "swan.io",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "swan",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/swan?includeCompensation=true 2026-12-25: 200, 5 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Dust",
+      "canonicalDomain": "dust.tt",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "dust",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/dust?includeCompensation=true 2026-12-25: 200, 29 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Poolside",
+      "canonicalDomain": "poolside.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "poolside",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/poolside?includeCompensation=true 2026-12-25: 200, 3 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Wayve",
+      "canonicalDomain": "wayve.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "wayve",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/wayve?includeCompensation=true 2026-12-25: 200, 136 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Mollie",
+      "canonicalDomain": "mollie.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "mollie",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/mollie?includeCompensation=true 2026-12-25: 200, 38 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Marshmallow",
+      "canonicalDomain": "marshmallow.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "ashby",
+          "slug": "marshmallow",
+          "evidence": "GET https://api.ashbyhq.com/posting-api/job-board/marshmallow?includeCompensation=true 2026-12-25: 200, 9 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Graphcore",
+      "canonicalDomain": "graphcore.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "graphcore",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/graphcore/jobs 2026-12-25: 200, 135 postings, 11 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Flo Health",
+      "canonicalDomain": "flo.health",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "flohealth",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/flohealth/jobs 2026-12-25: 200, 35 postings, 6 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Helsing",
+      "canonicalDomain": "helsing.ai",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "helsing",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/helsing/jobs 2026-12-25: 200, 153 postings, 7 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Staffbase",
+      "canonicalDomain": "staffbase.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "staffbase",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/staffbase/jobs 2026-12-25: 200, 27 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Scandit",
+      "canonicalDomain": "scandit.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "scandit",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/scandit/jobs 2026-12-25: 200, 12 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Neo4j",
+      "canonicalDomain": "neo4j.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "neo4j",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/neo4j/jobs 2026-12-25: 200, 54 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "RELEX Solutions",
+      "canonicalDomain": "relexsolutions.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "relex",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/relex/jobs 2026-12-25: 200, 30 postings, 1 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    },
+    {
+      "name": "Blockchain.com",
+      "canonicalDomain": "blockchain.com",
+      "country": null,
+      "boards": [
+        {
+          "ats": "greenhouse",
+          "slug": "blockchain",
+          "evidence": "GET https://boards-api.greenhouse.io/v1/boards/blockchain/jobs 2026-12-25: 200, 47 postings, 0 design-like titles (rough keyword count)",
+          "approvedBy": "agent",
+          "approvedOn": "2026-12-25"
+        }
+      ]
+    }
+  ]
+}
