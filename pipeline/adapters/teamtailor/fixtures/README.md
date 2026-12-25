@@ -1,0 +1,24 @@
+# Teamtailor fixtures (row D26b)
+
+Recorded 2026-12-25 from `bakkenbaeck.teamtailor.com` with the production User-Agent (the captures are copies of `docs/briefs/row-d26b-samples/`; headers scrubbed, one `*.headers.txt` per body). Everything named `real-*` is a byte-for-byte capture; everything named `synthetic-*` is MADE UP by the row's builders (`../testing/support.ts`) in the real feed's shape, to put one fault or one variant in front of the parser. A synthetic fixture proves the adapter's rule, never the vendor's behaviour.
+
+## Real captures
+
+| File | What it is |
+|---|---|
+| `real-feed.xml`, `.headers.txt` | `GET /jobs.rss`: `200 application/rss+xml; charset=utf-8`, RSS 2.0 with `xmlns:tt="https://teamtailor.com/locations"`, 7 items, 39,248 bytes (about 5.6 KB an item; descriptions 1.4 to 6.9 KB of escaped HTML). `etag`, `last-modified`, `cache-control: max-age=5, public, must-revalidate`; no `Retry-After`, no rate-limit header. Items: 1 `remoteStatus` `none` (six locations), 4 `fully` (no location: an empty `tt:locations`), 2 `hybrid` (six locations); `tt:role` empty on all 7; `pubDate` from Sep 2025 to Dec 2026. |
+| `real-page-small.xml`, `.headers.txt` | `GET /jobs.rss?offset=0&per_page=2`: exactly 2 items (the first two of the 7). |
+| `real-page-past-end.xml`, `.headers.txt` | `GET /jobs.rss?offset=100&per_page=50` on the 7-job board: `200`, a VALID EMPTY channel (`<channel>` with title, description and link and no `<item>`). This is how the end of the list looks. |
+| `real-tenant-404.html`, `.headers.txt` | An unknown tenant host: `404 text/html; charset=utf-8`, `server: nginx`, `x-request-id` (a UUID), 837 bytes of HTML titled `Teamtailor — 404 the page you are looking for could not be found`. |
+| `real-robots.txt`, `.headers.txt` | `robots.txt` of the sample tenant: `User-Agent: aihitdata` `Disallow: /`; `*` disallows `/app/`, `/messages/`, `/messenger/`, `/facebook/tab/`, `/jobs/internal/`; `Content-Signal: search=yes, ai-train=no, ai-input=yes`; a `Sitemap:` line. `/jobs.rss` is allowed. |
+
+Never seen (UNVERIFIED): a 403 or a challenge, a tenant that switched the feed off (a redirect to the main site?), a 429 and its `Retry-After`, a removed job, `per_page` above 100, the order of items while paging, a custom career domain, `remoteStatus` values other than `none`, `fully` and `hybrid`, a `pubDate` after a republish.
+
+## Synthetic fixtures
+
+Built by `../testing/support.ts` (one item, `Role 1`, unless it says otherwise; the generated pages of 100 items, 30 pages, a 300 KB description, a 1 MB title and the cap bodies are built inside the tests).
+
+- **Body failures:** `synthetic-html-200.html` (a maintenance page served as 200), `synthetic-atom-200.xml` (an Atom feed), `synthetic-json-200.json` (a JSON body), `synthetic-truncated.xml`, `synthetic-doctype-entities.xml` (billion laughs: must be refused), `synthetic-doctype-plain.xml`, `synthetic-processing-instruction.xml`, `synthetic-encoding-latin1.xml`, `synthetic-nbsp.xml` (an undefined entity), `synthetic-404-generic.html` (a proxy's 404 page, no vendor title).
+- **Document shape:** `synthetic-wrong-root.xml`, `synthetic-rss-version-1.xml`, `synthetic-rss-no-version.xml`, `synthetic-two-channels.xml`, `synthetic-no-channel.xml`, `synthetic-text-in-channel.xml`, `synthetic-item-in-wrapper.xml` (an item inside an unknown wrapper), `synthetic-element-in-leaf.xml`, `synthetic-empty-channel-selfclosing.xml` (`<channel/>`: a valid empty page).
+- **Item shape:** `synthetic-no-guid.xml`, `synthetic-guid-blank.xml`, `synthetic-guid-repeated-in-page.xml`, `synthetic-title-blank.xml`, `synthetic-no-link.xml`, `synthetic-link-other-host.xml`, `synthetic-link-http.xml`, `synthetic-link-port.xml`, `synthetic-pubdate-malformed.xml`, `synthetic-pubdate-iso.xml`, `synthetic-pubdate-impossible.xml` (31 Feb), `synthetic-pubdate-weekday-mismatch.xml`, `synthetic-pubdate-year-10000.xml`, `synthetic-pubdate-missing.xml`, `synthetic-no-description.xml` (no `<description>` element: a schema change, never an empty description), `synthetic-no-locations-element.xml`, `synthetic-repeated-title.xml`, `synthetic-description-only-fffd.xml`.
+- **Healthy variants:** `synthetic-description-empty.xml` (`<description/>`: a confirmed empty description), `synthetic-description-markup-only.xml` (only tags, white space and `&nbsp;`: `''`), `synthetic-remote-status-unknown.xml` (`temporary`), `synthetic-remote-status-absent.xml`, `synthetic-locations-none.xml` (a fully remote job, empty `tt:locations`), `synthetic-locations-one.xml`, `synthetic-locations-three.xml`, `synthetic-locations-country-only.xml`, `synthetic-locations-name-only.xml`, `synthetic-locations-with-unknown-namespace-prefix.xml` (the same document with the prefix `loc:` instead of `tt:`: namespaces are matched by URI), `synthetic-unknown-elements.xml`, `synthetic-entities.xml`.

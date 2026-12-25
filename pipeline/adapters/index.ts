@@ -19,3 +19,6 @@ export * as workday from './workday/index.ts';
 // Workable (D26a): the names that are its own, plus the whole module as a namespace (its `parseList`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { createWorkableAdapter, MAX_DETAILS_PER_RUN as WORKABLE_MAX_DETAILS_PER_RUN, WORKABLE_HOST, WORKABLE_MAX_RESPONSE_BYTES, WORKABLE_SOURCE } from './workable/index.ts';
 export * as workable from './workable/index.ts';
+// Teamtailor (D26b): the names that are its own, plus the whole module as a namespace (its `parsePage`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { createTeamtailorAdapter, MAX_PAGES as TEAMTAILOR_MAX_PAGES, PAGE_SIZE as TEAMTAILOR_PAGE_SIZE, TEAMTAILOR_DOMAIN, TEAMTAILOR_MAX_RESPONSE_BYTES, TEAMTAILOR_SOURCE, teamtailorHost } from './teamtailor/index.ts';
+export * as teamtailor from './teamtailor/index.ts';

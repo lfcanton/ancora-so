@@ -12,14 +12,14 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The six sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workable in S3f (§2.1d, D26a). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workable'] as const;
+/** The seven sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workable', 'teamtailor'] as const;
 
 const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
 
 /**
- * A source whose terms check has a date and a note of its own (the five of §2.1a keep the default note and no date). Workable (S3f, J134, row D26a): Unclear, low risk, eligible; the
- * summary switch stays OFF until the adapter row is accepted (J102). The date is the day the terms, robots.txt and the live check were done.
+ * A source whose terms check has a date and a note of its own (the five of §2.1a keep the default note and no date). Workable (S3f, J134, row D26a) and Teamtailor (S3g, J134, row D26b): Unclear, low risk,
+ * eligible; the summary switch stays OFF until the adapter row is accepted (J102). The date is the day the terms, robots.txt and the live check were done.
  */
 export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: string; readonly notes: string }>> = {
   workable: {
@@ -29,12 +29,20 @@ export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: st
       'the help center lists the public endpoints. robots.txt of apply.workable.com: Content-Signal ai-train=no, ai-input=yes (search=yes), empty Disallow, no Crawl-delay; whether a summary counts as ai-input is unverified. ' +
       'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; ats_terms.allow_summary only switches the summary text, so the whole source is switched off by taking its boards to tier gone or out of the registry.',
   },
+  teamtailor: {
+    termsCheckedAt: '2026-12-24T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false until the adapter row D26b is accepted. Terms verdict: Unclear, low risk, eligible (docs/research.md §2.1d "Teamtailor (S3g)", J134): the Teamtailor Terms and Conditions are a customer contract with no clause on scraping; ' +
+      'the support article "RSS feed: how-to guide" documents the public feed per career site ("all of the data is publicly available"). robots.txt of a tenant (bakkenbaeck.teamtailor.com): Content-Signal search=yes, ai-train=no, ai-input=yes, /jobs.rss not disallowed, no Crawl-delay; ' +
+      'each tenant edits its own file (a named bot is already blocked there), so the per-host robots gate decides every request; whether a summary counts as ai-input is unverified. ' +
+      'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; ats_terms.allow_summary only switches the summary text, so the whole source is switched off by taking its boards to tier gone or out of the registry.',
+  },
 };
 
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102); Workable's also carries the date of its terms check and its own note (`SEEDED_TERMS`).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102); Workable's and Teamtailor's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));

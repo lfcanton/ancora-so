@@ -11,13 +11,14 @@ import { createPersonioAdapter, PERSONIO_DOMAINS, PERSONIO_SOURCE, personioHost,
 import { createRecruiteeAdapter, RECRUITEE_SOURCE, recruiteeHost, SLUG_PATTERN as RECRUITEE_SLUG_PATTERN } from '../adapters/recruitee/index.ts';
 import { createWorkdayAdapter, SITE_PATTERN as WORKDAY_SITE_PATTERN, TENANTS as WORKDAY_TENANT_LIST, WORKDAY_SOURCE } from '../adapters/workday/index.ts';
 import { createWorkableAdapter, SLUG_PATTERN as WORKABLE_SLUG_PATTERN, WORKABLE_HOST, WORKABLE_SOURCE } from '../adapters/workable/index.ts';
+import { createTeamtailorAdapter, SLUG_PATTERN as TEAMTAILOR_SLUG_PATTERN, TEAMTAILOR_SOURCE, teamtailorHost } from '../adapters/teamtailor/index.ts';
 import type { AdapterEntry } from './types.ts';
 
 interface AdapterRow {
   readonly ats: string;
   readonly create: (deps: GuardDeps) => Adapter;
   /**
-   * Greenhouse, Workday and Workable fetch the list and then the detail of the postings that are new or changed (architecture §4.4); the others return everything in one call.
+   * Greenhouse, Workday and Workable fetch the list and then the detail of the postings that are new or changed (architecture §4.4); the others return everything in their (first) request, Teamtailor's in one request per page of 100.
    * Workday MUST be `true` (D26d-8): without `known` every run would fetch the same first slice of details for ever and a big tenant would never converge (D26d-3).
    */
   readonly indexThenDetail: boolean;
@@ -42,9 +43,11 @@ export const ADAPTER_ROWS: readonly AdapterRow[] = Object.freeze([
   },
   // D26a: the index is one request, the detail one per new job (its revision is the list's `published_on`); the first run converges over several runs like Workday's (`MAX_DETAILS_PER_RUN`).
   { ats: WORKABLE_SOURCE, create: createWorkableAdapter, indexThenDetail: true, slugPattern: WORKABLE_SLUG_PATTERN, hostsFor: () => [WORKABLE_HOST] },
+  // D26b: the feed is paged (100 items a page, at most 30 pages) and every page carries its descriptions: no detail step, no revision, so NOT index-then-detail. The host is per company.
+  { ats: TEAMTAILOR_SOURCE, create: createTeamtailorAdapter, indexThenDetail: false, slugPattern: TEAMTAILOR_SLUG_PATTERN, hostsFor: (slug: string) => [teamtailorHost(slug)] },
 ]);
 
-/** The seven adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
+/** The eight adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
 export function createAdapterRegistry(guard: GuardDeps): Record<string, AdapterEntry> {
   const registry: Record<string, AdapterEntry> = {};
   for (const row of ADAPTER_ROWS) registry[row.ats] = { adapter: row.create(guard), indexThenDetail: row.indexThenDetail };

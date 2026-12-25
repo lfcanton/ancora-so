@@ -156,15 +156,16 @@ describe('the environment of a shard', () => {
 });
 
 describe('the adapter registry, in data', () => {
-  test('seven sources, one row each, the key is the adapter\'s own source, only Greenhouse, Workday and Workable are index-then-detail (D26d-8: Workday without `known` never converges; D26a: Workable\'s revision is the list\'s published_on)', () => {
-    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable']);
+  test('eight sources, one row each, the key is the adapter\'s own source, only Greenhouse, Workday and Workable are index-then-detail (D26d-8: Workday without `known` never converges; D26a: Workable\'s revision is a content stamp of the list; D26b: Teamtailor\'s pages carry every description, so it is not)', () => {
+    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor']);
     expect(ADAPTER_ROWS.filter((row) => row.indexThenDetail).map((row) => row.ats)).toEqual(['greenhouse', 'workday', 'workable']);
     const policy = makeEtiquettePolicy();
     const clock = fakeClock();
     const registry = createAdapterRegistry({ breaker: createHostBreaker({ now: clock.now, policy }), policy, sleep: async () => undefined, timeoutSignal: () => new AbortController().signal });
-    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable']);
+    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor']);
     expect(registry.workday.indexThenDetail).toBe(true);
     expect(registry.workable.indexThenDetail).toBe(true);
+    expect(registry.teamtailor.indexThenDetail).toBe(false);
     for (const [ats, entry] of Object.entries(registry)) expect(entry.adapter.source, ats).toBe(ats);
   });
 });

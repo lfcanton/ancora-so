@@ -93,6 +93,19 @@ const WORKABLE_DETAILS_PER_RUN = 100;
 const WORKABLE_FIRST_REQUESTS = 1 + 1 + WORKABLE_DETAILS_PER_RUN;
 const WORKABLE_REPEAT_REQUESTS = 1 + 5;
 
+/**
+ * Teamtailor (`adapters/teamtailor/adapter.ts`, D26b): the feed is PAGED, 100 items a page with an overlap of one (offsets 0, 99, 198 ...), ONE request per page, in series, every description in the page (no detail step:
+ * `indexThenDetail` false), and a short page is CONFIRMED by one more request (an empty channel at the next unread position). FIRST POLL, the WORST the adapter can do (D15b-1, pinned by a test to `MAX_PAGES`): the robots.txt
+ * read plus `MAX_PAGES` (30: the pages AND the confirming request) of a board that never ends = 31 requests at the assumed 1 s each. Only the 7-job board of the capture is known (one page of 39 KB, about 5.6 KB an
+ * item), so no recorded board sizes this; the cap does. REPEAT POLL with no history: a planning board of 3 pages (about 200 to 290 jobs, an UNMEASURED assumption: a large employer, far above the captured 7) plus the
+ * confirming request = 4 requests; a typical board of under 100 jobs costs 2 (its page and the confirmation). The first 5 completed fetches of an ATS replace it (`MIN_HISTORY_SAMPLES`). There is no re-stamp: nothing in this
+ * feed can mark every job as changed (a full body is read every poll), so no `restampPollMs`. One host per company (`{company}.teamtailor.com`): `private`.
+ */
+const TEAMTAILOR_MAX_PAGES = 30;
+const TEAMTAILOR_FIRST_REQUESTS = 1 + TEAMTAILOR_MAX_PAGES;
+const TEAMTAILOR_REPEAT_PAGES = 3;
+const TEAMTAILOR_REPEAT_REQUESTS = TEAMTAILOR_REPEAT_PAGES + 1; // + the confirming request
+
 const feed = (requests: number): number => requests * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
 
 export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Object.freeze({
@@ -108,6 +121,7 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
     hostModel: 'serial',
   },
   workable: { firstPollMs: feed(WORKABLE_FIRST_REQUESTS), repeatPollMs: feed(WORKABLE_REPEAT_REQUESTS), restampPollMs: feed(WORKABLE_FIRST_REQUESTS), hostModel: 'shared' },
+  teamtailor: { firstPollMs: feed(TEAMTAILOR_FIRST_REQUESTS), repeatPollMs: feed(TEAMTAILOR_REPEAT_REQUESTS), hostModel: 'private' },
 });
 
 /** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */

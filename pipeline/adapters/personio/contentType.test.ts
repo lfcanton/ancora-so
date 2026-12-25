@@ -1,7 +1,7 @@
 // Row D8d: the content type rules (decision 3): the feed is text/xml or application/xml, case-insensitive, with at most a
 // UTF-8 charset; lists, XHTML, HTML and every other type are not it.
 import { describe, expect, test } from 'vitest';
-import { isXmlContentType, mediaTypeOf, XML_MEDIA_TYPES } from './contentType.ts';
+import { isContentTypeOf, isXmlContentType, mediaTypeOf, XML_MEDIA_TYPES } from './contentType.ts';
 
 describe('isXmlContentType', () => {
   test.each([
@@ -65,5 +65,32 @@ describe('mediaTypeOf', () => {
     ['', ''],
   ])('%s', (value, expected) => {
     expect(mediaTypeOf(value)).toBe(expected);
+  });
+});
+
+// D26b: the same tokenizer for ANY list of accepted media types (Teamtailor adds application/rss+xml); exported so it is reused, never copied.
+describe('isContentTypeOf', () => {
+  const RSS = ['application/rss+xml', 'application/xml', 'text/xml'];
+  test.each([
+    ['the capture of the Teamtailor feed', 'application/rss+xml; charset=utf-8', true],
+    ['no charset', 'application/rss+xml', true],
+    ['upper case', 'APPLICATION/RSS+XML', true],
+    ['application/xml', 'application/xml', true],
+    ['text/xml with a quoted utf-8', 'text/xml; charset="utf-8"', true],
+    ['another charset', 'application/rss+xml; charset=iso-8859-1', false],
+    ['a duplicate charset', 'application/rss+xml; charset=utf-8; charset=utf-8', false],
+    ['a list', 'application/rss+xml, text/html', false],
+    ['atom', 'application/atom+xml', false],
+    ['html', 'text/html', false],
+    ['a type that only contains the token', 'application/x-application/rss+xml', false],
+    ['an empty value', '', false],
+  ])('%s', (_name, value, expected) => {
+    expect(isContentTypeOf(value, RSS)).toBe(expected);
+  });
+
+  test('null is not a type; the Personio list is unchanged and does not accept the RSS type', () => {
+    expect(isContentTypeOf(null, RSS)).toBe(false);
+    expect(isXmlContentType('application/rss+xml')).toBe(false);
+    expect(isContentTypeOf('text/xml', XML_MEDIA_TYPES)).toBe(isXmlContentType('text/xml'));
   });
 });

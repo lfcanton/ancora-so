@@ -7248,3 +7248,191 @@ Short re-check by the same **Opus 5.5** thread, after the one fix round (`docs/b
 **Accepted by the Lead under J117 and J135** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with two musts (D26a-1 redirects followed, D26a-2 revision from `published_on` alone), ONE fix round, short re-check ACCEPTED with no new must. Builder Sonnet 5.5 about 23:50 to 00:30 UTC, check about 00:35 to 01:15, fix and re-check to about 02:00 (approximate).
 
 **Built:** `pipeline/adapters/workable/` (list `apply.workable.com/api/v1/widget/accounts/{slug}`, one posting per shortcode with merged locations, one sequential detail per new or changed posting, index-then-detail with `known`, a never-null list content stamp as `ats_revision`, first-run convergence at 100 details per run in `seen_only`, no redirect followed, list 404 definitive only with origin evidence, detail 404 weak), the registry entry, the cost row, the `workable` `ats_terms` row (`allow_summary` false), the cap constant 8 MiB. Full `test:db` 1,606 tests green. **Not built:** a per-source off switch (backlog 251), a real board's size and pagination, any live call. Contract amendment bt. **Open:** backlog 251.
+
+## Row D26b (Checker, 2026-12-25)
+
+Full check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, so this is the same family and the check was adversarial). Every probe was rerun from scratch; nothing from the Builder's report was taken on trust. No network request was made. Scratch work stayed outside the repo: two copies of the tree and the probe files in the session scratchpad. Postgres ran only as a server this check started (PID 72535, cluster in `/tmp/ckd26b` because the scratchpad path is too long for a Unix socket), stopped by the script that started it.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint -- --max-warnings=0` | 0 problems |
+| `npm run typecheck` | clean |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm test -- --maxWorkers=2` | 13,828 passed, 1 skipped, 0 failed (276 files) |
+| `npm run test:db` (full, scratch copy, own PID 72535) | 69 files with my 4-test probe file: 68 passed, 1,651 tests passed; the 2 failures are `db/pgLocal.db.test.ts`, an artefact of the scratch path (Unix socket path over 103 bytes); that file rerun alone from the repo (own PID 84474, stopped by the script): 2 of 2 passed. No flake. Net of my probe: 68 files, 1,649 tests, all passing, as the Builder reported |
+| `cmp` of the 10 captures in `row-d26b-samples/` against `fixtures/real-*` | all 10 byte-identical |
+| Probe file of 61 cases through `rig().poll()` (real `guardedFetch`, `classifyFetch`, `validatePostings`, `normalizePosting`) | real data, paging boundaries, XML attacks, a 32-row RFC 822 table, descriptions, preconditions: see below |
+| Postgres probe (the Builder's harness, real `commitObservation`, my own SQL on `visible_postings`) | capped first page, removal while paging, markup-only description, vanished `tt:locations`, the `none` row |
+| Runner probe (`runShard`, real registry, `deps()` and `productionDeps()`) | Teamtailor beside Greenhouse, Lever, Ashby, Recruitee and Personio in one shard; real robots.txt through the Postgres robots cache; a tenant robots.txt that disallows `/jobs.rss` |
+| 21 mutations in a second scratch copy, each run against `pipeline/adapters/teamtailor` and `pipeline/adapters/personio` | all 21 caught (see "Checked and fine") |
+| Memory and time: 30 pages × 100 items at 6 KB, 10 and 30 pages at 80 KB | 1.1 s and +117 MiB heap; 4 s; 12 s and 1.2 GB RSS |
+
+### Real-data results
+
+- **Real feed, 7 items.** One request, exactly `https://bakkenbaeck.teamtailor.com/jobs.rss?offset=0&per_page=100`. Healthy, count 7, pagination `{pagesFetched: 1, totalReported: null, complete: true}`.
+- **`RawPosting` against the raw XML, field by field:**
+  - `externalId` is the `guid` UUID verbatim on all 7; `url` and `applyUrl` are both the `link` verbatim.
+  - `titleRaw` is verbatim, including the double space in `Freelance  — Product Designers` (its `titleClean` is `Freelance — Product Designers`).
+  - `postedAt`, precision `exact`, matches my own arithmetic on all 7: `Tue, 22 Dec 2026 11:16:33 +0100` is `2026-12-22T10:16:33Z`, `Fri, 29 May 2026 09:58:48 +0200` is `2026-05-29T07:58:48Z`, and so on down to `Wed, 03 Sep 2025 14:38:35 +0200` = `2025-09-03T12:38:35Z`.
+  - `workplaceRaw`: 4 × `fully` become `remote`, 2 × `hybrid` become `hybrid`, the 1 `none` becomes `on_site` (finding D26b-3).
+  - Locations: the 4 fully remote items have an empty `tt:locations`, so `locationRaw` null and `locationsRaw` `[]`, and they are stored. The 3 office items give `locationRaw` `Amsterdam, Netherlands` and 6 distinct places in `locationsRaw` (Amsterdam, Barcelona, Berlin, Bonn, London, Oslo: NL, ES, DE, GB, NO), in feed order. `address` and `zip` are not mapped.
+  - `departmentRaw` is `tt:department` verbatim (`Product Management`, `Brand`, `Product`). `teamRaw`, `employmentTypeRaw`, `salary`, `salaryRaw`, `requisitionId` and `revision` are null. `tt:role` is absent on all 7.
+  - `descriptionText`: 1,035 to 5,775 characters, HTML unescaped once by the XML layer and once by `htmlToText` (`Bakken &amp;amp; Bæck` becomes `Bakken & Bæck`).
+- **2-item page.** The first two guids of the full feed, in the same order. **Past-the-end page.** A valid empty channel: healthy with count 0 on a first poll, `suspect_drop_to_zero` against any stored count (3 or 150).
+- **Real 404 with its real headers.** `definitiveNotFound: true`, `not_found_definitive`. The same page on page 2 is `not_found_unconfirmed` and keeps nothing from page 1.
+- **Through the runner.** 6 boards claimed, 6 committed, all healthy; Teamtailor stored 7 postings with 1 request, and the wave priced it at 32,000 ms. With production deps: one robots.txt request, then the feed, tier `active`, 7 postings. With a tenant robots.txt `Disallow: /jobs.rss`: outcome `blocked`, zero feed requests, `blocked_by_robots` true, 0 postings.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D26b-1 | **must** | `pipeline/adapters/teamtailor/adapter.ts:109` | **A job removed while we page silently skips a job that is still listed, and the run reads as healthy.** Only an ADDITION is caught (it pushes items forward, so a guid repeats). A REMOVAL on a page already read pulls every later item back by one, so the item that was at index 100 lands at index 99, on the page already read, and no page returns it. No guid repeats, the last page is short, `complete: true`. Reproduced: a 150-job board, job 50 removed between page 0 and page 1, gives `healthy` with 149 postings and `applyMisses: true`. On Postgres, job 101 (still listed) becomes `missing` and drops out of `visible_postings`, outside the 8 h rule. It comes back as `reopened` at the next poll. A second removal in the next poll's window would close it. This needs no vendor change, only a board over 100 jobs and an unpublish during the one or two seconds of paging. Fix (one of): overlap the pages by one item (offsets 0, 99, 198 ...): the first guid of every later page must equal the last guid of the page before it, otherwise the run is `incomplete`. That catches a shift in either direction and costs about 1% more requests. Re-test with a removal before, inside and after the overlap. |
+| D26b-2 | **must** | `adapter.ts:115` | **A first page made short by the server (a `per_page` cap, or `per_page` ignored with a smaller default) is read as the end of a healthy list.** The suspect guard catches only drops of more than half, so anything smaller closes postings. Reproduced through the classifier: 25 of 40 is healthy and 80 of 150 is healthy (both apply misses); 60 of 150 and 10 of 25 are `suspect_large_drop`, which still turns into closes once accepted after 6 h. On Postgres, a 40-job board answered with 25 items: visible goes from 40 to 25 at once, 15 `missing`, then 15 `closed` at the next poll. A board first seen under such a cap stores only its first page and never learns of the rest. Context: the vendor documents 100 as the default (research §2.1d), so this needs a vendor change; but the maximum `per_page` and the end-of-list behaviour are UNVERIFIED there, and J117 names this case. Fix (pairs with D26b-1): after a NON-EMPTY page of k < 100 items at offset N, one confirming request at offset N + k − 1 must return exactly the one item already seen (or N + k must return an empty channel); anything else is `incomplete`. Cost: one more request per poll for every board, so the cost row's repeat poll and the `MAX_PAGES` pin change. An empty first page needs no confirmation. |
+| D26b-3 | **must** (one-line fix) | `pipeline/adapters/teamtailor/posting.ts:32` | **`remoteStatus` `none` is mapped to `on_site`, a claim the feed does not make.** `none` means "no remote option set"; it is not a statement that the job is on site. Evidence from the capture: `remoteStatus` is present on all 7 items, so it behaves as an enum with a default; `none` as the vendor's default for an untouched field is UNVERIFIED (no network). The one real `none` job (`AI Product Manager`) lists the same 6 offices as the two `hybrid` jobs, and its text says only "we do not consider remote applicants", which a hybrid job satisfies too. The field rules say it outright: `pipeline/fields/workMode.ts:14` "`onsite` is never inferred from the absence of a remote marker". The effect is real: a structured value wins over the title, so with `on_site` a title `Product Designer (Remote)` classifies as `onsite` (0.95, structured); with null it is `remote` (0.9, title). Fix: remove the `none` row from `WORKPLACE_WORDS` so `none` is null (Not stated), and update the 4 or 5 assertions that expect `on_site` (`endToEnd.db.test.ts`, `posting.test.ts`, `teamtailor.test.ts`). The Builder flagged this risk in the comment itself. |
+| D26b-4 | should | `notFound.ts:51` | **The definitive 404 is Teamtailor's generic error page, which any missing path answers, not only an unknown tenant.** The evidence (exact vendor title once, `text/html`, the URL asked for, a UUID `x-request-id`) cannot be forged cheaply: the host is Teamtailor's, and a CDN or WAF page would not carry the vendor's title. I judge it acceptable for one board. What it cannot tell apart is a vendor-wide change: if `/jobs.rss` moved, every Teamtailor board would go `gone` after two observations 24 h apart. Visibility would not change (the 8 h rule already hides them), but fetching would stop for good. This is the same fleet-wide residual as backlog 213, 216 and 251c: add Teamtailor to that guard ("many boards of one ATS definitive at once means pause, not gone"). |
+| D26b-5 | should (grouped) | see below | Minor, or synthetic input only. |
+
+**D26b-5:**
+- a. **Worst-case memory.** 30 pages × 100 items at 80 KB (each page 7.9 MiB, under the 8 MiB cap): 12 s and 1.2 GB RSS in the test process, test bodies included; every page's postings are held until the end. A realistic big board (3,000 jobs at 6 KB, 655 KiB pages) is 1.1 s and +117 MiB heap. Fine for real boards; a lower per-run byte budget would bound the synthetic case.
+- b. A first page with `per_page` ignored on a board never seen before stores only that page, healthy, for ever. Coverage only, nothing false; the D26b-2 fix covers it.
+- c. The not-found title is matched anywhere in the raw body, not inside `<title>`. Synthetic.
+- d. `TEAMTAILOR_MAX_PAGES = 30` is a second literal in `pipeline/runner/cost/constants.ts:103`. A test pins it to `MAX_PAGES`, so this is acceptable; importing the constant would be cleaner.
+- e. A markup-only description (`<p> </p>`) erases the stored excerpt: on Postgres `desc_excerpt` becomes null, `desc_hash` and `input_hash` move, and the posting is hidden until reclassified. That is what the feed states, and it matches Workable; Personio treats the same input as a feed fault. Judged fine, recorded because the adapters disagree.
+- f. Values of `remoteStatus` other than the three seen (`temporary`, `NONE`) are null or lower-cased correctly. `tt:role` is ignored. Both are unverified upstream and safe here.
+
+### Checked and fine
+
+- **Hosts, paths, redirects.** Only `{slug}.teamtailor.com/jobs.rss?offset=N&per_page=100`, N = 0, 100, 200 ..., one at a time, in order (100 + empty: 2 requests; 100, 100, 3: 3; 29 full + 7: 30; 30 full: 30 then `pagination_incomplete`). `redirect: 'none'` on the call: 301, 302, 307 and 308 to the same host, another tenant or another domain are one request and `unexpected_status`. Preconditions throw with no request: wrong `ats`, a slug that is not a lower-case DNS label (`a/b`, `a%2f`, `A`), a host that is not `{slug}.teamtailor.com`. The slug is `encodeURIComponent`-ed, and the pattern already makes that a no-op.
+- **No failed, partial or foreign answer reads as a board.** Through the classifier: a 500 or 403 on page 2, HTML or a truncated body on page 2, a 302, an empty 200 body, an HTML or XHTML 200 under the RSS type, a wrong content type, Atom, `rss` with no channel, more than 100 items, a guid repeated within a page, and a guid repeated across pages are all `failed`, with lifecycle mode `none`, no receipt and nothing stored (the Builder's AC-F3 Postgres tests plus my vanished-`tt:locations` probe: stored locations are untouched). A missing `<description>` or `tt:locations` is `schema_changed`, never an erase.
+- **XML hardening is Personio's, reused, not copied.** `saxes` is imported only by `personio/xml.ts`; the scan in `pipeline/core/neutral.test.ts` pins it, and my grep finds no other importer. Billion laughs, an external entity (with and without the XML declaration), an undefined entity, 5,000-deep nesting, a processing instruction, ISO-8859-1, XML 1.1, a 3 MB text node, a control-character reference and 10,001 items are all `malformed`, with messages identical between the Teamtailor and Personio readers. Elements are matched by namespace URI: another prefix bound to `https://teamtailor.com/locations` is accepted, and `tt` bound to another URI is `schema_changed`.
+- **Personio unchanged.** The diff only moves the declaration refusals, the text guard and the attribute guard into exported functions, keeping the same order and the same messages. `isXmlContentType` is now `isContentTypeOf(…, XML_MEDIA_TYPES)`, and the Personio list still refuses `application/rss+xml`. Personio's tests pass, and every mutation in the shared code is caught by both suites.
+- **pubDate.** A 32-row table: offsets `+0100`, `-0130`, `GMT`, `UT`, `Z` correct; `EST`, a one-letter zone, a wrong weekday, a 2-digit year, a missing weekday, a missing seconds field, ISO form, lower-case names, `+2400`, `+0160`, `+01:00`, a double space, a 3-digit day, a trailing space, 29 Feb 2027, 24:00 and :60 are all refused. 29 Feb 2016 and a 1-digit day are accepted. The range is 1970-01-01T00:00:00Z to 9999-12-31T23:59:59Z, checked after the offset, both ends exact.
+- **Identity.** `guid` is the id. A job moving between pages is the same posting (the Builder's test); a repost under a new guid is a new posting and the old one misses twice and closes (Builder's Postgres test, C4). The link's numeric id is not used.
+- **Description.** Escaped once by XML and once by HTML; CDATA read; `<script>` dropped; only `&#xFFFD;` is `schema_changed` (never stored); an explicit `<description/>` is a confirmed empty description.
+- **Not-found evidence.** It is true only for page 0, the URL asked for, at most 5,000 bytes, the title exactly once and a UUID header. A 403, 410, 5xx or 3xx, a page-2 404, a body over the limit, a second title and a missing header are all false (the mutation of each condition is caught).
+- **Byte cap and abort.** 8 MiB, with cap and cap + 1 tested (a mutation to 5 MiB is caught). An abort before the first request, between pages and during the body is `aborted` with nothing kept. Slicing (D15c) applies only to index-then-detail boards, so a Teamtailor board is never sliced. The lease deadline makes `deadlineFetch` abort the poll, and nothing commits. No `timeLeftMs` handling is needed.
+- **`ats_terms` and seed.** The row is `allow_summary` false (hard-coded in the INSERT), `terms_checked_at` 2026-12-24, and the note cites §2.1d, J134, J102 and the `ai-train=no, ai-input=yes` robots signal, matching research §2.1d. `ON CONFLICT DO NOTHING` makes it idempotent. The importer accepts a Teamtailor board, derives its host from the slug, and refuses it by name when the terms row is gone; `seed/boards.json` is unchanged.
+- **Cost row.** First poll = robots + 30 pages = 31 requests × 1 s + 1 s = 32,000 ms, pinned to `MAX_PAGES`; repeat = 3 pages, 4,000 ms (unmeasured, stated); no re-stamp; `private` host model. Consistent with D15b. The runner's wave used 32,000 ms.
+- **Shared code.** Registry (8 rows, Teamtailor not index-then-detail), schema (slug table, host table, `unknown_ats`), runner and neutrality scans updated; the other seven adapters' tests pass.
+- **Mutations (all caught):** drift guard removed; cap reported complete; redirects followed; end only at an empty page; 404 definitive on any page; cap 5 MiB; request-id check removed; title twice accepted; link on any host; weekday not checked; year range removed; offset sign flipped; `tt:locations` optional; `<description>` optional; more than 100 items accepted; in-page duplicate accepted; DOCTYPE allowed (shared code: both suites fail); namespace by prefix; any content type; `none` unmapped.
+
+### Verdict
+
+**BLOCKED.** Three musts. D26b-1 and D26b-2 are the paging rule, which cannot tell a shifted or server-shortened list from the whole list, so still-listed postings are hidden (and in D26b-2 closed) outside the 8 h rule. One design fixes both: overlap by one item, and a confirming request after a short non-empty page. D26b-3 is a one-line fix in `WORKPLACE_WORDS`. D26b-4 and D26b-5 are shoulds for the backlog and open no new round.
+
+## Row D26b (Re-check, 2026-12-25)
+
+A short re-check by the same **Opus 5.5** thread that wrote the full check, after the one fix round (`docs/briefs/fix-row-d26b.md`). I made no network request and no code edit. Every probe below is my own, rerun on the new code. The adapter probes use my OWN server model: a `fetch` that slices a live item array by the requested `offset` and `per_page`, written independently of the Builder's `servedRoutes`. Postgres ran only as servers this check started (PIDs 8849 and 10720, cluster in `/tmp/ckd26b`, removed afterwards; the full `test:db` started its own server in the repo, PID 10167), each stopped by the script that started it.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint -- --max-warnings=0` | 0 problems |
+| `npm run typecheck` | clean |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm test -- --maxWorkers=2` | 13,865 passed, 1 skipped, 0 failed (276 files) |
+| `npm run test:db` (full, in the repo) | 68 of 68 files, 1,653 tests passed, no flake (own Postgres PID 10167, stopped by the script) |
+| About 45 adapter probes (my server model, real `guardedFetch` and `classifyFetch`) | D26b-1, D26b-2 and boundaries: see below |
+| Postgres probe (the Builder's harness, real `commitObservation`, my own SQL on `visible_postings`) | cap at 25 and at 80, removal while paging then a quiet poll, real 7 twice |
+| Runner probe (`runShard`, real registry, `deps()` and `productionDeps()`) | Teamtailor beside the five recorded feeds; real robots.txt through the Postgres robots cache |
+| 14 mutations in a scratch copy, run against `pipeline/adapters/teamtailor` and `pipeline/runner/cost` | all 14 caught |
+
+### D26b-1, the overlap: fixed
+
+- **The scheme** (`adapter.ts:149` and `:153`). Offsets are 0, 99, 198 …. Each later page must start with the previous page's last guid, and that item is dropped. An empty later page, or a different first guid, breaks the run as incomplete. A guid repeated anywhere else is still incomplete.
+- **Adapter probes:**
+  - 150 jobs with job 50 removed after page 1: offsets 0, 99, then `failed / pagination_incomplete`, no misses.
+  - An addition at the front after page 1: incomplete.
+  - 250 jobs with job 150 removed after page 2 was read: 0, 99, 198, then incomplete.
+  - Removing the overlap item itself (job 100): incomplete.
+  - The last job of a 100-job board removed after page 0: the later page is empty, so incomplete.
+  - A removal AHEAD of the cursor (job 220, before page 2 is read) is legitimate: 0, 99, 198, 249, healthy with 249 jobs.
+- **Postgres** (150 jobs, job 50 removed after the first request): the poll is `failed`, mode `none`. All 150 stay `open`, 150 are visible, job 101 is `open`. The next quiet poll is healthy (offsets 0, 99, 149). Job 50 alone becomes `missing` (it really left), 149 are visible, and job 101 is `open`. This is the correct end state.
+- **Boundaries (offsets asked):**
+
+  | Jobs | Offsets | Requests | Outcome |
+  |---|---|---|---|
+  | 0 | 0 | 1 | healthy |
+  | 1 | 0, 1 | 2 | healthy |
+  | 98 | 0, 98 | 2 | healthy |
+  | 99 | 0, 99 | 2 | healthy |
+  | 100 | 0, 99, 100 | 3 | healthy |
+  | 101 | 0, 99, 101 | 3 | healthy |
+  | 197 | 0, 99, 197 | 3 | healthy |
+  | 198 | 0, 99, 198 | 3 | healthy |
+  | 199 | 0, 99, 198, 199 | 4 | healthy |
+  | 2,871 | 0, 99 … 2772, 2871 | 30 | healthy, 2,871 postings |
+  | 2,872 | 0, 99 … 2772, 2871 | 30 | `pagination_incomplete` |
+
+  Every confirming offset is the first unread position (`offset + items.length`, `adapter.ts:173`): 7 after a page of 7 at offset 0, and 150 after a page of 51 at offset 99. `MAX_COMPLETE_JOBS` = 100 + 27 × 99 + 98 = 2,871 matches.
+- **Exactly 100 jobs takes 3 requests (0, 99, 100)** — I judge this correct and bounded. The page at offset 99 holds only the overlap item, which is a short non-empty page, and a server cap of 1 cannot be ruled out without the confirmation. Treating "only the overlap item" as the end would skip that check. The extra request happens once per run, only at multiples of 99 + 1.
+
+### D26b-2, the confirming request: fixed
+
+- **Server caps and `per_page`:**
+  - 40 jobs capped at 25: offsets 0 and 25, incomplete.
+  - 150 jobs capped at 80: 0 and 80, incomplete.
+  - 150 jobs capped at 99: 0 and 99, incomplete.
+  - `per_page` ignored, 10 per page, 25 jobs: 0 and 10, incomplete, also on a first-ever poll (the old "stores 10 for ever" is gone).
+- **On Postgres:**
+  - A 40-job board capped at 25: two polls are `failed` with mode `none`. All 40 stay `open` and 40 are visible (before the fix: 25 visible, then 15 closed).
+  - 150 jobs capped at 80: all 150 stay `open` and visible.
+- **The confirmation itself, on a 7-job board:**
+
+  | Confirmation answer | Result |
+  |---|---|
+  | 500 | `server_error` |
+  | The vendor 404 page with its headers | `not_found_unconfirmed` (never definitive: offset is not 0) |
+  | 302 | `unexpected_status`, one request only |
+  | HTML 200, or HTML under the RSS type | `body_malformed` |
+  | `rss` with no channel | `schema_changed` |
+  | 429 | `rate_limited` |
+  | One item | `pagination_incomplete` |
+  | The whole page again (offset ignored) | `pagination_incomplete` |
+  | Abort during the confirmation | `aborted` |
+  | Robots disallowing it | `robots_blocked`, outcome `blocked`, no request sent |
+
+  None of these stores a posting.
+- **No needless second request.** An empty first page (an empty board) is ONE request; against a stored count of 5 it is `suspect_drop_to_zero` as before. A page that is itself empty is never followed by a confirmation.
+- **The request cap.** `MAX_PAGES` counts the confirmation: `adapter.ts:170` refuses a confirmation that would be request 31 and leaves the run incomplete (a mutation removing that line is caught).
+- **Cost row.** The first poll is robots + 30 requests = 32,000 ms, pinned to `MAX_PAGES` by `pipeline/runner/cost/cost.test.ts:59`. The repeat is 3 pages + 1 confirmation = 4 requests, 5,000 ms (`constants.ts:106`). A typical board under 99 jobs now costs 2 requests a poll instead of 1; the real 7-job board asks offsets 0 and 7.
+- **Through the runner.** 6 boards claimed, 6 committed, all healthy, 14 requests (13 before plus the confirmation); Teamtailor stored 7 postings. With production deps: robots.txt, offset 0, offset 7, tier `active`.
+
+### D26b-3, `none` is not on-site: fixed
+
+- `WORKPLACE_WORDS` is `{ fully: 'remote', hybrid: 'hybrid' }` (`posting.ts:32`). On the real feed `none` gives `workplaceRaw` null; `fully` and `hybrid` are unchanged. On Postgres the real `none` item stores `workplace_raw` null.
+- My earlier title probe now classifies by the title rule: `Product Designer (Remote)` on the `none` item is `remote`, confidence 0.9, source `title`. The real `none` item, with no marker anywhere, has no work mode (Not stated).
+- **The changed assertions are honest.** Each one now asserts `null` exactly: the real item's `RawPosting` in `posting.test.ts:31`, the remote-status table row at `posting.test.ts:87`, and the Postgres row at `endToEnd.db.test.ts:247`. Three new tests in `posting.test.ts` cover the effects:
+  - `(Remote)` on `none` reads remote from the title, below 0.95;
+  - `(Remote)` on `hybrid` reads hybrid from the feed;
+  - plain `none` gives no work mode.
+  Nothing else was loosened: putting the `none` row back fails 7 tests.
+
+### Regressions and the test server model
+
+- **Shared code** has the same diff as at the full check, apart from the cost row: the Personio XML and content-type exports and their tests, the registry, the neutrality scan, the seed and the importer. Personio's tests pass.
+- **`servedRoutes`** (`testing/support.ts:195`) is a faithful server model: it slices the live items by the requested offset and `min(per_page, cap)`, an offset past the end gives a valid empty channel, an override answers a fixed offset, and any other URL has no route. I broke it four ways, and each made the tests fail: ignore the offset (22 fail), slice one too many (42 fail), ignore the cap (5 fail), ignore the overrides (13 fail). So a bug in the helper cannot quietly make the adapter tests pass. `expectedOffsets` shares `PAGE_STEP` with the adapter, which is a tautology risk, but the explicit URL lists in `teamtailor.test.ts:745`, `:956` and `:979` and the overlap check itself catch a wrong step (mutation `PAGE_STEP = PAGE_SIZE`: 36 fail).
+- **Adapter mutations, all caught:**
+  - no overlap check: 4 fail; overlap item kept: 19 fail;
+  - no confirmation: 41 fail; any confirmation accepted: 6 fail; confirming at offset − 1: 50 fail;
+  - confirmation allowed past the cap: 1 fails; step 100: 36 fail;
+  - an empty later page accepted as the end: 1 fails; a cross-page repeat accepted: 1 fails.
+
+### Notes (shoulds, no new round)
+
+- The fix makes D26b-5b obsolete: a capped or `per_page`-ignoring server is now incomplete, not a stored first page. It also makes the cost of every board one request higher, which is accepted by the Lead's design.
+- If Teamtailor ever does cap `per_page` below 100, every board with at least that many jobs becomes `failed / pagination_incomplete` on every poll and hides after 8 h by the freshness rule. Nothing false is shown, and the fix would be to lower `PAGE_SIZE`. The failure is visible in the run report, but no alert names it: backlog line.
+- D26b-4 (fleet-wide definitive 404) is unchanged: the definitive verdict still applies only to offset 0.
+
+### Verdict
+
+**ACCEPTED.** All three musts are fixed and reproduced as fixed on real data, through the adapter, on Postgres with my own SQL on `visible_postings`, and through the runner. I found no new must. The shoulds D26b-4 and D26b-5 (minus 5b) and the note above go to the backlog.
+
+## Row D26b (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J136** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with three musts (D26b-1 a job removed while paging read as healthy, D26b-2 a server-shortened page read as the end, D26b-3 `remoteStatus` `none` mapped to on-site), ONE fix round, short re-check ACCEPTED with no new must. Builder Sonnet 5.5 and the checks ran about 02:00 to 04:30 UTC (approximate).
+
+**Built:** `pipeline/adapters/teamtailor/` (RSS `https://{slug}.teamtailor.com/jobs.rss?offset=N&per_page=100`, strict `saxes` through Personio's hardened helpers, offsets 0, 99, 198 … with a one-item overlap check, a confirming empty request after a short page, at most 30 requests per run, a drifted or capped run is incomplete and stores nothing, no redirect followed, definitive 404 only on Teamtailor's own error page with its `x-request-id`, `guid` as identity, `pubDate` exact, `remoteStatus` `fully` and `hybrid` mapped and `none` left "Not stated", no salary), the registry entry, the cost row (first poll 32 s, repeat 4 requests), the `teamtailor` `ats_terms` row (`allow_summary` false), shared XML exports in `personio/`. Full `test:db` 1,653 tests green. **Not built:** custom career domains, a per-source off switch (backlog 251 a), any live call. Contract amendment bu. **Open:** backlog 252.

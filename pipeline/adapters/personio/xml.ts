@@ -79,8 +79,8 @@ export type XmlResult =
   | { readonly kind: 'wrong_root' }
   | { readonly kind: 'malformed'; readonly message: string };
 
-/** A guard or a policy refusal thrown from inside an event handler; never a `saxes` error. */
-class Refusal extends Error {}
+/** A guard or a policy refusal thrown from inside an event handler; never a `saxes` error. Exported for the other XML adapter (Teamtailor, D26b). */
+export class Refusal extends Error {}
 
 /** The one child name per kept path that may repeat (the rest are singletons: a second one is `repeated`, never kept). */
 const REPEATABLE: Readonly<Record<string, string>> = {
@@ -93,7 +93,7 @@ const node = (name: string, path: string): XmlNode => ({ name, text: '', contain
 const XML_BLANK = /^[ \t\r\n]*$/;
 
 /** `saxes` messages start with `line:column: `; the rest may name a tag or an attribute of the feed, so only the position is kept. */
-function whereOf(error: unknown): string {
+export function whereOf(error: unknown): string {
   const match = error instanceof Error ? /^(\d+):(\d+): /.exec(error.message) : null;
   return match === null ? '' : ` at line ${match[1]}, column ${match[2]}`;
 }
@@ -110,6 +110,52 @@ export function hasForbiddenCharacter(value: string): boolean {
   return false;
 }
 
+/**
+ * The hardening shared by every XML adapter (Personio D8d, Teamtailor D26b), in ONE place so it is reused and never copied: a DOCTYPE, a processing
+ * instruction other than the XML declaration, a declaration naming another encoding than UTF-8 or a version other than 1.0 are refused (each throws a `Refusal`,
+ * which the caller's `try` around `parser.write` turns into `malformed`). Installed by `createStrictParser` below, for a parser with or without namespaces.
+ */
+function refuseUnsupportedDeclarations(parser: Pick<SaxesParser, 'on'>): void {
+  parser.on('doctype', () => {
+    throw new Refusal('the body has a DOCTYPE');
+  });
+  parser.on('processinginstruction', () => {
+    throw new Refusal('the body has a processing instruction');
+  });
+  parser.on('xmldecl', (declaration) => {
+    // Version 1.0 only: 1.1 allows control characters as references and `saxes` changes its rules for it (D8d-7).
+    if (declaration.version !== '1.0') throw new Refusal('the XML declaration names a version other than 1.0');
+    const encoding = declaration.encoding;
+    if (encoding !== undefined && encoding.toLowerCase() !== 'utf-8') throw new Refusal('the XML declaration names an encoding other than UTF-8');
+  });
+}
+
+/**
+ * THE one place a `saxes` parser is constructed (J115 O1: `saxes` is imported by this file and by no other, a scan in `pipeline/core/neutral.test.ts` pins it): never a fragment, with or without namespaces, the declarations
+ * refusal already installed. The Teamtailor reader (D26b) builds its own tree on the parser this returns; it never imports `saxes` itself.
+ */
+export function createStrictParser(options: { readonly xmlns: true }): SaxesParser<{ xmlns: true; fragment: false }>;
+export function createStrictParser(options: { readonly xmlns: false }): SaxesParser<{ xmlns: false; fragment: false }>;
+export function createStrictParser(options: { readonly xmlns: boolean }): SaxesParser<{ xmlns: true; fragment: false }> | SaxesParser<{ xmlns: false; fragment: false }> {
+  const parser = options.xmlns ? new SaxesParser({ xmlns: true, fragment: false }) : new SaxesParser({ xmlns: false, fragment: false });
+  refuseUnsupportedDeclarations(parser as SaxesParser);
+  return parser;
+}
+
+/** One text or CDATA event: longer than `MAX_NODE_TEXT_CHARS` or holding a character XML 1.0 does not allow is a `Refusal`. */
+export function guardText(value: string): void {
+  if (value.length > MAX_NODE_TEXT_CHARS) throw new Refusal(`a text node is longer than ${MAX_NODE_TEXT_CHARS} characters`);
+  if (hasForbiddenCharacter(value)) throw new Refusal('the body has a control character that XML 1.0 does not allow');
+}
+
+/** The attribute values of one start tag (strings with `xmlns: false`, `{ value }` objects with `xmlns: true`): a forbidden character is a `Refusal`. */
+export function guardAttributes(attributes: Readonly<Record<string, string | { readonly value: string }>>): void {
+  for (const attribute of Object.values(attributes)) {
+    const value = typeof attribute === 'string' ? attribute : attribute.value;
+    if (typeof value === 'string' && hasForbiddenCharacter(value)) throw new Refusal('the body has a control character that XML 1.0 does not allow');
+  }
+}
+
 /** Decodes bytes as strict UTF-8, dropping exactly ONE leading BOM (XML allows one; a second stays in the text and `readXml` refuses it). Null for bytes that are not valid UTF-8. */
 export function decodeUtf8(bytes: ArrayBuffer | Uint8Array): string | null {
   try {
@@ -122,7 +168,7 @@ export function decodeUtf8(bytes: ArrayBuffer | Uint8Array): string | null {
 export function readXml(text: string): XmlResult {
   // `decodeUtf8` dropped one BOM; `saxes` would drop a second one silently, so a leading U+FEFF is refused here (D8d-7).
   if (text.charCodeAt(0) === 0xfeff) return { kind: 'malformed', message: 'the body starts with a second byte order mark' };
-  const parser = new SaxesParser({ xmlns: false, fragment: false });
+  const parser = createStrictParser({ xmlns: false });
   const stack: XmlNode[] = [];
   /** The text and CDATA length summed so far for each OPEN element, kept or ignored (D8d-3): the 2 MiB guard of one node. */
   const textLengths: number[] = [];
@@ -136,8 +182,7 @@ export function readXml(text: string): XmlResult {
   const textTooLong = (): Refusal => new Refusal(`a text node is longer than ${MAX_NODE_TEXT_CHARS} characters`);
 
   const add = (value: string): void => {
-    if (value.length > MAX_NODE_TEXT_CHARS) throw textTooLong();
-    if (hasForbiddenCharacter(value)) throw new Refusal('the body has a control character that XML 1.0 does not allow');
+    guardText(value);
     const index = textLengths.length - 1;
     if (index < 0) return;
     // Inside an ignored subtree the top of the stack is not the open element: nothing is kept, everything is counted.
@@ -148,26 +193,12 @@ export function readXml(text: string): XmlResult {
     if (top !== undefined) top.text += value;
   };
 
-  parser.on('doctype', () => {
-    throw new Refusal('the body has a DOCTYPE');
-  });
-  parser.on('processinginstruction', () => {
-    throw new Refusal('the body has a processing instruction');
-  });
-  parser.on('xmldecl', (declaration) => {
-    // Version 1.0 only: 1.1 allows control characters as references and `saxes` changes its rules for it (D8d-7).
-    if (declaration.version !== '1.0') throw new Refusal('the XML declaration names a version other than 1.0');
-    const encoding = declaration.encoding;
-    if (encoding !== undefined && encoding.toLowerCase() !== 'utf-8') throw new Refusal('the XML declaration names an encoding other than UTF-8');
-  });
   parser.on('text', add);
   parser.on('cdata', add);
   parser.on('opentag', (tag) => {
     depth += 1;
     if (depth > MAX_NESTING_DEPTH) throw new Refusal(`the body is nested deeper than ${MAX_NESTING_DEPTH} levels`);
-    for (const value of Object.values(tag.attributes)) {
-      if (typeof value === 'string' && hasForbiddenCharacter(value)) throw new Refusal('the body has a control character that XML 1.0 does not allow');
-    }
+    guardAttributes(tag.attributes);
     const name = tag.name;
     textLengths.push(0);
     if (depth === 1) {

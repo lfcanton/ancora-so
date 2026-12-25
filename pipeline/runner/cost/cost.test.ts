@@ -8,6 +8,7 @@ import { shardOf } from '../../claim/shard.ts';
 import { ASSUMED_REQUEST_MS, DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, MIN_SHARDS_WHILE_OVERFLOW, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, PROCESSING_OVERHEAD_MS, SKIP_AHEAD_WINDOW, WORKDAY_GAP_MS } from './constants.ts';
 import { isIndexThenDetail } from '../testing/indexThenDetail.ts';
 import { DETAIL_TIME_MARGIN_MS } from '../../adapters/workday/slice.ts';
+import { MAX_PAGES as TEAMTAILOR_MAX_PAGES } from '../../adapters/teamtailor/adapter.ts';
 import { ASSUMED_DETAIL_REQUEST_MS as WORKABLE_DETAIL_MS, MAX_DETAILS_PER_RUN as WORKABLE_MAX_DETAILS } from '../../adapters/workable/adapter.ts';
 import { DETAIL_TIME_MARGIN_MS as GREENHOUSE_MARGIN_MS } from '../../adapters/greenhouse/adapter.ts';
 import { SLICE_GRACE_MS } from '../constants.ts';
@@ -53,6 +54,16 @@ describe('the default table is derived, not guessed', () => {
     expect(worst).toBe(103_000);
     // the cap is what the planner's minimum slice always holds: a never-fetched Workable board is never cut by the slice end
     expect(Math.floor((MIN_USEFUL_SLICE_MS - DETAIL_TIME_MARGIN_MS) / WORKABLE_DETAIL_MS)).toBeGreaterThanOrEqual(WORKABLE_MAX_DETAILS);
+  });
+
+  test('Teamtailor prices its first poll at the adapter\'s own worst case (D26b): robots + MAX_PAGES (30 requests: pages and the confirming one) at the assumed 1 s; a repeat is 3 pages + the confirming request; no re-stamp; one private host per company', () => {
+    expect(TEAMTAILOR_MAX_PAGES).toBe(30);
+    const worst = (1 + TEAMTAILOR_MAX_PAGES) * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
+    expect(DEFAULT_COST_TABLE.teamtailor).toEqual({ firstPollMs: worst, repeatPollMs: (3 + 1) * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS, hostModel: 'private' });
+    expect(DEFAULT_COST_TABLE.teamtailor?.restampPollMs).toBeUndefined();
+    expect(worst).toBe(32_000);
+    // far below what a wave may hold for one board, and below the first poll of a Workable board
+    expect(worst).toBeLessThan(DEFAULT_COST_TABLE.workable.firstPollMs);
   });
 
   test('the host permits per host are the etiquette policy\'s', () => {

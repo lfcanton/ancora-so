@@ -63,8 +63,16 @@ function charsetState(contentType: string): 'none' | 'utf-8' | 'rejected' {
   return state;
 }
 
-export function isXmlContentType(contentType: string | null): boolean {
+/**
+ * The rule above for ANY list of accepted media types (exact token, no list, at most one `charset` and it is `utf-8`): exported so the other XML adapter (Teamtailor, D26b: `application/rss+xml`
+ * too) reuses the one tokenizer and never copies it.
+ */
+export function isContentTypeOf(contentType: string | null, mediaTypes: readonly string[]): boolean {
   if (contentType === null) return false;
-  if (!XML_MEDIA_TYPES.includes(mediaTypeOf(contentType))) return false;
+  if (!mediaTypes.includes(mediaTypeOf(contentType))) return false;
   return charsetState(contentType) !== 'rejected';
+}
+
+export function isXmlContentType(contentType: string | null): boolean {
+  return isContentTypeOf(contentType, XML_MEDIA_TYPES);
 }

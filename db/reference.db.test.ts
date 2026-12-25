@@ -44,8 +44,8 @@ describe('seed', () => {
     const rows = await client.query<{ ats: string; allow_summary: boolean; terms_checked_at: string | null }>(`SELECT ats, allow_summary, terms_checked_at FROM ats_terms ORDER BY ats`);
     expect(rows.rows.map((row) => row.ats)).toEqual([...SEEDED_SOURCES].sort());
     expect(rows.rows.every((row) => row.allow_summary === false)).toBe(true);
-    // the five sources of S3a-e carry no date; Workable (D26a, S3f) carries the day its terms, robots.txt and live check were done
-    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workable').sort());
+    // the five sources of S3a-e carry no date; Workable (D26a, S3f) and Teamtailor (D26b, S3g) carry the day their terms, robots.txt and live check were done
+    expect(rows.rows.filter((row) => row.terms_checked_at === null).map((row) => row.ats)).toEqual(SEEDED_SOURCES.filter((ats) => ats !== 'workable' && ats !== 'teamtailor').sort());
   });
 
   test('Workable (D26a, S3f, J134): seeded off, with its terms date, its verdict and its robots note; nothing else is guessed', async () => {
@@ -53,6 +53,20 @@ describe('seed', () => {
     expect(row.allow_summary).toBe(false);
     expect(row.terms_checked_at.toISOString()).toBe('2026-12-24T00:00:00.000Z');
     for (const part of ['J102', 'D26a', 'Unclear, low risk, eligible', '§2.1d', 'J134', 'ai-train=no', 'ai-input=yes', 'companies.blocked']) expect(row.notes, part).toContain(part);
+  });
+
+  test('Teamtailor (D26b, S3g, J134): seeded off, with its terms date, its verdict and its robots note; nothing else is guessed', async () => {
+    const row = (await client.query<{ allow_summary: boolean; terms_checked_at: Date; notes: string }>(`SELECT allow_summary, terms_checked_at, notes FROM ats_terms WHERE ats = 'teamtailor'`)).rows[0];
+    expect(row.allow_summary).toBe(false);
+    expect(row.terms_checked_at.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+    for (const part of ['J102', 'D26b', 'Unclear, low risk, eligible', '§2.1d', 'Teamtailor (S3g)', 'J134', 'ai-train=no', 'ai-input=yes', 'companies.blocked']) expect(row.notes, part).toContain(part);
+  });
+
+  test('seeding Teamtailor again is idempotent and never overwrites a row someone changed', async () => {
+    await client.query(`UPDATE ats_terms SET allow_summary = true, notes = 'checked again', terms_checked_at = '2027-01-05T00:00:00Z' WHERE ats = 'teamtailor'`);
+    expect((await seedReferenceData(client)).sources).toBe(0);
+    expect((await client.query(`SELECT allow_summary, notes FROM ats_terms WHERE ats = 'teamtailor'`)).rows[0]).toMatchObject({ allow_summary: true, notes: 'checked again' });
+    await client.query(`UPDATE ats_terms SET allow_summary = false, terms_checked_at = '2026-12-24T00:00:00Z' WHERE ats = 'teamtailor'`);
   });
 
   test('seeding Workable again never overwrites a row someone changed (the same insert-missing rule as the five)', async () => {
