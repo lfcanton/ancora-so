@@ -92,6 +92,12 @@ describe('the real corpus through the snapshot builder', () => {
     };
     record(`REAL CORPUS GENERATION ${JSON.stringify(measurement)}`);
     expect(report.viewRows).toBeGreaterThan(0);
+    // D14c, measured: the 25 real in-scope postings of the view all have a resolved city, so `noLocation` was 0 before the rule "a remote role with no city is published" and is 0 after,
+    // with 25 published and none of them without a location. (The proxy `anyRole` above, over all 939 real postings of every role, has 64 with no city and 10 of them remote: those
+    // are not in the view (only the 25 in-scope postings are): if they were, the 10 remote ones would be candidates for publication and the other 54 would stay held.)
+    expect(report.heldOut.noLocation).toBe(0);
+    expect(withoutCity).toBe(0);
+    expect(source.results.rows.filter((row) => row.locations.length === 0)).toHaveLength(0);
     expect(report.postings + Object.values(report.heldOut).reduce((a, b) => a + b, 0)).toBe(report.viewRows);
     expect(source.results.rows).toHaveLength(report.postings);
     expect(JSON.stringify(report)).not.toMatch(/https?:/);

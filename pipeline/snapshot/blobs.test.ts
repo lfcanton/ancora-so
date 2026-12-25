@@ -236,3 +236,36 @@ describe('determinism of the pure part', () => {
     void BERLIN;
   });
 });
+
+describe('D14c: the country catalog is the countries of the cities AND of the remote eligibility lists', () => {
+  const remoteOnly = (postingId: string, remoteCountries: string[], extra = {}) =>
+    mapped(cutRow({ postingId, boardId: postingId, cityIds: null, countries: null, workMode: 'remote', remoteCountries, fieldMeta: { ...cutRow().fieldMeta, remote_countries: { confidence: 0.9 } }, ...extra }));
+
+  test('a country that only appears on remote-only roles is an option, with its region, label and a count from the rows', () => {
+    const rows = [...rowsOf(), remoteOnly('20', ['PT']), remoteOnly('21', ['FR', 'PT']), remoteOnly('22', ['US'])];
+    const catalog = catalogForPublished(rows);
+    expect(catalog.countries.map((option) => [option.value, option.label, option.region])).toEqual([
+      ['FR', 'France', 'Europe'],
+      ['DE', 'Germany', 'Europe'],
+      ['NL', 'Netherlands', 'Europe'],
+      ['PT', 'Portugal', 'Europe'],
+      ['GB', 'United Kingdom', 'Europe'],
+      ['US', 'United States', 'North America'],
+    ]);
+    const blob = buildResultsBlob({ rows, boardOf: new Map(rows.map((row) => [row.id, row.id === '9' || row.id === '10' ? '10' : row.id])), receiptBoards: [...new Set(rows.map((row) => (row.id === '9' || row.id === '10' ? '10' : row.id)))], cutAtMs: Date.parse(CUT_AT) });
+    expect(Object.fromEntries(blob.facets.countries.map((option) => [option.value, option.count]))).toEqual({ DE: 1, FR: 1, GB: 1, NL: 1, PT: 2, US: 1 });
+    expect(resultsBlobSchema.safeParse(blob).success).toBe(true);
+  });
+
+  test('a country in both lists is one option, an unknown code falls back to the code, one with no bucket is region "all", and the order does not depend on the input order', () => {
+    const rows = [mapped(cutRow({ postingId: '1', boardId: '1', workMode: 'remote', remoteCountries: ['DE'], fieldMeta: { ...cutRow().fieldMeta, remote_countries: { confidence: 0.9 } } })), remoteOnly('2', ['AQ'])];
+    const catalog = catalogForPublished(rows);
+    expect(catalog.countries.map((option) => option.value)).toEqual(['AQ', 'DE']);
+    expect(catalog.countries.find((option) => option.value === 'AQ')?.region).toBe('all');
+    expect(catalogForPublished([...rows].reverse())).toEqual(catalog);
+  });
+
+  test('a catalog without any remote list is what it was (the cities only)', () => {
+    expect(catalogForPublished(rowsOf()).countries.map((option) => option.value)).toEqual(['DE', 'NL', 'GB']);
+  });
+});

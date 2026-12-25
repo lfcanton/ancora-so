@@ -24,7 +24,7 @@ afterAll(async () => {
 const MIN = 60_000;
 
 /**
- * The contract dataset: 11 rows of the view, 3 of them held out (two without a representable location, one without a valid apply link), 8 published in 7 cards.
+ * The contract dataset: 11 rows of the view, 3 of them held out (two without a representable location (no city and a work mode that is not remote), one without a valid apply link), 8 published in 7 cards.
  * Not in the view: a stale board, a pending classification, a closed posting (a tombstone).
  */
 async function seedContract(): Promise<void> {
@@ -37,7 +37,7 @@ async function seedContract(): Promise<void> {
   await rig.setActive(LABEL);
   await rig.addPosting({ id: 1, boardId: 10, clusterKey: 'c1', applyUrl: 'https://boards.example.com/acme/jobs/1?gh_jid=77&utm_source=x' });
   await rig.addPosting({ id: 2, boardId: 10, clusterKey: 'c1', cityIds: [LONDON, 2950159], countries: ['GB', 'DE'], seniority: 'mid' });
-  await rig.addPosting({ id: 3, boardId: 10, cityIds: null, countries: null, workMode: 'remote', remoteRegions: ['worldwide'] }); // remote-only: held
+  await rig.addPosting({ id: 3, boardId: 10, cityIds: null, countries: null, workMode: null, remoteRegions: ['worldwide'] }); // no city and no published work mode (D14c: a REMOTE one is published, see the D14c describe): held
   await rig.addPosting({ id: 4, boardId: 10, cityIds: [AMSTERDAM], countries: ['NL'], salary: { min: null, max: 95000, currency: 'EUR', period: 'year' } }); // max-only pay
   await rig.addPosting({ id: 5, boardId: 10, cityIds: [AMSTERDAM], countries: ['NL'], workMode: 'remote', remoteRegions: ['eu'] }); // a wider claim: remote_from null
   await rig.addPosting({ id: 6, boardId: 20, role: 'research', seniority: 'staff', employmentType: 'contract', cityIds: [NEW_YORK], countries: ['US'], salary: { min: 150000, max: 180000, currency: 'USD', period: 'year' }, workMode: 'onsite' });
@@ -683,5 +683,93 @@ describe('D14a-4: the previous generation is read from a verified compact index,
     const second = await rig.build({}, store);
     expect(second.previousGeneration).toBeNull();
     expect(second.unknownCounts['previous.unreadable']).toBe(1);
+  });
+});
+
+// Row D14c (J144 O1): a REMOTE posting with no resolvable city is published with `locations: []`; the same posting with any other work mode, or none, stays held out as `noLocation`.
+describe('D14c: remote postings with no resolvable city are published, any other no-city posting is held out', () => {
+  const REMOTE_NO_CITY = ['21', '22', '23', '24'];
+  async function seedRemote(): Promise<void> {
+    await rig.reset();
+    await rig.addCompany(1, { industry: 'Software & SaaS', country: 'DE' });
+    await rig.addBoard(10, 1);
+    await rig.setActive(LABEL);
+    const noCity = { boardId: 10, cityIds: null, countries: null } as const;
+    await rig.addPosting({ id: 21, ...noCity, workMode: 'remote', remoteRegions: ['worldwide'] }); // Anywhere
+    await rig.addPosting({ id: 22, ...noCity, workMode: 'remote', remoteCountries: ['PT'] }); // one country: its name
+    await rig.addPosting({ id: 23, ...noCity, workMode: 'remote', remoteCountries: ['PT', 'FR'], remoteRegions: ['europe'] }); // several: remote_from null, both in the catalog
+    await rig.addPosting({ id: 24, ...noCity, workMode: 'remote' }); // nothing stated: "Not stated", never invented
+    await rig.addPosting({ id: 25, boardId: 10, cityIds: [AMSTERDAM], countries: ['NL'], workMode: 'remote', remoteCountries: ['PT'] }); // cities and remote countries together
+    await rig.addPosting({ id: 26, ...noCity, workMode: 'onsite' }); // held
+    await rig.addPosting({ id: 27, ...noCity, workMode: 'hybrid', remoteCountries: ['DE'] }); // held
+    await rig.addPosting({ id: 28, ...noCity, workMode: null }); // held: no work mode
+    await rig.addPosting({ id: 29, ...noCity, workMode: 'remote', applyUrl: 'http://x.example/a', url: 'ftp://x.example/b' }); // remote, but no valid link: held as noApplyUrl
+  }
+
+  test('published and held out, with the counts that mean what they now say', async () => {
+    await seedRemote();
+    const store = createMemoryStore();
+    const report = await rig.build({}, store);
+    const source = await loadSource(store, report.g); // every blob through the strict schemas
+    expect(report.viewRows).toBe(9);
+    expect(source.results.rows.map((row) => row.id).sort()).toEqual(['21', '22', '23', '24', '25']);
+    expect(report.heldOut).toEqual({ noApplyUrl: 1, noLocation: 3, receiptAhead: 0, schema: 0, taxonomy: 0 });
+    expect(report.postings + Object.values(report.heldOut).reduce((a, b) => a + b, 0)).toBe(report.viewRows);
+    for (const id of REMOTE_NO_CITY) {
+      const row = source.results.rows.find((item) => item.id === id);
+      const detail = source.details[id];
+      expect(row, id).toMatchObject({ work_mode: 'remote', locations: [] });
+      expect(detail, id).toMatchObject({ work_mode: 'remote', locations: [], apply_url: `https://boards.example.com/c10/jobs/${id}/apply` });
+    }
+    const by = (id: string) => source.results.rows.find((row) => row.id === id);
+    expect([by('21')?.remote_from, by('22')?.remote_from, by('23')?.remote_from, by('24')?.remote_from]).toEqual(['Anywhere', 'Portugal', null, null]);
+    expect([by('21')?.remote_countries, by('22')?.remote_countries, by('23')?.remote_countries, by('24')?.remote_countries]).toEqual([[], ['PT'], ['FR', 'PT'], []]);
+    expect(by('25')).toMatchObject({ locations: [{ city: 'Amsterdam', country: 'NL' }], remote_countries: ['PT'] });
+    expect(JSON.stringify(report)).not.toMatch(/https?:/);
+  });
+
+  test('the web reader: the facets (country catalog included), the card, the job page and the click-out of a posting with no city', async () => {
+    await seedRemote();
+    const store = createMemoryStore();
+    await rig.build({}, store);
+    const source = await loadSource(store, 1);
+    const result = getResults({ filters: allRolesFilters() }, { now: AS_OF, source });
+    if (result.status !== 'ok') throw new Error(result.status);
+    const countries = Object.fromEntries(result.data.facets.countries.map((option) => [option.value, option.count]));
+    // PT is only a remote country of 22, 23 and 25 (3 cards), FR only of 23; NL is the one city; DE is only on a held-out posting, so it is not an option
+    expect(countries).toEqual({ FR: 1, NL: 1, PT: 3 });
+    expect(result.data.facets.modes.find((option) => option.value === 'remote')?.count).toBe(5);
+    expect(result.data.facets.remoteFrom.map((option) => `${option.value}:${option.count}`).sort()).toEqual(['Anywhere:1', 'Not stated:2', 'Portugal:2']);
+    expect(getResults({ filters: { ...allRolesFilters(), countries: ['PT'] } }, { now: AS_OF, source })).toMatchObject({ status: 'ok', data: { facets: { total: 3 } } });
+    expect(getJob('21', { now: AS_OF, source })).toMatchObject({ status: 'ok', data: { job: { id: '21', locations: [], work_mode: 'remote' } } });
+    expect(resolveOut('21', undefined, { now: AS_OF, source })).toMatchObject({ status: 'ok', data: { url: 'https://boards.example.com/c10/jobs/21/apply' } });
+    expect(resolveOut('21', 0, { now: AS_OF, source }).status).toBe('notFound'); // no location, no location index
+    for (const held of ['26', '27', '28', '29']) expect(getJob(held, { now: AS_OF, source }).status, held).toBe('notFound');
+  });
+
+  test('the same cut twice: byte-identical files and every detail blob reused', async () => {
+    await seedRemote();
+    const store = createMemoryStore();
+    const first = await rig.build({}, store);
+    const second = await rig.build({}, store);
+    expect(second).toMatchObject({ detailsWritten: 0, detailsReused: first.postings });
+    const { [CANDIDATE_MANIFEST]: manifestA, ...a } = await hashes(store, first.g);
+    const { [CANDIDATE_MANIFEST]: manifestB, ...b } = await hashes(store, second.g);
+    expect(a).toEqual(b); // every file but the candidate manifest (it names its own g)
+    expect(manifestA).not.toBe(manifestB);
+  });
+
+  test('with the work mode switched off by policy, or below the floor, the same postings are held out (a place is never guessed)', async () => {
+    await seedRemote();
+    await rig.setActive(LABEL, { work_mode: false });
+    const off = await rig.build();
+    expect(off.heldOut.noLocation).toBe(8); // every posting with no city: with the mode hidden none is known to be remote (so 29 is held for its place before its link)
+    expect(off.dropped['policyOff.work_mode']).toBe(1); // only the published posting (25) counts it: a held-out one leaves no count of its mode
+    expect(off.postings).toBe(1); // only 25, which has a city
+    await rig.setActive(LABEL, {});
+    await rig.session.query(`UPDATE classifications SET field_meta = jsonb_set(field_meta, '{work_mode,confidence}', '0.79') WHERE posting_id IN (21, 22)`);
+    const low = await rig.build();
+    expect(low.heldOut.noLocation).toBe(5); // 21, 22, 26, 27, 28
+    expect(low.postings).toBe(3); // 23, 24, 25
   });
 });

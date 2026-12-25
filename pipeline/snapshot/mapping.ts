@@ -5,7 +5,8 @@
  *
  * Principle 1 ("nothing on screen may be false") is the rule of every branch: a value that is off by policy, below the 0.8 floor, outside its vocabulary table, or
  * not representable in the schema becomes `null` ("Not stated"), never a guess and never a pass-through. A posting that cannot be shown at all (no representable
- * location, no valid apply link, a role outside the taxonomy) is HELD OUT and counted: it stays in the view, it is not published.
+ * place that is not a remote role, no valid apply link, a role outside the taxonomy) is HELD OUT and counted: it stays in the view, it is not published. A REMOTE
+ * posting with no resolvable city is published with `locations: []` (D14c, J144 O1).
  */
 import { REGIONS, type NamedRegion } from '../../lib/filters/index.ts';
 import { isVerifiedAhead } from '../../lib/freshness.ts';
@@ -94,6 +95,10 @@ export class MapCounts {
   }
 }
 
+/**
+ * `noLocation` (D14c): a posting with no resolvable city whose published work mode is NOT `remote` (onsite, hybrid, unknown or hidden by policy or confidence): the schema
+ * refuses a role with no place and a place is never guessed. A remote posting with no city is published and is not counted here.
+ */
 export const HELD_OUT_REASONS = ['noLocation', 'taxonomy', 'noApplyUrl', 'schema', 'receiptAhead'] as const;
 export type HeldOutReason = (typeof HELD_OUT_REASONS)[number];
 
@@ -272,6 +277,14 @@ function locationsOf(row: CutRow, ctx: MapContext): { city: string; country: str
   return out;
 }
 
+/** The work mode that may be published: its flag is on, its confidence is at least 0.8 and its value is one of the three of the schema (anything else is null and counted). */
+function publishedWorkMode(row: CutRow, ctx: Pick<MapContext, 'policy' | 'counts'>): 'onsite' | 'hybrid' | 'remote' | null {
+  if (row.workMode === null || !publishable(row, 'work_mode', ctx)) return null;
+  if (row.workMode === 'onsite' || row.workMode === 'hybrid' || row.workMode === 'remote') return row.workMode;
+  ctx.counts.unknown.add(`work_mode.${row.workMode}`);
+  return null;
+}
+
 /** The click-out target of a posting: its own apply link, else its page, through `applyUrlSchema`; a link that only fails the canonical form is canonicalised once. */
 export function applyUrlOf(row: Pick<CutRow, 'applyUrl' | 'url'>, counts: MapCounts): string | null {
   const attempt = (value: string | null): { url: string; canonicalised: boolean } | null => {
@@ -315,9 +328,12 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
   if (ctx.cutAtMs !== undefined && isVerifiedAhead(row.verifiedAt, ctx.cutAtMs)) return held('receiptAhead');
   const owner = fieldOfRole(row.role, taxonomy);
   if (owner === undefined || owner.key !== row.roleFamily) return held('taxonomy');
-  // Order of the reasons: taxonomy, then location (the loss the Lead measures), then the click-out link.
+  // Order of the reasons: taxonomy, then location, then the click-out link. The location decision needs the published work mode (D14c, J144 O1): a posting with no
+  // resolvable city is published only when its work mode is `remote` (`locations: []`, the one empty list the schema allows). Any other mode, or an unknown one, would be
+  // a role with no place, which the schema refuses and principle 1 forbids guessing. The early read only DECIDES: it uses a scratch counter, so a posting that is held out
+  // leaves no `policyOff`, `lowConfidence` or `unknown` count of its work mode (as before D14c) and a published one is counted once, by the real read below.
   const places = locationsOf(row, ctx);
-  if (places.length === 0) return held('noLocation');
+  if (places.length === 0 && publishedWorkMode(row, { policy: ctx.policy, counts: new MapCounts() }) !== 'remote') return held('noLocation');
   const applyUrl = applyUrlOf(row, ctx.counts);
   if (applyUrl === null) return held('noApplyUrl');
 
@@ -328,11 +344,7 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
 
   const levelValue = row.seniority !== null && publishable(row, 'seniority', ctx) ? tableValue(LEVEL_LABELS, row.seniority, 'level', ctx.counts) : null;
   const employment = row.employmentType !== null && publishable(row, 'employment_type', ctx) ? tableValue(EMPLOYMENT_LABELS, row.employmentType, 'employment', ctx.counts) : null;
-  let safeMode: 'onsite' | 'hybrid' | 'remote' | null = null;
-  if (row.workMode !== null && publishable(row, 'work_mode', ctx)) {
-    if (row.workMode === 'onsite' || row.workMode === 'hybrid' || row.workMode === 'remote') safeMode = row.workMode;
-    else ctx.counts.unknown.add(`work_mode.${row.workMode}`);
-  }
+  const safeMode = publishedWorkMode(row, ctx);
 
   // Remote from needs a published remote work mode and both remote fields to be on and confident (a half of the claim is not shown).
   let remoteFrom: string | null = null;

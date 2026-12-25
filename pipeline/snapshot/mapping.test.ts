@@ -146,11 +146,22 @@ describe('locations (4b)', () => {
     expect(detail.locations.every((location) => !('apply_url' in location))).toBe(true);
   });
 
-  test('a remote-only, a country-only and an unresolved-city posting have no representable location: held out, counted, never guessed', () => {
-    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'remote' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'] })]) {
+  test('a country-only, an unresolved-city and a no-city posting WITHOUT a published remote work mode have no representable location: held out, counted, never guessed', () => {
+    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'hybrid' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['DE'], workMode: null })]) {
       const c = ctx();
       expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
       expect(c.counts.heldOut.get('noLocation')).toBe(1);
+      expect(Object.keys(c.counts.dropped.toRecord()).filter((key) => key.includes('work_mode'))).toEqual([]); // a held-out posting leaves no count of its work mode (the early read is a scratch read)
+    }
+  });
+
+  test('D14c (J144 O1): a REMOTE posting with no resolvable city is published with no location; nothing is invented, and nothing is counted as held out', () => {
+    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'remote' }), cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'remote' }), cutRow({ cityIds: null, countries: null, workMode: 'remote' })]) {
+      const c = ctx();
+      const { result, detail } = published(row, c);
+      expect(result).toMatchObject({ work_mode: 'remote', locations: [], remote_from: null, remote_countries: [] });
+      expect(detail).toMatchObject({ work_mode: 'remote', locations: [], apply_url: 'https://boards.example.com/acme/jobs/1/apply' });
+      expect(c.counts.heldOut.get('noLocation')).toBe(0);
     }
   });
 
@@ -159,7 +170,8 @@ describe('locations (4b)', () => {
     const { result } = published(cutRow({ cityIds: [1, AMSTERDAM], countries: ['AQ', 'NL'] }), c);
     expect(result.locations.map((location) => location.city)).toEqual(['Amsterdam']);
     expect(c.counts.dropped.get('countryNoBucket')).toBe(1);
-    expect(mapRow(cutRow({ cityIds: [1], countries: ['AQ'] }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(mapRow(cutRow({ cityIds: [1], countries: ['AQ'] }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' }); // hybrid: no place
+    expect(published(cutRow({ cityIds: [1], countries: ['AQ'], workMode: 'remote' })).result.locations).toEqual([]); // remote: published with none
   });
 
   test('the same city twice is one location', () => {
@@ -260,9 +272,10 @@ describe('policy and confidence (4e, C6)', () => {
     }
   });
 
-  test('a field whose location flags are off leaves no location, so the posting is held out', () => {
+  test('a field whose location flags are off leaves no location, so the posting is held out (a remote one is published with none)', () => {
     for (const key of ['city_ids', 'countries']) {
       expect(mapRow(cutRow(), ctx({ fieldPolicy: { [key]: false } }))).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(published(cutRow({ workMode: 'remote' }), ctx({ fieldPolicy: { [key]: false } })).result.locations).toEqual([]);
     }
   });
 
@@ -326,5 +339,126 @@ describe('taxonomy (4j)', () => {
 
   test('the mapping is deterministic: the same row and policy give equal blobs', () => {
     expect(published(cutRow({ cityIds: [LONDON, BERLIN] }))).toEqual(published(cutRow({ cityIds: [LONDON, BERLIN] })));
+  });
+});
+
+// Row D14c (J144 O1, C1 amendment `ca`): the full matrix of the location decision. The expectations come from a small oracle written from the decision itself, not from the code.
+describe('D14c: the publish decision for a posting with or without a city, over the full matrix', () => {
+  type Mode = 'remote' | 'hybrid' | 'onsite' | null;
+  const MODES: Mode[] = ['remote', 'hybrid', 'onsite', null];
+  const CITIES = { resolved: { cityIds: [BERLIN], countries: ['DE'] }, none: { cityIds: null, countries: null } } as const;
+  const COUNTRIES = { none: null, one: ['PT'], several: ['PT', 'FR'] } as const;
+  const REGIONS_CASES = { none: null, one: ['europe'], mixed: ['europe', 'north-america'] } as const;
+  /** Which fields are switched off by `field_policy`, and which have a stored confidence under 0.8. */
+  const POLICIES = { on: {}, workModeOff: { work_mode: false }, remoteFieldsOff: { remote_regions: false, remote_countries: false } } as const;
+  const CONFIDENCES = { high: {}, workModeLow: { work_mode: { source: 'rule', confidence: 0.79 } }, remoteFieldsLow: { remote_regions: { source: 'rule', confidence: 0.79 }, remote_countries: { source: 'rule', confidence: 0.79 } } } as const;
+
+  interface Case {
+    name: string;
+    mode: Mode;
+    city: keyof typeof CITIES;
+    countries: keyof typeof COUNTRIES;
+    regions: keyof typeof REGIONS_CASES;
+    policy: keyof typeof POLICIES;
+    confidence: keyof typeof CONFIDENCES;
+  }
+  const cases: Case[] = [];
+  for (const mode of MODES)
+    for (const city of Object.keys(CITIES) as (keyof typeof CITIES)[])
+      for (const countries of Object.keys(COUNTRIES) as (keyof typeof COUNTRIES)[])
+        for (const regions of Object.keys(REGIONS_CASES) as (keyof typeof REGIONS_CASES)[])
+          for (const policy of Object.keys(POLICIES) as (keyof typeof POLICIES)[])
+            for (const confidence of Object.keys(CONFIDENCES) as (keyof typeof CONFIDENCES)[])
+              cases.push({ name: `${mode}/${city}/countries:${countries}/regions:${regions}/${policy}/${confidence}`, mode, city, countries, regions, policy, confidence });
+
+  const oracle = (c: Case) => {
+    const hasCity = c.city === 'resolved';
+    const modeShown = c.mode !== null && c.policy !== 'workModeOff' && c.confidence !== 'workModeLow';
+    const remoteShown = modeShown && c.mode === 'remote';
+    const remoteFieldsOk = c.policy !== 'remoteFieldsOff' && c.confidence !== 'remoteFieldsLow';
+    const countryList = COUNTRIES[c.countries] === null ? [] : [...COUNTRIES[c.countries]!].sort();
+    const regionList = REGIONS_CASES[c.regions] === null ? [] : [...REGIONS_CASES[c.regions]!];
+    // the two remote fields are shown together or not at all, only for a published remote mode (an absent field needs no flag)
+    const hasAny = countryList.length > 0 || regionList.length > 0;
+    const shown = remoteShown && remoteFieldsOk;
+    const bothOk = shown || (remoteShown && !hasAny);
+    let remoteFrom: string | null = null;
+    if (shown && regionList.length === 1 && countryList.length === 0) remoteFrom = 'Europe';
+    if (shown && regionList.length === 0 && countryList.length === 1) remoteFrom = 'Portugal';
+    return {
+      published: hasCity || remoteShown,
+      work_mode: modeShown ? c.mode : null,
+      locations: hasCity ? [{ city: 'Berlin', country: 'DE', region: 'Europe' }] : [],
+      remote_countries: shown ? countryList : [],
+      remote_from: remoteFrom,
+      bothOk,
+    };
+  };
+
+  const rowOf = (c: Case) =>
+    cutRow({
+      ...CITIES[c.city],
+      workMode: c.mode,
+      remoteCountries: COUNTRIES[c.countries] === null ? null : [...COUNTRIES[c.countries]!],
+      remoteRegions: REGIONS_CASES[c.regions] === null ? null : [...REGIONS_CASES[c.regions]!],
+      fieldMeta: { ...metaAll(0.9), ...CONFIDENCES[c.confidence] },
+    });
+
+  test(`the matrix has every combination (${cases.length} cases)`, () => {
+    expect(cases).toHaveLength(4 * 2 * 3 * 3 * 3 * 3);
+    expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length);
+  });
+
+  test.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const expected = oracle(c);
+    const counts = new MapCounts();
+    const mapped = mapRow(rowOf(c), { policy: { ...POLICY, fieldPolicy: POLICIES[c.policy] }, places: PLACES, counts });
+    if (!expected.published) {
+      expect(mapped).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(counts.heldOut.get('noLocation')).toBe(1);
+      return;
+    }
+    if (mapped.kind !== 'published') throw new Error(`held: ${mapped.reason}`);
+    expect(counts.heldOut.get('noLocation')).toBe(0);
+    const { result, detail } = mapped;
+    expect(result.work_mode).toBe(expected.work_mode);
+    expect(result.locations).toEqual(expected.locations);
+    expect(result.remote_countries).toEqual(expected.remote_countries);
+    expect(result.remote_from).toBe(expected.remote_from);
+    expect(detail).toMatchObject({ work_mode: expected.work_mode, remote_from: expected.remote_from, remote_countries: expected.remote_countries, apply_url: 'https://boards.example.com/acme/jobs/1/apply' });
+    expect(detail.locations.map(({ city, country, region }) => ({ city, country, region }))).toEqual(expected.locations);
+    expect(detail.locations.every((location) => /^1:[0-9a-f]{12}$/.test(location.loc_key))).toBe(true);
+    if (expected.locations.length === 0) expect(detail.locations).toEqual([]); // no location, no loc_key
+    // the real schemas of lib/data accept both blobs, and no location only ever goes with a published remote mode
+    expect(createResultRowSchema().safeParse(result).success).toBe(true);
+    expect(createDetailBlobSchema().safeParse(detail).success).toBe(true);
+    if (result.locations.length === 0) expect(result.work_mode).toBe('remote');
+    // a remote country list or a remote-from is never shown for a work mode that is not a published remote
+    if (result.work_mode !== 'remote') expect([result.remote_from, result.remote_countries]).toEqual([null, []]);
+  });
+
+  test('the schema itself refuses what the mapping must never produce: no location with a work mode that is not remote', () => {
+    const { result, detail } = published(cutRow({ workMode: 'remote', cityIds: null, countries: null }));
+    for (const mode of ['hybrid', 'onsite', null] as const) {
+      expect(createResultRowSchema().safeParse({ ...result, work_mode: mode }).success, String(mode)).toBe(false);
+      expect(createDetailBlobSchema().safeParse({ ...detail, work_mode: mode }).success, String(mode)).toBe(false);
+    }
+  });
+
+  test('a remote posting with no city keeps "Not stated": no region is invented from the company or the host', () => {
+    const { result } = published(cutRow({ cityIds: null, countries: null, workMode: 'remote', remoteRegions: null, remoteCountries: null }));
+    expect(result).toMatchObject({ remote_from: null, remote_countries: [], locations: [] });
+  });
+
+  test('the early read of the work mode only decides: a held-out posting counts nothing of it, a published one counts it once', () => {
+    const held = ctx({ fieldPolicy: { work_mode: false } });
+    expect(mapRow(cutRow({ cityIds: null, countries: null, workMode: 'remote' }), held)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(held.counts.dropped.toRecord()).toEqual({});
+    const unknown = ctx();
+    expect(mapRow(cutRow({ cityIds: null, countries: null, workMode: 'sabbatical' }), unknown)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(unknown.counts.unknown.toRecord()).toEqual({});
+    const off = ctx({ fieldPolicy: { work_mode: false } });
+    published(cutRow(), off);
+    expect(off.counts.dropped.get('policyOff.work_mode')).toBe(1);
   });
 });

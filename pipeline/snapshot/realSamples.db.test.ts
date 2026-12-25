@@ -99,6 +99,10 @@ describe('the real recorded feeds through the runner and the snapshot builder', 
 
     expect(report.viewRows).toBe(report.postings + Object.values(report.heldOut).reduce((a, b) => a + b, 0));
     expect(report.viewRows).toBeGreaterThan(0);
+    // D14c, measured: all 4 real in-scope postings of the samples have a resolved city, so before and after the rule "a remote role with no city is published" the counts are the
+    // same: 0 held out as `noLocation`, 4 published, none of them with an empty location list.
+    expect(report.heldOut.noLocation).toBe(0);
+    expect(source.results.rows.filter((row) => row.locations.length === 0)).toHaveLength(0);
     expect(source.results.rows).toHaveLength(report.postings);
     expect(Object.keys(source.details)).toHaveLength(report.postings);
     expect(JSON.stringify(report)).not.toMatch(/https?:/);

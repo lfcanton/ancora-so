@@ -8197,3 +8197,63 @@ Unproven (as the Builder says): a real Neon connection and the TLS negotiation. 
 ## Row D29 (Lead acceptance, 2026-12-25)
 
 Built by Flash, short check by Sonnet 5.5 (`docs/briefs/check-row-d29.md`): ACCEPTED with no musts and one grouped should (J117); no fix round. Gates: lint, typecheck, 14,908 unit tests; `test:db` all green except `pipeline/sources/cli.db.test.ts:95`, a pre-existing clock-dependent test (backlog 259 a). The Checker ran 38 probes with the real `runMigrate` and a fake connector (no network). C6 amendment `cb`, backlog 259, J155. Unproven until L1-3: a real Neon connection and TLS negotiation.
+
+## Row D14c (Checker, 2026-12-25)
+
+Full check by Opus 5.5 (Codex has no quota; the Builder was Sonnet 5.5, same family, so every probe below was rerun by the Checker and nothing was taken from the Builder's report). Read-only on code. The diff touches only `pipeline/snapshot/` (`mapping.ts`, `blobs.ts` and five test files) plus `docs/playbook.md` (ignored, per the brief). No network request.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 291 files, 15,564 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run test:db` (full, own Postgres, stopped by the runner) | 79 of 80 files pass, 1,754 of 1,755 tests. The one failure is the known `pipeline/sources/cli.db.test.ts:95` (clock, backlog 259 a). `scale.db.test.ts` (100,000 postings) passed with no flake |
+| Scratch real-corpus probe: `npm run test:db -- --root <scratchpad>/probe --globals` (test and config outside the repo) | The 939 real postings were swept with a scratch mapper that forces every one of them into scope (role and status overridden, every field column taken from the real rules), then built, loaded with `loadSource` and parsed again with the real `lib/data/schema.ts` schemas |
+| Scratch pure probe of `mapRow` (vitest `--root` in the scratchpad) | 14 edge inputs (see the grouped should) |
+
+### Real-data results
+
+- **The real view as it is**: 25 in-scope postings, all with a city. `noLocation` is 0 before and after the change, so the counts in `realSamples` and `realCorpus` are unchanged, as the Builder said. These two tests therefore never send a remote posting with no city through the writer.
+- **Scratch cut with every real posting in scope**: 929 in the view (10 stay out-of-scope even with a design title prefix). 64 have no city, which matches the Builder's 64. Of those, 10 are remote and 54 are not (52 with no work mode, 2 onsite). Result: 875 published and `heldOut.noLocation` 54, which is exactly "no city and not remote". All other held-out reasons are 0, and published plus held equals the view.
+- **The 10 remote postings with no city**, each field compared with my own SQL on `visible_postings` and with the raw text. My rerun of `classifyFields` on the original titles gives the same fields for all 10 (no difference). Each one has `locations: []` and no `loc_key`, `apply_url` equal to the SQL `apply_url`, and both blobs parse.
+
+| Raw location text | `remote_countries` | `remote_from` | Place text (`lib/place.ts`) |
+|---|---|---|---|
+| `Remote (Canada)` (1 posting) | `[CA]` | Canada | Remote · Canada |
+| `Remote (US)` (3) | `[US]` | United States | Remote · United States |
+| `Remote (US) \| Remote (Canada)` (5) | `[CA, US]` | null | Remote · Canada, United States |
+| `Remote (US) \| Remote (US or Canada)` (1) | `[CA, US]` | null | Remote · Canada, United States |
+
+  Every place text is supported by the source. Nothing comes from the company country or the ATS host. With several countries (the case of `PT`+`FR` and of `CA`+`US`), `remote_from` is null and the web text lists both countries, which is right.
+- **The 54 held postings**: the raw texts are Dutch and US towns the place index does not resolve (`Aalsmeer, Noord-Holland, Nederland` and similar) and two onsite "Nederland, Gelderland". None is remote in its source, so holding them is correct. The gap is in the place index, not in this row.
+- **Country facet**: every option's count equals the number of distinct `card_id`s among the rows whose cities or `remote_countries` contain that country. Every country on any row is an option (`CA` 21 and `US` 493, with the remote-only roles included). Total 875, 875 cards.
+- **Determinism and mutation**: the same cut twice gives an identical `results.json` (875 details reused, 0 written). I then changed one real posting's `remote_countries` (posting 537, `CA` to `ES`) and rebuilt: `results.json` changed and 1 detail was rewritten. The comparison the Builder's idempotence test makes (results plus the details index, `g` removed) therefore fails on a field change, as it should.
+- **The scratch counter for the early work-mode read**: it counts exactly once. A published posting counts `policyOff.work_mode` once (build test, and my probe G/H). A held posting with its mode off or with an unknown value (`sabbatical`) leaves no work-mode count (probes F and J). The order of reasons is unchanged: receiptAhead, taxonomy, location, link. A remote posting with no city and no valid link is held as `noApplyUrl`, not `noLocation` (probe E).
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14c-1 | should (grouped) | `pipeline/snapshot/mapping.ts:357`, `:251-255`; `lib/place.ts:131` | Found only with synthetic inputs (no real posting produces them). (a) When `remote_regions` is hidden by policy or by low confidence and `remote_countries` is shown, a remote role with no city reads "Remote · Portugal" for a source that says "Europe, Portugal": a narrower claim than the source. The rules give both fields the same confidence (0.85, same rules), so only a founder turning off one flag and not the other reaches this. (b) A source with `worldwide` plus one country gives `remote_from` null and `remote_countries [US]`, so the role reads "Remote · United States" and the worldwide eligibility is not shown. This follows the `ca` precedence of countries over `remote_from`, and there is no case of it in the corpus. (c) `EU` and `UK` pass the `/^[A-Z]{2}$/` filter and the schema, then show as "European Union" and "United Kingdom". The rules emit ISO codes from the place index, so a real run does not produce them. (d) Pre-existing, not opened by this row: a posting held as `noLocation` still leaves the location counts of `locationsOf` (`policyOff.city_ids`, `lowConfidence.city_ids`, `cityUnresolved`, `countryNoBucket`); the work-mode read is clean. (e) Test gaps: the matrix only switches the two remote fields off together, never one alone, and no DB test sends a real remote posting with no city through the writer (the real view has none). A candidate backlog line: a DB test that brings the 10 real remote postings with no city into scope, as this probe did. |
+
+No must. On the Lead's matrix and on real data: no non-remote or unknown-mode posting is published without a city, no remote place is guessed, every blob parses with the real schemas, the facet catalog and counts match the rows, `heldOut.noLocation` means "no city and not remote", there is no count leak from the work-mode read, two runs are byte-identical, no gate regressed, and nothing outside `pipeline/snapshot/` changed apart from tests.
+
+### Checked and fine
+
+- Decision 1: the reorder is minimal (`mapping.ts:336`). `publishedWorkMode` uses the same gates as before (policy, confidence of at least 0.8, vocabulary of three values).
+- Decision 2: a remote posting with cities keeps both its cities and its countries (build test, posting 25).
+- Decision 3: a remote posting with nothing stated reads exactly "Remote · Not stated". Regions-only `eu` (not a bucket) also gives "Not stated", never a guess.
+- Decision 4: `blobs.ts:88` merges `remote_countries`, which in effect equals the web's `catalogForRows` (`lib/data/query.ts:147`) and the fixture (`lib/data/fixture.ts:259`).
+- Decision 5: no count key was added. The meaning is documented at `mapping.ts:98-101`. `scale.db.test.ts` passed.
+- Decisions 6 and 7: `loc_key` is untouched, and there is no migration and no change in `lib/` or `components/`.
+- City or country policy off on a remote posting gives no city, never a guessed city (probes G and H). An unresolved or no-bucket city on a remote posting publishes with no location and is counted (probe L).
+- The process rules: own Postgres per run, started and stopped by `test:db`. Another project's Postgres (`ancora-d12-full`) was left alone.
+
+**Verdict: ACCEPTED.**
+
+## Row D14c (Lead acceptance, 2026-12-25)
+
+Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14c.md`; Codex had no quota): ACCEPTED with no musts and one grouped should (J117), no fix round. Gates: lint, typecheck, 15,564 unit tests, `test:db` 79 of 80 files (the one failure is the clock test, backlog 259 a). Real data: of 939 real postings 64 have no city and 10 of those are remote; the Checker forced them through the writer in a scratch mapper: all 10 publish with correct apply links and place text that matches the source; the other 54 stay held. Shoulds in backlog 261; C1 amendment `ca` updated; J157.
