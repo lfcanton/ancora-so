@@ -110,6 +110,18 @@ export interface GoneRecentRow {
   readonly ats: string;
   readonly n: number;
 }
+/**
+ * Row D27d: a source with CONVERGING boards: boards of a source whose details are fetched a slice at a time, with a capped run (`details_deferred`) in the last day and no healthy fetch since. `stalled` is the boards among
+ * them with at least `STALLED_MIN_RUNS` capped runs that day whose LATEST made no progress (it added nothing, or `owed` did not fall and `stored` did not grow since the one before); `owed` is the details still owed, summed over the boards whose last capped run knew the number, and `owedUnknown` the boards whose did not
+ * (the list did not finish).
+ */
+export interface ConvergingRow {
+  readonly ats: string;
+  readonly boards: number;
+  readonly stalled: number;
+  readonly owed: number;
+  readonly owedUnknown: number;
+}
 export interface BoardsRaw {
   readonly tiers: readonly BoardTierRow[];
   readonly unreachable: readonly UnreachableCountRow[];
@@ -124,6 +136,8 @@ export interface BoardsRaw {
   readonly fleetHolds: readonly FleetHoldRow[];
   /** Sources with boards that went `gone` in the last 7 days, by name (row D27b). Empty when none. */
   readonly goneRecent: readonly GoneRecentRow[];
+  /** Sources with converging boards, by name (row D27d). Empty when none. */
+  readonly converging: readonly ConvergingRow[];
 }
 
 export interface FetchRow {
@@ -305,6 +319,8 @@ export interface BoardsReport {
   readonly fleetHolds: readonly (FleetHoldRow & { readonly oldestAgeHours: number; readonly daysLeft: number })[];
   /** Sources with boards that went `gone` in the last 7 days (row D27b). */
   readonly goneRecent: readonly GoneRecentRow[];
+  /** Sources with converging boards (row D27d): a converging board is not an outage; a stalled one needs a human. */
+  readonly converging: readonly ConvergingRow[];
 }
 
 export interface OutcomeCounts {

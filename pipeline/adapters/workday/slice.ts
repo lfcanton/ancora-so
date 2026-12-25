@@ -19,6 +19,15 @@ export function observedGapMs(walkMs: number, pages: number, minGapMs: number): 
   return Math.max(minGapMs, Math.ceil(walkMs / (pages - 1)));
 }
 
+/**
+ * D27d: the gap after a request that took `elapsedMs` from its call to its answer (the wait for the host's gap INCLUDED: the permit is held inside the call). A tenant that states a `Crawl-delay` the list walk did not
+ * show (a list of one page shows nothing) or a host that is slower than assumed makes every detail take that long: the time left is sized with the larger of the two from then on, so the loop stops politely
+ * before a request the deadline would refuse, instead of being aborted with everything it fetched lost. Never smaller than `gapMs`; a number that is not a finite duration changes nothing.
+ */
+export function widenedGapMs(gapMs: number, elapsedMs: number): number {
+  return Number.isFinite(elapsedMs) && elapsedMs > gapMs ? Math.ceil(elapsedMs) : gapMs;
+}
+
 export function detailSliceSize(input: { readonly timeLeftMs: number | undefined; readonly gapMs: number; readonly max: number; readonly marginMs?: number }): number {
   if (input.timeLeftMs === undefined) return input.max;
   const margin = input.marginMs ?? DETAIL_TIME_MARGIN_MS;

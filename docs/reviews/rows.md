@@ -7958,3 +7958,111 @@ No must.
 **Accepted by the Lead under J117 and J141** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 13:00 to 15:00 UTC (approximate).
 
 **Built:** `pipeline/adapters/pinpoint/` (one request per poll to `https://{slug}.pinpointhq.com/postings.json`, no redirect followed, no cookies, strict JSON parse, 16 MiB body cap, `MAX_POSTINGS` 1,000, a definitive 404 only with the vendor `<title>`, `x-pinpoint-version` and a UUID `x-request-id`; `postedAt` always unknown; `reporting_to` never stored; a posting whose `deadline_at` has passed is not emitted; `location.name` of `Remote` is a work mode, not a place; salary only when visible and structured), the `pinpoint` `ats_terms` row (`allow_summary` false), the cost row and the registry entry (reserved labels `www`, `developers`, `help`, `api`, `app`, `admin` refused as slugs). Full `test:db` 1,739 green; 42 mutations, 40 caught, 2 equivalent or unreachable. **Not built / unproven:** large boards and paging, several postings of one job (not grouped, D9 clustering), custom domains, a disabled careers site's answer, work modes other than `remote`, a filled compensation, a closed job, conditional GET. **Lead call on D28a-1:** the shared suspect-drop-to-zero rule keeps the last posting of a one-job board visible for about 6.5 h after its `deadline_at` passes (the same as Recruitee's `close_at`; a shared-rule behaviour, not a regression): kept as a should (backlog 256), not a must, because a deadline-passed job's page still exists and the hold is at most one retention window; the founder may prefer a stricter rule (morning batch).
+
+## Row D27d (Checker, 2026-12-25)
+
+Fresh full review by Opus 5.5 (Codex out of quota; Builder Sonnet 5.5, same family: every probe reproduced by the Checker, the Builder's report not relied on). Read-only on code. Scratch copy made with rsync outside the repo (`.env*`, `.neon`, `.vercel`, `.mcp.json` excluded), own Postgres at `/tmp/jbchk-pg` (own PID, started and stopped by `scripts/test-db.mjs` each time), no network, no Neon. `ancora-d12-full` left alone.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm test -- --maxWorkers=2` | 290 files, 14,578 passed, 1 skipped, exit 0 (includes the D27d simulation worlds) |
+| `npx drizzle-kit generate` (`db:generate`) | "No schema changes, nothing to migrate" |
+| `npm run test:db` (FULL) | 78 files, 1,747 passed, 0 failed, no flake this time, exit 0 (own Postgres PID 86045, started and stopped by the script) |
+| HEAD's `slice.db`, `fixRound.db`, `runShard.db` tests run against the new tree (scratch) | 6 failures, all and only the summary expectations (`outcomes.failed` of a capped run that saved details; the pinned key list without `convergence`). With only those lines removed (diff shown in the session) the three HEAD files pass 75 of 75: every admission, lease, posting and stop assertion of HEAD still holds |
+| Real-data runner probe (scratch `zzprobe.db.test.ts`, real adapter, guard, classifier, commit, claim, planner, report loader; 727-posting generated tenant, the seeded size) | see below |
+| Adapter probe (Crawl-delay none/0/1/3/5 s × 10/60/200/900 s left, 727 postings; a one-page tenant × Crawl-delay 3/5/25 s × 10/30/45/60 s left) | every run `ok`, never `aborted`, never past its deadline |
+| Report probe (fetch rows written by SQL: mixed saved/zero runs, a real failure then capped runs, a capped run before and after a healthy fetch) | see Findings |
+| 16 mutation runs in the scratch copy (one an equivalent mutant, discarded) | see "Checked and fine" |
+
+### Real-data results (727 postings, one worker, fake clock)
+
+| World | What happened |
+|---|---|
+| Budget 210 s (the 3-minute minimum slice plus the 30 s safety), 2 s a request | Every run: 37 list pages, 41 details, `outcomes {}`, `convergence.converging {boards 1, saved 41}`; fetch row `details_deferred saved=41 owed=686 stored=0: ...`, then `owed=645 stored=41`, ... `owed=235 stored=451` after 12 runs; `boards`: tier candidate, `consecutive_failures 0`, `last_healthy_fetch_at` null, `last_job_count` null, next due +15 min; 0 visible. About 18 runs to converge (backlog 248 i's "about 17" confirmed). Report: "Converging boards" table `workday | 1 | 0 | 235`, no needs-a-human line; the Fetches table still counts the 12 capped runs as failed (unchanged, by the brief). |
+| Budget 15 min, 5 s a request (a stated Crawl-delay of 5 s) | 135 details a run, converging, healthy in run 6 (727 visible, `last_job_count` 727), the converging table empty after it. |
+| Budget 210 s, 5 s a request | 36 of 37 pages each run, 0 details: `outcomes {failed 1}`, `convergence.stalled [{boardId 1, owed null}]`, text `details_deferred saved=0 owed=1+ stored=0: at least 1 detail(s) deferred ...; 0 saved this run: no progress`; after 4 runs the report has `workday | 1 | 1 | not known` and ONE needs-a-human line "Source workday: 1 board is fetched a slice at a time and made no progress ...". A stall reaches a human. |
+| Budget 90 s (a 60 s slice), 60 s, 40 s (a 10 s slice) | nothing claimed, no fetch row, `convergence` all empty: the never-fetched tenant is not admitted below 210 s and nothing names it (HEAD behaviour; see D27d-2 e). The 60 s and 10 s "time left" cases are covered on the adapter instead (next row). |
+| Adapter, 727 postings, 10 s / 60 s left, any Crawl-delay | stops inside the list, `deferred: 1, deferredIsFloor: true`, `owed=1+`, "no progress", elapsed ≤ time left. 200 s left: 54 details (no delay), 24 (3 s), 0 with the list whole and `owed=727` (5 s). 900 s: 300 (cap), 257 (3 s), 140 (5 s). Crawl-delay 0 and 1 s equal no delay (the adapter's own 2 s floor). |
+| Adapter, one-page tenant, Crawl-delay 25 s | 30 s left: 1 detail (the first one starts 5 s before the deadline: see D27d-2 c); 45 s and 60 s: 1 detail, then the widened gap stops it politely. 10 s left: 0 details, `owed=10`, "no progress". |
+| ID MISMATCH tenant (727 postings, `bulletFields` empty, `jobReqId` "JR<n>" not equal to the path's requisition) | Every run fetches the same 41 details again: `saved=41 owed=686 stored=0` four runs running, 41 rows in `postings`, never more; summary `converging {boards 1, saved 41}`, `outcomes {}`; report `workday | 1 | 0 | 686`, NO needs-a-human line. See D27d-1. |
+| Simulation (`simulation.test.ts`, re-run in `npm test`) | runs to healthy before = after = counterfactual: quiet 3, loaded a 5, loaded b 4, loaded c not in 6 days; details saved and active lateness equal. Note: the "after" column is the same input as "before" (no world gives the planner a known total), so equality is by construction; only the counterfactual column tests the rule. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27d-1 | **must** | `pipeline/runner/summary.ts:95`, `pipeline/runner/runBoard.ts:256`, `pipeline/report/load.ts:206-211` | "Progress" is measured as "details fetched and saved THIS run" (`saved > 0`, `max(saved) > 0`), not as the board getting closer to complete. A run that re-fetches postings already stored makes no progress yet reads CONVERGING. Reproduced on the real runner: a tenant whose list id never matches the stored id (`bulletFields` empty, `jobReqId` not the path's requisition: a shape backlog 244 b/d/h lists as unverified for real tenants) re-fetches the same 41 details every run, `owed=686 stored=0` never moves, and the summary drops it from `outcomes.failed` while the report calls it "not an outage" with no needs-a-human line, forever (HEAD at least showed it as a failed board every run). This is the brief's "converging masking a real outage: a board that makes no progress must be stalled". The evidence is already in the marker: progress should be `owed` falling or `stored` growing between runs (report), and for the run summary postings new to the store (for example the board's `lifecycle.inserted`), not `validation.postings.length`. |
+| D27d-2 | should (grouped) | various | (a) Item 1 is inert in production: `boards.last_job_count` stays null on every capped run (probe: null after 12 runs), so `listMs` is never set by a real run; the 248 i tenant above about 1,600 postings (list 162 s or more) still never completes at 3-minute slices; it is now named as stalled, not silent. The README says so ("candidate follow-up"); the simulation's "after" column is the same input as "before" (`simulate.ts:304`). (b) `estimateListMs` prices the list at the table's 2 s (`estimate.ts:64`), never a stated Crawl-delay: a 727-posting tenant with Crawl-delay 5 s at minimum slices stalls forever (36 of 37 pages) and is never in `neverFits` (it IS on `convergence.stalled` and the needs-a-human line). (c) `widenedGapMs` (`workday/slice.ts:28`) ratchets on one outlier (a slow answer, or a retry's wait inside `guardedFetch`) for the rest of the run: a bounded early stop; and the FIRST detail of a one-page list with an unlearned Crawl-delay can start with less than the 20 s request budget left (probe: 5 s), which under a lease- or budget-bound deadline is an `aborted` run with nothing yet fetched (no loss, no fetch row). (d) The runner's per-board `slice_ended` minimum (`runShard.ts:299`, `sliceMinimums`) has no test: replacing it with `MIN_USEFUL_SLICE_MS` passes every test (inert today, by (a)). (e) `neverFits` (`schedule.ts:217`) names only boards with a known list: a never-fetched board in a shard whose budget is below 210 s is never admitted and never named (probe: 90/60/40 s budgets claim nothing, summary silent; HEAD behaviour, production budget 15 min); a board whose minimum equals `budget - safety` exactly is not named yet can never get it. (f) Report: `STALLED_MIN_RUNS` counts capped runs from BEFORE the board's last healthy fetch (probe: zero run, healthy, ONE zero run = stalled); a board that saved once then nothing for 23 h is not stalled until the saving run leaves the window (by design, say it); the line says "made no progress for a day" when two runs 15 minutes apart are enough (`build.ts:399`). (g) `fixRound.db.test.ts:194` now accepts converging OR stalled where it pinned `outcomes.failed 1`; it could pin which one (the other edited tests got stricter, `toEqual`). (h) 248 f (held boards per wave) was not added: the pinned wave keys are unchanged. |
+
+### Checked and fine
+
+- **Slice rule, every non-Workday board and every unknown-total Workday board equals HEAD.** `minSliceOf` returns `minSliceMs` when `listMs` is absent; `neverFits` is skipped then; `plannedOf` sets `listMs` only for an ATS with a `list` row (Workday) and a known total; the runner check falls back to the same `MIN_USEFUL_SLICE_MS`. `cost.test.ts` untouched and passing; HEAD's slice/fixRound/runShard db tests pass with only the summary lines removed. Known total: `max(180 s, list + 20 s)` (727: 180 s, 1,600: 182 s, 2,000 and above: 222 s); `neverFits` named with `slice_longer_than_shard_budget`, blocks nobody, the board stays due.
+- **Detail loop.** Stops by the time left before every detail (`noTimeForAnother`, margin `DETAIL_TIME_MARGIN_MS` 20 s = `REQUEST_BUDGET_MS` 20 s, so a dispatch after a wait no longer than the gap is never refused by `deadlineFetch`); a stop is `details_deferred`, never `healthy`; the abort signal still ends the run `aborted`; zero details is `saved=0 ... no progress`, stalled, never progress. Workable had the same fault (one-request list shows no spacing) and the same helper fixes it; its HEAD tests pass.
+- **Stored state.** `seen_only` and the commit are untouched; a list cut short stores nothing; no posting vanished or closed in any probe; boards stay invisible until healthy (0 visible until run 6 in the 5 s world, then 727).
+- **Summary.** Only `convergence` added to the pinned keys (`converging {boards, saved}`, `stalled [{boardId, owed}]`, `neverFits [{boardId, requiredMs, reason}]`); `deferred` is set only for reason `details_deferred` (`details_failed` wins earlier in the classifier), so no other failure is counted as converging. Nothing reads `outcomes` outside the summary.
+- **`fetches.error` text.** Only the report parses it; the fleet hold prefix is written on `not_found` rows only; the freshness and cost loaders do not read it. Grammar pinned against the classifier (`convergingConstants.test.ts`).
+- **Report.** One added statement in the boards savepoint, `HEALTHY_STATEMENTS` 41 and `MAX_STATEMENTS` 48 consistent (mutating to 40 fails `volume.db.test.ts`); only `converging.golden.md` added, no golden modified; a real failure followed by two zero capped runs is stalled; mixed runs, one run, healthy-since, gone and out-of-window boards behave as documented.
+- **Departures.** `deferredIsFloor` (needed: a list cut short owes an unknown number, printed `1+` / "not known"); `PeekedBoard.lastJobCount` (optional, one more column in the peek); `sliceMinimums` (needed for the runner's late-start check, untested: D27d-2 d); the unchanged Fetches table (by the brief, said in the report README). All accepted.
+- **Mutations** (scratch copy, each reverted): per-board minimum off (7 `listSlice` tests fail); `neverFits` off (4 fail); Workday widening off (2 `deadline.test` fail); Workable widening off (1 fails); floor flag off (3 fail); marker grammar changed (5 fail); "no progress" words removed (9 fail); stalled counted as converging (`convergence.db` (b) fails); unknown total priced pessimistically in the runner (4 db tests fail); report stall at one run (2 fail); report healthy-since ignored (2 fail); statements 40 (1 fails); runBoard `saved: 0` (1 fails); runner `slice_ended` minimum ignored: **survives** (D27d-2 d).
+- Shared Mac: Vitest 2 workers, `nice -n 10`, own Postgres PIDs only, no browser run; no live process and no scratch file left in the repo.
+
+### Verdict
+
+**BLOCKED** on D27d-1 (one must). D27d-2 is one grouped should for the backlog.
+
+### Re-check (2026-12-25)
+
+Short re-check after the one fix round (`docs/briefs/fix-row-d27d.md`), by the same Checker (Opus 5.5). Same rules: read-only on code, no commit, no network, scratch copies outside the repo (`.env*`, `.neon`, `.vercel`, `.mcp.json` excluded), own Postgres PIDs only (`/tmp/jbchk2-pg`, deleted at the end).
+
+**Gates.** `npm run lint` exit 0 (0 warnings); `npm run typecheck` exit 0; `npm run check:stories` 50 of 50; `npm test -- --maxWorkers=2` 290 files, 14,579 passed, 1 skipped; `db:generate` "No schema changes"; FULL `npm run test:db` 80 files, 1,750 passed, 1 failed: `pipeline/snapshot/scale.db.test.ts` "(xi) scale", heap `expected 1414 to be less than 900`. Alone on a scratch copy of the fixed tree it passed (2 of 2). Alone on an untouched HEAD copy (`git archive HEAD`), right after, at load 8.8, it failed the same way: `expected 1628 to be less than 900`. D27d does not touch `pipeline/snapshot`. This is the known flake (backlog 238), not a finding. A second pair of runs was stopped when the Mac's load reached 18.
+
+**(1) The original probe on the fixed code** (727 postings, `bulletFields` empty, `jobReqId` "JR<n>", four runs at the minimum slice). Run 1: `details_deferred added=41 owed=686 stored=0`, converging (41 postings really were new then). Runs 2 to 4: `details_deferred added=0 owed=686 stored=0: ...; 0 added this run: no progress`, `outcomes {failed 1}`, `convergence.stalled [{boardId 1, owed 686}]`, 41 rows in `postings`. Report: `workday | 1 | 1 | 686` and ONE needs-a-human line ("Source workday: 1 board ... made no progress ..."). **D27d-1 is fixed.**
+
+**(2) Normal convergence and a first capped run.** 727 postings, four runs: `added=41` every run, `owed` 686, 645, 604, 563, `stored` 0, 41, 82, 123; `outcomes {}` and converging every run; report `workday | 1 | 0 | 563`, no needs-a-human line. The first capped run has no earlier row: `added=41`, converging. A Crawl-delay 5 s tenant at the minimum slice (list cut short) is still `added=0 owed=1+`, stalled, failed, and gets a needs-a-human line after the second run.
+
+**(3) The definitions.** `newlyCompleted(postings, known)` counts distinct fetched ids with no stored, complete detail before the run (`known`: non-closed rows with a stamp, the map the adapter itself used). That is the right measure: a re-fetch of a stored posting, a detail whose id never matches the list, or a duplicate adds 0. Report rule probed with fetch rows written by SQL:
+
+| Board history (oldest first) | Read as |
+|---|---|
+| added 41 owed 686, then added 41 owed 645 | converging |
+| added 41 three times, `owed` and `stored` never move (ids that change every run) | **stalled** (the report catches what the summary alone would call converging) |
+| floor (`1+`), then added 41 | converging |
+| added 41, then 0 (busy shard), then added 41 | converging |
+| one run with 0 added | converging (one run is not a stall) |
+| added 41, then ONE run with 0 added (owed exact, or a floor) | **stalled**, needs-a-human line |
+
+A stalled board can no longer read as converging in the report. The reverse can happen: ONE zero run after real progress (a busy shard, or a list cut short) makes the board stalled with a needs-a-human line until its next progress run, 15 minutes later. That is the Builder's reading of "none with progress" as "the latest run". It over-alerts but never hides an outage, so under J117 it is acceptable: should D27d-3 (a).
+
+**(4) Signature and rename.** `classifyFetch(observation, board, policy, options = {})`: the fourth argument is optional, and only `runBoard.ts:192` passes `known`. The commit fixture and the nine adapter test supports call it without `known`, which counts every fetched posting as new: correct for the fresh boards they model. `saved` is renamed `added` in code (`summary.ts`, `types.ts`, `runBoard.ts`), in the fetch-row text and grammar (`added=A owed=N stored=K`, "0 added this run: no progress"), in the report SQL, README texts and tests. The only `saved` left are the simulation's own model fields and an older D15c sentence ("nothing saved"). The report is still the only reader of `fetches.error`. The golden is still only the new `converging.golden.md`.
+
+**(5) Mutations** (fixed scratch copy, each reverted; all six of the Builder's places, proved here):
+
+| Mutation | Fails |
+|---|---|
+| `summary.ts` `added > 0` to `>= 0` | `progress.db` (a), `convergence.db` (b) |
+| `runBoard.ts` `newlyCompleted(...)` to `validation.postings.length` | `progress.db` (a) |
+| `load.ts` progress to `added > 0` alone | `converging.db` (2 tests) |
+| `classifyFetch.ts` `added` to `validation.postings.length` | `progress.db` (a) |
+| `runShard.ts` late-start minimum to `MIN_USEFUL_SLICE_MS` (my D27d-2 d) | `lateStart.db` |
+| `runBoard.ts` classifier given no `known` | `progress.db` (a) |
+
+**Findings**
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27d-3 | should (grouped) | `pipeline/report/load.ts` (`judged`), `pipeline/runner/summary.ts:95` | (a) The stall trigger looks only at the LATEST capped run: one zero run after real progress (a busy shard, or a floor) gives a needs-a-human line until the next run. "The latest TWO capped runs both without progress" would survive one blip and still catch every case in (3). (b) The run summary is per run, so it still calls a board converging when its ids change every run (`added > 0` while `owed` and `stored` never move); the weekly report catches it (stalled). A run whose owed slice is only re-fetches of stored postings with a changed list stamp counts as stalled and failed for that run: honest under the definition, but noisy. |
+
+D27d-2 (a to i, less d, which this round fixed) stays as listed for the backlog.
+
+**Verdict: ACCEPTED.** D27d-1 is fixed and proved by mutation. No new must. One grouped should (D27d-3).
+
+## Row D27d (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J142** after one full check by a fresh **Opus 5.5** (Codex had no quota), BLOCKED with one must (D27d-1: "progress" meant "saved some details", so a tenant whose list ids never match the details looked like converging forever), ONE fix round in the same Builder thread, and a short re-check by the same Opus thread: ACCEPTED, no musts. Builder Sonnet 5.5 and the checks ran about 15:00 to 19:00 UTC (approximate).
+
+**Built:** (1) the minimum slice of a board WITH a known total is `max(180 s, list time + 20 s)` (727 known: 180 s, 2,000 known: 222 s); a board with no known total keeps today's 180 s EXACTLY (the first version priced a pessimistic 402 s list for never-fetched boards and the simulation showed it made loaded worlds worse: the Lead reverted it before the check), and a known-total board whose minimum cannot fit a shard is named (`convergence.neverFits`); (2) the Workday and Workable detail loops learn what one detail really costs and stop by the time left (margin 20 s, `DETAIL_TIME_MARGIN_MS`), a Crawl-delay larger than the time left ends the run as `details_deferred` with no progress, not an abort; (3) progress means the run ADDED details for postings that had no stored complete detail (`newlyCompleted`), the summary has `convergence { converging, stalled, neverFits }` (a run with progress leaves `outcomes.failed`, a stalled one stays), the fetch-row text reads `details_deferred added=A owed=N stored=K`, the weekly report has a "Converging boards" table and a needs-a-human line for a source with stalled boards (statement count 41). Full `test:db` 1,747+ green (the one failure of the last run is backlog 238, shown identical on an untouched HEAD copy). **Not built:** storing the list total on a capped run (so a second-run board gets a known total; item 1 never engages in production until then), held-board count per wave (248 f), Crawl-delay priced into the slice estimate.

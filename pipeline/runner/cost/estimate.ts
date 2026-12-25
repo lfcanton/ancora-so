@@ -53,6 +53,17 @@ export interface EstimateOptions {
   readonly restamp?: boolean;
 }
 
+/**
+ * D27d: the time of the LIST phase of a board of an ATS whose list is a walk of many requests (`AtsCostDefault.list`), in whole milliseconds, FROM THE BOARD'S KNOWN TOTAL; null when there is nothing to say: an ATS without such a list
+ * (its index is one request) or a board with NO known total (`last_job_count` null: a never-fetched board). A board with no known total keeps the general minimum slice exactly (the Lead's decision after the simulation: a pessimistic
+ * list of 402 s held boards back longer than before). The robots.txt read, then `ceil(total / pageSize)` pages (the total capped at the adapter's largest accepted one), one walk, `gapMs` apart like every request of the host.
+ */
+export function estimateListMs(ats: string, knownTotal: number | null, defaults: CostDefaults = DEFAULT_COSTS): number | null {
+  const list = defaultCostOf(ats, defaults).list;
+  if (list === undefined || knownTotal === null || !Number.isFinite(knownTotal) || knownTotal < 0) return null;
+  return Math.ceil((1 + Math.ceil(Math.min(Math.floor(knownTotal), list.maxTotal) / list.pageSize)) * list.gapMs);
+}
+
 /** The estimated duration of one board's poll in whole milliseconds, never below the ATS's repeat-poll default (and so never below `MIN_BOARD_COST_MS`). */
 export function estimateBoardCost(history: CostHistory, ats: string, defaults: CostDefaults = DEFAULT_COSTS, options: EstimateOptions = {}): number {
   const row = defaultCostOf(ats, defaults);

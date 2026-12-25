@@ -33,10 +33,10 @@ export const DB_SIZE_LIMIT_BYTES = 1_073_741_824;
 /** Report sections, each run under its own savepoint (`pipeline/report/load.ts`): engagement, boards, fetches, postings, money, retention, policy. A test pins the number against the loader. */
 export const REPORT_SECTIONS = 7;
 /**
- * Statements of the loader on the HEALTHY path, the most it can run whatever the data (row D27c): the transaction (BEGIN and the closing ROLLBACK), a SAVEPOINT and a RELEASE per section, and the 24 queries of
+ * Statements of the loader on the HEALTHY path, the most it can run whatever the data (row D27c): the transaction (BEGIN and the closing ROLLBACK), a SAVEPOINT and a RELEASE per section, and the 25 queries of
  * the sections, the statement that counts the open postings of switched-off sources included (it only runs when a source is off). Pinned by a test: a new statement is a deliberate change of this number.
  */
-export const HEALTHY_STATEMENTS = 40;
+export const HEALTHY_STATEMENTS = 41;
 /**
  * The most statements the loader may run when sections FAIL: a section that fails runs `ROLLBACK TO SAVEPOINT` before its `RELEASE`, one more statement than a healthy one. The worst case is every section failing
  * at its last statement (the statement that failed counts as run), so the limit is the healthy path plus one per section (row D27c: it was 40, and a section failing at its last statement made 41).
@@ -54,3 +54,15 @@ export const SPEND_KINDS = ['core', 'optional', 'eval'] as const;
  */
 export const FLEET_HOLD_AUDIT_PREFIX = 'fleet_guard_hold:';
 export const FLEET_HOLD_MAX_MS = 7 * DAY_MS;
+
+/**
+ * Row D27d, converging boards. A big board whose details are fetched a slice at a time ends each run as `failed` / `details_deferred` until its last slice. The commit writes that run's fetch row with an `error` that starts
+ * with the classifier's marker (`DETAILS_DEFERRED_MARKER`, `pipeline/core/classifyFetch.ts`) and a fixed grammar: `details_deferred added=A owed=N stored=K` (`A` the postings the run newly completed, `N` ends in `+` when it is only a floor, `K` the postings kept as presence only). The report package imports
+ * nothing of another package, so the marker and the grammar are copied here and a test pins them against the classifier's own text.
+ */
+export const DETAILS_DEFERRED_MARKER = 'details_deferred';
+export const DETAILS_DEFERRED_GRAMMAR = '^details_deferred added=([0-9]+) owed=([0-9]+)(\\+?) stored=([0-9]+)';
+/** A board is CONVERGING when its last healthy fetch is older than a capped run of this window (the runs of a converging board are 15 minutes apart, so a day holds dozens). */
+export const CONVERGING_WINDOW_MS = DAY_MS;
+/** A converging board is STALLED (it needs a human) when it had at least this many capped runs in the window and its LATEST one made no progress (see `CONVERGING_SQL`: progress is the board getting closer to complete, not details fetched). One run with nothing added is a busy shard, not a stall. */
+export const STALLED_MIN_RUNS = 2;

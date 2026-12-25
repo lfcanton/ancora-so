@@ -198,6 +198,7 @@ function buildBoards(raw: BoardsRaw, nowMs: number): BoardsReport {
       .sort((a, b) => a.ats.localeCompare(b.ats))
       .map((row) => ({ ...row, oldestAgeHours: hours(row.oldestAgeSeconds), daysLeft: Math.max(0, round((FLEET_HOLD_MAX_MS / 1000 - row.oldestAgeSeconds) / 86_400, 1)) })),
     goneRecent: [...raw.goneRecent].sort((a, b) => a.ats.localeCompare(b.ats)),
+    converging: [...raw.converging].sort((a, b) => a.ats.localeCompare(b.ats)),
   };
 }
 
@@ -383,6 +384,19 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
         state: 'attention',
         count: row.n,
         text: `Source ${row.ats}: ${plural(row.n, 'board', 'boards')} went gone in the last 7 days. A board that was gone by mistake comes back with \`npm run board -- reinstate\`.`,
+      });
+    }
+  }
+
+  // Row D27d: a converging board is NOT an outage (it shows on its own line in the Boards section); one source line per source whose converging boards are STALLED (at least two capped runs in a day and the latest made no progress) needs a human.
+  if (report.boards.status === 'ok') {
+    for (const row of report.boards.data.converging) {
+      if (row.stalled === 0) continue;
+      items.push({
+        code: `converging_stalled:${row.ats}`,
+        state: 'attention',
+        count: row.stalled,
+        text: `Source ${row.ats}: ${plural(row.stalled, 'board', 'boards')} ${row.stalled === 1 ? 'is' : 'are'} fetched a slice at a time and made no progress (their latest capped run added nothing, or the details still owed and the postings kept did not move between the last two runs). A host that states a long Crawl-delay, a list that does not fit a shard, or a slow tenant can do this.`,
       });
     }
   }

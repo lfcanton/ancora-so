@@ -15,11 +15,12 @@ import { sourceEnabledSql } from '../core/sourceEnabledSql.ts';
 import { GROWTH_HOST_CAP, GROWTH_HOSTS_SQL, GROWTH_TABLES, GROWTH_TABLES_SQL } from '../retention/growth.ts';
 import { providerPeriod } from '../spend/period.ts';
 import { STATUS_SQL, statusFromRows } from '../spend/status.ts';
-import { BIGGEST_TABLES, DAY_MS, FLEET_HOLD_AUDIT_PREFIX, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, UNREACHABLE_LONG_MS, UNREACHABLE_MS, WEEK_MS } from './constants.ts';
+import { BIGGEST_TABLES, CONVERGING_WINDOW_MS, DAY_MS, DETAILS_DEFERRED_GRAMMAR, DETAILS_DEFERRED_MARKER, FLEET_HOLD_AUDIT_PREFIX, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, STALLED_MIN_RUNS, UNREACHABLE_LONG_MS, UNREACHABLE_MS, WEEK_MS } from './constants.ts';
 import { buildReport } from './build.ts';
 import type {
   ActivationRow,
   BoardsRaw,
+  ConvergingRow,
   CounterRow,
   EngagementRaw,
   FetchesRaw,
@@ -188,6 +189,39 @@ UNION ALL
 SELECT 'gone', ats, count(*)::int, NULL::float8 FROM boards WHERE tier = 'gone' AND last_fetch_at >= $3::timestamptz AND last_fetch_at <= $1::timestamptz GROUP BY ats
 ORDER BY 1, 2`;
 
+/**
+ * Row D27d, ONE statement: the CONVERGING boards per source. A capped run writes its fetch row as `failed` with an `error` that starts with the classifier's marker and a fixed grammar (`constants.ts`): `$1` is the
+ * report's `now`, `$2` the start of the window (a day back), `$3` the marker (cheap prefix test), `$4` the grammar, `$5` the runs that make a stall. `added` is the postings the run NEWLY completed; `owed` what is still
+ * owed (`+` marks a floor: the list did not finish, so the number is unknown); `stored` the postings kept as presence only.
+ *
+ * PROGRESS means the board got closer to complete, not that a run fetched details: the board's LATEST capped run added postings (`added > 0`) AND, when the window holds an earlier capped row, either `owed` fell or `stored`
+ * grew between the latest two (a run that re-fetches the same details, or whose details never match the list ids, can show `added > 0` once and then never moves `owed` or `stored`). When either of the two rows
+ * has an unknown `owed` (a floor) the numbers cannot be compared, and `added > 0` alone decides. A board with at least `$5` capped runs in the window and NO progress is STALLED; with one capped row `added > 0` is enough.
+ * A board counts only while it is not `gone`, its source is on, and it has had no healthy fetch since its last capped run. The read is one range scan of `fetches_started_at_idx` over the window, filtered to `failed` rows.
+ */
+const CONVERGING_SQL = `
+WITH parsed AS (
+  SELECT f.board_id, f.started_at, regexp_match(f.error, $4::text) AS g
+    FROM fetches f
+   WHERE f.started_at >= $2::timestamptz AND f.started_at <= $1::timestamptz AND f.outcome = 'failed' AND starts_with(f.error, $3::text)
+), capped AS (
+  SELECT board_id, started_at, (g)[1]::int AS added, (g)[2]::bigint AS owed, ((g)[3] = '+') AS is_floor, (g)[4]::int AS stored FROM parsed WHERE g IS NOT NULL
+), per_board AS (
+  SELECT board_id, count(*)::int AS runs, max(started_at) AS last_at,
+         (array_agg(added ORDER BY started_at DESC))[1] AS added, (array_agg(owed ORDER BY started_at DESC))[1] AS owed, (array_agg(is_floor ORDER BY started_at DESC))[1] AS is_floor, (array_agg(stored ORDER BY started_at DESC))[1] AS stored,
+         (array_agg(owed ORDER BY started_at DESC))[2] AS prev_owed, (array_agg(is_floor ORDER BY started_at DESC))[2] AS prev_floor, (array_agg(stored ORDER BY started_at DESC))[2] AS prev_stored
+    FROM capped GROUP BY board_id
+), judged AS (
+  SELECT p.*, (p.added > 0 AND (p.runs < 2 OR p.is_floor OR p.prev_floor OR p.owed < p.prev_owed OR p.stored > p.prev_stored)) AS progress FROM per_board p
+)
+SELECT b.ats, count(*)::int AS boards,
+       count(*) FILTER (WHERE j.runs >= $5::int AND NOT j.progress)::int AS stalled,
+       coalesce(sum(j.owed) FILTER (WHERE NOT j.is_floor), 0)::text AS owed,
+       count(*) FILTER (WHERE j.is_floor)::int AS owed_unknown
+  FROM judged j JOIN boards b ON b.id = j.board_id
+ WHERE b.tier <> 'gone' AND (b.last_healthy_fetch_at IS NULL OR b.last_healthy_fetch_at < j.last_at) AND ${sourceEnabledSql('b')}
+ GROUP BY b.ats ORDER BY b.ats`;
+
 class MissingSettings extends Error {
   override name = 'visibility_settings_missing';
 }
@@ -205,6 +239,7 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
   const fleet = (await client.query(FLEET_SQL, [window.now, FLEET_HOLD_AUDIT_PREFIX, new Date(Date.parse(window.now) - WEEK_MS).toISOString()])).rows;
   const holds = fleet.filter((row) => row.kind === 'held');
   const goneRecent = fleet.filter((row) => row.kind === 'gone');
+  const converging = (await client.query(CONVERGING_SQL, [window.now, new Date(Date.parse(window.now) - CONVERGING_WINDOW_MS).toISOString(), DETAILS_DEFERRED_MARKER, DETAILS_DEFERRED_GRAMMAR, STALLED_MIN_RUNS])).rows;
   const open = off.length === 0 ? [] : (await client.query(OPEN_ON_OFF_SQL, [off])).rows;
   return {
     tiers: tiers.map((row) => ({ ats: text(row.ats), tier: text(row.tier), n: count(row.n), neverHealthy: count(row.never_healthy), oldestHealthyAt: row.oldest === null ? null : instant(row.oldest) })),
@@ -224,6 +259,7 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
     switches: switches.map((row) => ({ ats: text(row.ats), enabled: bool(row.enabled), disabledAt: row.disabled_at === null ? null : instant(row.disabled_at), disabledReason: row.disabled_reason === null ? null : text(row.disabled_reason), openPostings: row.enabled === true ? 0 : count(open.find((candidate) => candidate.ats === row.ats)?.n ?? 0) })),
     fleetHolds: holds.map((row) => ({ ats: text(row.ats), boards: count(row.n), oldestAgeSeconds: seconds(row.oldest_s) })),
     goneRecent: goneRecent.map((row) => ({ ats: text(row.ats), n: count(row.n) })),
+    converging: converging.map((row): ConvergingRow => ({ ats: text(row.ats), boards: count(row.boards), stalled: count(row.stalled), owed: count(row.owed), owedUnknown: count(row.owed_unknown) })),
   };
 }
 

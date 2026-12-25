@@ -39,7 +39,7 @@ import { walkList, WORKDAY_PAGE_SIZE, type PageStep } from './paging.ts';
 import { listStamp, parseDetail, parseListPage, type ParseResult } from './parse.ts';
 import { externalIdOf, toRawPosting, WORKDAY_SOURCE } from './posting.ts';
 import { siteRobotsStop } from './robots.ts';
-import { detailSliceSize, noTimeForAnother, observedGapMs, timeIsOver } from './slice.ts';
+import { detailSliceSize, noTimeForAnother, observedGapMs, timeIsOver, widenedGapMs } from './slice.ts';
 import { findTenant, SITE_PATTERN, TENANT_HOST_PATTERN, tenantOf } from './tenants.ts';
 
 /**
@@ -178,11 +178,11 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
     if (walked.kind === 'stopped') return walked.result;
     if (walked.kind === 'out_of_time') {
       // The slice ended inside the list walk: nothing was fetched that can be saved (a list that is not whole is not a list). The run says so as DEFERRED, not as a failed pagination: `details_deferred` keeps the
-      // failure count where it is, the board is looked at again after the short wait, and nothing is closed or hidden (`seen_only`, no receipt). `totalReported` is null: it is not known.
+      // failure count where it is, the board is looked at again after the short wait, and nothing is closed or hidden (`seen_only`, no receipt). `totalReported` is null: it is not known, and so is the number of details owed: `deferred: 1` is only a floor (`deferredIsFloor`, D27d), the run saved nothing and says so (no progress).
       return {
         kind: 'ok',
         status: listStatus,
-        body: { kind: 'parsed', postings: [], unchanged: [], pagination: { pagesFetched: walked.pagesFetched, totalReported: null, complete: true, skippedByAdapter: 0 }, details: { required: 0, succeeded: 0, deferred: 1 } },
+        body: { kind: 'parsed', postings: [], unchanged: [], pagination: { pagesFetched: walked.pagesFetched, totalReported: null, complete: true, skippedByAdapter: 0 }, details: { required: 0, succeeded: 0, deferred: 1, deferredIsFloor: true } },
       };
     }
     if (walked.kind === 'partial') {
@@ -205,7 +205,7 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
 
     // 4. The details, one at a time, at most `MAX_DETAILS_PER_RUN` AND at most what the time left holds (D15b): the first slice by `externalPath` when more are owed than fit.
     // The gap is the larger of ours and the one the list walk showed (a tenant that states `Crawl-delay: 3`), so a late or slow run saves a smaller slice instead of being aborted.
-    const gapMs = observedGapMs(ctx.now().getTime() - listStartedAt, walked.pagesFetched, MIN_REQUEST_GAP_MS);
+    let gapMs = observedGapMs(ctx.now().getTime() - listStartedAt, walked.pagesFetched, MIN_REQUEST_GAP_MS);
     const allowed = detailSliceSize({ timeLeftMs: ctx.timeLeftMs?.(), gapMs, max: MAX_DETAILS_PER_RUN });
     const slice = owed.length <= allowed ? owed : [...owed].sort((a, b) => (a.externalPath < b.externalPath ? -1 : a.externalPath > b.externalPath ? 1 : 0)).slice(0, allowed);
     const postings: RawPosting[] = [];
@@ -217,7 +217,9 @@ export function createWorkdayAdapter(deps: GuardDeps, options: WorkdayAdapterOpt
         outOfTime = true;
         break;
       }
+      const askedAt = ctx.now().getTime();
       const sent = await send(`${base}${item.externalPath}`, { method: 'GET', headers: { accept: 'application/json' } }, 'detail');
+      gapMs = widenedGapMs(gapMs, ctx.now().getTime() - askedAt); // D27d: what a detail really costs (a Crawl-delay the list did not show, a slow host) sizes the rest of the loop
       if (sent.kind === 'end') {
         if (stoppedForTime(sent.result)) {
           outOfTime = true; // the request in flight at the end of the time timed out, or a retry was refused: a polite stop with what was fetched

@@ -8,6 +8,7 @@
  */
 import { REOPENED_LISTED_MAX } from './constants.ts';
 import type { CarryOver } from './cost/load.ts';
+import { SLICE_NEVER_FITS } from './cost/constants.ts';
 import type { BoardReport, LifecycleCounts, ParkRecord, ReopenedEvent, RunSummary, SweepReport, WaveReport } from './types.ts';
 
 export interface SummaryInput {
@@ -33,6 +34,8 @@ export interface SummaryInput {
   readonly waves?: readonly WaveReport[];
   /** What the run leaves due, or null when the statement that counts it failed or was not asked (D15b). */
   readonly carryOver?: CarryOver | null;
+  /** D27d: the never-fetched boards whose minimum slice no shard budget can give (the planner's `neverFits`, every wave of the run). */
+  readonly neverFits?: readonly { readonly boardId: number; readonly requiredMs: number }[];
 }
 
 const add = (a: LifecycleCounts, b: LifecycleCounts): LifecycleCounts => ({
@@ -54,6 +57,9 @@ export function buildSummary(input: SummaryInput): RunSummary {
   const phaseIssues: { boardId: number; phase: string; kind: string; version?: string; message?: string }[] = [];
   const phasesDeferred: number[] = [];
   const parkedBoards: { boardId: number; reason: string; until: string | null }[] = [];
+  let converging = 0;
+  let convergingAdded = 0;
+  const stalled: { boardId: number; owed: number | null }[] = [];
   const fleetHeldSources: Record<string, number> = {};
   const parks = new Map<string, ParkRecord>();
   const candidatesSkipped = new Set<string>();
@@ -86,7 +92,14 @@ export function buildSummary(input: SummaryInput): RunSummary {
     switch (report.status) {
       case 'committed':
         committed += 1;
-        if (report.outcome !== undefined) outcomes[report.outcome] = (outcomes[report.outcome] ?? 0) + 1;
+        if (report.deferred !== undefined && report.deferred.added > 0) {
+          // D27d: a capped run with progress is converging, not failing: it is counted on `convergence`, not in the outcomes
+          converging += 1;
+          convergingAdded += report.deferred.added;
+        } else {
+          if (report.outcome !== undefined) outcomes[report.outcome] = (outcomes[report.outcome] ?? 0) + 1;
+          if (report.deferred !== undefined) stalled.push({ boardId: report.boardId, owed: report.deferred.owedIsFloor ? null : report.deferred.owed });
+        }
         lifecycle = add(lifecycle, report.lifecycle);
         reopenedTotal += report.lifecycle.reopened;
         if (report.fleetHeld !== undefined) fleetHeldSources[report.fleetHeld.source] = (fleetHeldSources[report.fleetHeld.source] ?? 0) + 1;
@@ -162,6 +175,11 @@ export function buildSummary(input: SummaryInput): RunSummary {
     dropped,
     failed,
     outcomes,
+    convergence: {
+      converging: { boards: converging, added: convergingAdded },
+      stalled: stalled.sort((a, b) => a.boardId - b.boardId),
+      neverFits: (input.neverFits ?? []).map((one) => ({ boardId: one.boardId, requiredMs: one.requiredMs, reason: SLICE_NEVER_FITS })),
+    },
     lifecycle,
     reopened: { total: reopenedTotal, logged: events.length, truncated: events.length < reopenedTotal, events },
     classification,

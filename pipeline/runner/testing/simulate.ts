@@ -21,7 +21,9 @@
  */
 import { shardOf } from '../../claim/shard.ts';
 import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, MIN_USEFUL_SLICE_MS, SKIP_PEEK_FACTOR, WAVE_SAFETY_MS } from '../cost/constants.ts';
-import { DEFAULT_COSTS, estimateBoardCost, NO_HISTORY } from '../cost/estimate.ts';
+import { DEFAULT_COSTS, estimateBoardCost, estimateListMs, NO_HISTORY } from '../cost/estimate.ts';
+import { MAX_DETAILS_PER_RUN, MIN_REQUEST_GAP_MS } from '../../adapters/workday/adapter.ts';
+import { WORKDAY_PAGE_SIZE } from '../../adapters/workday/paging.ts';
 import { planShards } from '../cost/plan.ts';
 import { dilationOf, listSchedule, planWave, type PlannedBoard } from '../cost/schedule.ts';
 import { isIndexThenDetail } from './indexThenDetail.ts';
@@ -69,6 +71,21 @@ export interface SimConfig {
   readonly slice?: boolean;
   /** D15c: the shard plan never answers fewer than 4 shards while it overflows (`planShards`). Default false here (the D15b plan: one shard with a backlog) so the D15b rows keep their meaning; the code's own default is true. */
   readonly shardFloor?: boolean;
+  /**
+   * D27d: never-fetched WORKDAY tenants, one entry per tenant with its number of postings, that exist from the start. Unlike every other board their work is modelled from the adapter, not from the cost table: a run walks the LIST first
+   * (the robots read and one request per 20 postings, 2 s apart), saves NOTHING if the time ends inside it, then fetches details one by one at the same spacing, at most `MAX_DETAILS_PER_RUN` (300) a run, stopping the adapters'
+   * 20 s margin before the end of its time; a continuation run walks the list again. Needs `slice: true` (a tenant that runs without a slice runs to the end of the budget). Their planner price is still the cost table's.
+   */
+  readonly workdayTenants?: readonly number[];
+  /** D27d: the planner is given the list time of a Workday tenant whose total is KNOWN (`PlannedBoard.listMs`, from `estimateListMs`), so its minimum slice is `max(3 minutes, list + 20 s)`. A never-fetched tenant's total is not known (what the code does), so on its own this switch changes nothing for it. Default false. */
+  readonly listSlice?: boolean;
+  /**
+   * D27d COUNTERFACTUAL (not built): the total of a tenant is KNOWN to the planner once a run has walked its list (the number a capped run could store in `boards.last_job_count`), so from its second run its minimum slice is
+   * `max(3 minutes, list of THAT total + 20 s)`. Needs `listSlice`. Default false: the total of a never-healthy board is never known (what the code does).
+   */
+  readonly listSliceKnownTotal?: boolean;
+  /** Replaces `ACTIVE_MIX` (the share of each ATS among the healthy active boards). */
+  readonly activeMix?: Readonly<Record<string, number>>;
 }
 
 /** The index (and the overhead) a continuation run of a partly fetched Greenhouse board spends again before its next details: one request plus the processing overhead. UNMEASURED. */
@@ -106,6 +123,13 @@ export interface SimResult {
   readonly candidatesStarted: number;
   /** Polite stops: a never-fetched index-then-detail board that saved what it fetched and stopped before its work was done (a terminal state of a claimed board, like committed). */
   readonly partial: number;
+  /** D27d: per Workday tenant of the config, the 1-based run in which it became healthy (complete), or null when it had not by the end of the horizon. */
+  readonly workdayCompletedRun: readonly (number | null)[];
+  /** D27d: per Workday tenant, the runs in which it ran and saved NOTHING (its slice ended inside the list, or no detail fitted), and the runs in which it saved details. */
+  readonly workdayStalledRuns: readonly number[];
+  readonly workdaySavingRuns: readonly number[];
+  /** D27d: per Workday tenant, the details it saved over the horizon. */
+  readonly workdaySaved: readonly number[];
 }
 
 interface Sim {
@@ -121,6 +145,8 @@ interface Sim {
   everActive: boolean;
   /** The work of a never-fetched index-then-detail board that earlier runs already did, in milliseconds of its first-poll cost (D15c). */
   progress: number;
+  /** D27d: a Workday tenant with its own work model (see `SimConfig.workdayTenants`). */
+  wd?: { readonly postings: number; readonly index: number; saved: number; completedRun: number | null; stalledRuns: number; savingRuns: number };
 }
 
 /** The ATS of the `index`-th board of `total`: the mix, spread through the sequence (a golden-ratio sequence, so the ids are NOT blocks of one ATS: the real seed is a mix, and the claim order breaks ties by id). */
@@ -157,7 +183,7 @@ export function simulate(config: SimConfig): SimResult {
   const hostOf = (ats: string, id: number): string => (ats === 'greenhouse' ? 'boards-api.greenhouse.io' : ats === 'lever' ? 'api.lever.co' : ats === 'ashby' ? 'api.ashbyhq.com' : `${ats}-${id}.example`);
 
   for (let index = 0; index < config.actives; index += 1) {
-    const ats = pickAts(ACTIVE_MIX, index, config.actives);
+    const ats = pickAts(config.activeMix ?? ACTIVE_MIX, index, config.actives);
     const lastHealthy = -(index % 120) * MINUTE; // spread over the 2 h before the start
     boards.push({ id: index + 1, ats, host: hostOf(ats, index + 1), tier: 'active', nextDue: lastHealthy + 2 * HOUR, lastFetch: lastHealthy, lastHealthy, created: -30 * 24 * HOUR, original: true, everActive: true, progress: 0 });
   }
@@ -171,6 +197,10 @@ export function simulate(config: SimConfig): SimResult {
     }
   };
   if (config.importPerRun === null) release(config.candidates, 0);
+  (config.workdayTenants ?? []).forEach((postings, index) => {
+    boards.push({ id: nextId, ats: 'workday', host: hostOf('workday', nextId), tier: 'candidate', nextDue: null, lastFetch: null, lastHealthy: null, created: 0, original: false, everActive: false, progress: 0, wd: { postings, index, saved: 0, completedRun: null, stalledRuns: 0, savingRuns: 0 } });
+    nextId += 1;
+  });
 
   const gaps: number[] = [];
   let maxAny = 0;
@@ -254,6 +284,7 @@ export function simulate(config: SimConfig): SimResult {
         let take: Sim[] = [];
         let advance = 0; // how many boards of the due order the claim takes (the prefix; the boards of it that are not run are HELD)
         const sliced = new Set<number>();
+        const sliceMinimum = new Map<number, number>();
         let sliceEndMs = 0;
         if (config.mode === 'legacy') {
           take = ordered.slice(0, maxBoards);
@@ -266,7 +297,12 @@ export function simulate(config: SimConfig): SimResult {
             ...(config.skipAhead === true ? {} : { skipAheadWindow: 0 }),
             ...(config.slice === true ? {} : { minSliceMs: Number.POSITIVE_INFINITY }),
           };
-          const asPlanned = (board: Sim): PlannedBoard => ({ ...planned(board, estimateOf(board)), rank: CLASS_RANK[board.tier], neverHealthy: board.lastHealthy === null });
+          const asPlanned = (board: Sim): PlannedBoard => ({
+            ...planned(board, estimateOf(board)),
+            rank: CLASS_RANK[board.tier],
+            neverHealthy: board.lastHealthy === null,
+            ...(config.listSlice === true && config.listSliceKnownTotal === true && board.wd !== undefined && board.lastHealthy === null && board.wd.saved > 0 ? { listMs: estimateListMs('workday', board.wd.postings) as number } : {}),
+          });
           const peek = ordered.slice(cursor, cursor + (config.skipAhead === true ? maxBoards * SKIP_PEEK_FACTOR : maxBoards)); // D15b peeked the cap
           // D15c-2: the boards this run HOLDS (claimed, passed over, still waiting) are offered FIRST, every wave: a held board of a higher class that does not fit keeps the lower classes out
           const waiting = held.filter((board) => !wasRun.has(board.id));
@@ -277,6 +313,7 @@ export function simulate(config: SimConfig): SimResult {
           advance = Math.max(0, plan.claimCount - waiting.length);
           for (const id of plan.slicedIds) sliced.add(id);
           sliceEndMs = plan.sliceEndMs;
+          for (const [id, required] of plan.sliceMinimums) sliceMinimum.set(id, required);
           const running = new Set(take.map((board) => board.id));
           for (const board of peek.slice(0, advance)) if (!running.has(board.id)) held.push(board); // the boards of the claimed prefix that the plan did not admit are HELD
           for (const board of take) wasRun.add(board.id);
@@ -286,8 +323,36 @@ export function simulate(config: SimConfig): SimResult {
         const actual: PlannedBoard[] = [];
         const outcome = new Map<number, 'commit' | 'partial' | 'unstarted'>();
         const done = new Map<number, number>(); // the work a board did in this run
+        const wdSaved = new Map<number, number>(); // D27d: the details a Workday tenant saved in this run
         for (const board of take) {
           const itd = config.slice === true && board.lastHealthy === null && isIndexThenDetail(board.ats);
+          if (itd && board.wd !== undefined) {
+            // D27d: a Workday tenant. The list first (robots read + one request per page, spaced), nothing saved if the time ends inside it; then details one by one, at most 300 a run, until the adapter's margin before the end.
+            const wd = board.wd;
+            const start = (listSchedule([...actual, planned(board, 0)], model).at(-1) as { start: number }).start;
+            const until = (sliced.has(board.id) ? sliceEndMs : budgetMs - elapsed) - ADAPTER_MARGIN_MS;
+            if (sliced.has(board.id) && sliceEndMs - start < (sliceMinimum.get(board.id) ?? MIN_USEFUL_SLICE_MS)) {
+              outcome.set(board.id, 'unstarted'); // the runner's `slice_ended`
+              actual.push(planned(board, 0));
+              continue;
+            }
+            const listMs = (1 + Math.ceil(wd.postings / WORKDAY_PAGE_SIZE)) * MIN_REQUEST_GAP_MS;
+            const avail = until + ADAPTER_MARGIN_MS - start; // the list may use the time up to the very end (it stops when no page fits); the details keep the margin
+            const owed = wd.postings - wd.saved;
+            if (avail <= 0) {
+              outcome.set(board.id, 'unstarted');
+              actual.push(planned(board, 0));
+              continue;
+            }
+            const fit = avail < listMs ? 0 : Math.max(0, Math.floor((until - start - listMs) / MIN_REQUEST_GAP_MS));
+            const saved = Math.min(owed, fit, MAX_DETAILS_PER_RUN);
+            wdSaved.set(board.id, saved);
+            const work = avail < listMs ? avail : listMs + saved * MIN_REQUEST_GAP_MS;
+            done.set(board.id, work);
+            outcome.set(board.id, saved === owed ? 'commit' : 'partial');
+            actual.push(planned(board, work));
+            continue;
+          }
           if (!itd) {
             actual.push(planned(board, actualOf(board)));
             continue;
@@ -327,10 +392,22 @@ export function simulate(config: SimConfig): SimResult {
           else if (kind === 'partial') {
             const at = now + elapsed + slot.end;
             partial += 1;
-            board.progress += (done.get(board.id) as number) - (board.progress > 0 ? SLICE_RELIST_MS : 0);
+            if (board.wd !== undefined) {
+              const saved = wdSaved.get(board.id) as number;
+              board.wd.saved += saved;
+              if (saved > 0) board.wd.savingRuns += 1;
+              else board.wd.stalledRuns += 1;
+            } else board.progress += (done.get(board.id) as number) - (board.progress > 0 ? SLICE_RELIST_MS : 0);
             board.lastFetch = at;
             board.nextDue = at + DEFAULT_POLICY.deferredDetailsRetryMs; // `details_deferred`: looked at again after a short wait, not a failure
-          } else commit(board, now + elapsed + slot.end);
+          } else {
+            if (board.wd !== undefined && board.wd.completedRun === null) {
+              board.wd.saved += wdSaved.get(board.id) ?? 0;
+              board.wd.savingRuns += 1;
+              board.wd.completedRun = run + 1;
+            }
+            commit(board, now + elapsed + slot.end);
+          }
         });
         cursor += advance;
         elapsed = Math.min(budgetMs, elapsed + waveEnd); // a fetch is aborted at the budget: the shard is never busy longer
@@ -370,6 +447,10 @@ export function simulate(config: SimConfig): SimResult {
     candidatesCompleted: boards.filter((board) => !board.original && board.lastHealthy !== null).length,
     candidatesStarted: boards.filter((board) => !board.original && board.lastFetch !== null).length,
     partial,
+    workdayCompletedRun: boards.flatMap((board) => (board.wd === undefined ? [] : [board.wd.completedRun])),
+    workdayStalledRuns: boards.flatMap((board) => (board.wd === undefined ? [] : [board.wd.stalledRuns])),
+    workdaySavingRuns: boards.flatMap((board) => (board.wd === undefined ? [] : [board.wd.savingRuns])),
+    workdaySaved: boards.flatMap((board) => (board.wd === undefined ? [] : [board.wd.saved])),
   };
 }
 

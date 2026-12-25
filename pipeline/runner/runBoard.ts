@@ -25,7 +25,7 @@
  * Nothing here reads a clock, a timer, the network or the environment: all of it arrives through `RunnerDeps` (`types.ts`).
  */
 import { observe } from '../core/adapter.ts';
-import { classifyFetch } from '../core/classifyFetch.ts';
+import { classifyFetch, newlyCompleted } from '../core/classifyFetch.ts';
 import { guardClient } from '../core/checkout.ts';
 import { normalizePosting } from '../core/normalize.ts';
 import { validatePostings } from '../core/validate.ts';
@@ -189,7 +189,7 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
     if (guarded.refused() + robots.refused() > 0 && result.kind === 'aborted') return dropped('lease_deadline');
 
     const observation = observe(ctx, result);
-    const classification = classifyFetch(observation, ref, policy.fetch);
+    const classification = classifyFetch(observation, ref, policy.fetch, known === undefined ? {} : { known });
     if (classification.parkHost !== null) {
       // The classifier may decide a LONGER park than the guard's one-minute floor (a headerless 429): the same `permits.park` the guard uses; a park only ever extends.
       await permits.park(classification.parkHost.host, classification.parkHost.until).catch(() => undefined);
@@ -252,7 +252,9 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
     }
     ledger.committed(board); // the commit released the lease in its own transaction
     const park = parkOf(classification, commit);
-    const committed = done({ ...blank(board), ...outcome, status: 'committed', lifecycle: lifecycleOf(commit), reopened: reopenedOf(board.id, commit), park, ...(commit.boardPatchMeta.heldByFleetGuard === true ? { fleetHeld: { source: board.ats } } : {}) });
+    // D27d: a capped run says how far it got: the postings it NEWLY completed (none stored or complete before it: not the details it fetched again), and the details still owed. The summary tells a converging board from a stalled one
+    const deferred = classification.reason === 'details_deferred' && body !== null ? { added: usable && validation !== null ? newlyCompleted(validation.postings, known) : 0, owed: body.details.deferred ?? 0, owedIsFloor: body.details.deferredIsFloor === true } : null;
+    const committed = done({ ...blank(board), ...outcome, status: 'committed', lifecycle: lifecycleOf(commit), reopened: reopenedOf(board.id, commit), park, ...(commit.boardPatchMeta.heldByFleetGuard === true ? { fleetHeld: { source: board.ats } } : {}), ...(deferred === null ? {} : { deferred }) });
     return afterCommit(deps, run, board, committed, markedAt);
   }
 }

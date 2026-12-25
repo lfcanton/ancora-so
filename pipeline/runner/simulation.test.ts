@@ -188,3 +188,67 @@ describe('D15c: candidates completed and started in 10 days, with and without th
     expect(table.length).toBe(30);
   });
 }, 900_000);
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// Row D27d (backlog 248 i): ONE Workday tenant of 727 postings (the list is 37 requests, then details one by one at the cost table's 2 s spacing, at most 300 a run; a run saves NOTHING if its time ends inside the list)
+// beside small boards, 2 shards, 12 runs a day, 6 days. Same real `planWave` and `planShards`; the rule is its switch (`listSlice`: a tenant whose total is KNOWN gets the minimum slice `max(3 minutes, list + 20 s)`). The tenant's
+// work is modelled from the adapter, not from the cost table (`workdayTenants`). Numbers are RUNS (the 12-a-day runs of the loop) until the tenant is healthy; null is "not in 6 days".
+//   quiet     30 small single-request boards (lever, ashby, recruitee): a worker is free at once, the tenant is admitted at its full price (its estimate, 810 s, fits) and the cap of 300 details a run decides
+//   loaded-*  Workday active boards of 2 or 3 times the table cost on both shards: all four workers are busy for minutes, so the tenant gets only what is left, a SLICE
+// THE LEAD'S DECISION after the first version of this table (a pessimistic 402 s list for an unknown total was no better and in two loaded worlds worse): a NEVER-FETCHED tenant has no known total, so its minimum stays exactly
+// the 3 minutes and the "after" column is the "before" column, world by world: never worse. The rule applies from a KNOWN total (the counterfactual column: a capped run that stored its total, not built), where 727 postings
+// need max(180 s, 96 s) = 180 s as well, so even then it is no worse.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+describe('D27d: runs until a Workday tenant of 727 postings is healthy, before and after the per-board minimum slice', () => {
+  const WORLDS = {
+    'quiet: 30 small boards': { actives: 30, activeMix: { lever: 0.5, ashby: 0.3, recruitee: 0.2 }, estimateScale: 1, actualFactor: 1 },
+    'loaded a: 16 workday boards at x3': { actives: 16, activeMix: { workday: 1 }, estimateScale: 3, actualFactor: 3 },
+    'loaded b: 12 workday boards at x2': { actives: 12, activeMix: { workday: 1 }, estimateScale: 2, actualFactor: 2 },
+    'loaded c: 24 workday boards at x3': { actives: 24, activeMix: { workday: 1 }, estimateScale: 3, actualFactor: 3 },
+  } satisfies Record<string, Partial<SimConfig>>;
+  const RULES = { before: {}, after: { listSlice: true }, 'after, total known (counterfactual)': { listSlice: true, listSliceKnownTotal: true } } satisfies Record<string, Partial<SimConfig>>;
+  type Row = { world: string; rule: string; result: SimResult };
+  const table: Row[] = [];
+  const at = (world: keyof typeof WORLDS, rule: keyof typeof RULES): SimResult => {
+    const result = simulate({ candidates: 0, importPerRun: null, days: 6, mode: 'waves', shards: 2, slice: true, skipAhead: true, shardFloor: true, workdayTenants: [727], ...WORLDS[world], ...RULES[rule] });
+    table.push({ world, rule, result });
+    expect(result.claimed, `${world} ${rule}`).toBe(result.committed + result.dropped + result.aborted + result.partial);
+    expect(result.maxShardRunMs, `${world} ${rule}`).toBeLessThanOrEqual(BUDGET_MS);
+    expect(result.maxActiveLatenessHours, `${world} ${rule}: the tenant never costs an active board its visibility`).toBeLessThan(WINDOW_H);
+    return result;
+  };
+  const runs = (world: keyof typeof WORLDS, rule: keyof typeof RULES): number | null => at(world, rule).workdayCompletedRun[0] ?? null;
+  const worlds = Object.keys(WORLDS) as (keyof typeof WORLDS)[];
+
+  test('QUIET: the tenant is admitted at its full price and converges in 3 runs (300, 300, 127) before and after', () => {
+    expect([runs('quiet: 30 small boards', 'before'), runs('quiet: 30 small boards', 'after')]).toEqual([3, 3]);
+    expect(at('quiet: 30 small boards', 'after').workdaySaved).toEqual([727]);
+  });
+
+  test('LOADED: a never-fetched tenant is NEVER WORSE after than before, in every world: the same runs to healthy, the same details saved (5, 4 and not-in-6-days)', () => {
+    expect(worlds.map((world) => runs(world, 'before'))).toEqual([3, 5, 4, null]);
+    for (const world of worlds) {
+      const before = at(world, 'before');
+      const after = at(world, 'after');
+      expect(after.workdayCompletedRun, world).toEqual(before.workdayCompletedRun);
+      expect(after.workdaySaved, world).toEqual(before.workdaySaved);
+      expect(after.workdaySavingRuns, world).toEqual(before.workdaySavingRuns);
+      expect(after.maxActiveLatenessHours, world).toBe(before.maxActiveLatenessHours);
+    }
+  });
+
+  test('with the total KNOWN (a counterfactual, not built) the rule is no worse either: a 727-posting list needs 96 s, below the 3 minutes, so the minimum is the same', () => {
+    for (const world of worlds) expect(at(world, 'after, total known (counterfactual)').workdayCompletedRun, world).toEqual(at(world, 'before').workdayCompletedRun);
+  });
+
+  test('LOADED c: so loaded that no minimum helps (one full-price run of 300 details, then nothing in 6 days)', () => {
+    expect(runs('loaded c: 24 workday boards at x3', 'before')).toBeNull();
+    expect(at('loaded c: 24 workday boards at x3', 'before').workdaySaved).toEqual([300]);
+  });
+
+  test('the table', () => {
+    const rows = table.map((row) => ({ world: row.world, rule: row.rule, 'runs to healthy': row.result.workdayCompletedRun[0] ?? 'not in 6 days', 'details saved': row.result.workdaySaved[0], 'saving runs': row.result.workdaySavingRuns[0], 'active lateness max (h)': row.result.maxActiveLatenessHours }));
+    console.table(rows);
+    expect(rows.length).toBeGreaterThanOrEqual(8);
+  });
+}, 600_000);

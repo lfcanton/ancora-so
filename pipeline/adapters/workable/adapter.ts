@@ -31,7 +31,7 @@
 import type { Adapter, BoardRef, BodyOutcome, FetchContext, FetchResult, UnchangedPosting } from '../../core/adapter.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
 import { guardedFetch, type GuardDeps } from '../../etiquette/guardedFetch.ts';
-import { detailSliceSize, noTimeForAnother, timeIsOver } from '../workday/slice.ts';
+import { detailSliceSize, noTimeForAnother, timeIsOver, widenedGapMs } from '../workday/slice.ts';
 import { isDefinitiveNotFound, PROBE_BODY_LIMIT } from './notFound.ts';
 import { parseDetail, parseList, type WorkableJob } from './parse.ts';
 import { toRawPosting, WORKABLE_SOURCE } from './posting.ts';
@@ -121,18 +121,21 @@ export function createWorkableAdapter(deps: GuardDeps): Adapter {
     }
 
     // 3. The details, one at a time, in list order: at most `MAX_DETAILS_PER_RUN` AND at most what the time left holds (the Workday mechanism). The jobs left are DEFERRED.
-    const allowed = detailSliceSize({ timeLeftMs: ctx.timeLeftMs?.(), gapMs: ASSUMED_DETAIL_REQUEST_MS, max: MAX_DETAILS_PER_RUN });
+    let gapMs = ASSUMED_DETAIL_REQUEST_MS;
+    const allowed = detailSliceSize({ timeLeftMs: ctx.timeLeftMs?.(), gapMs, max: MAX_DETAILS_PER_RUN });
     const slice = owed.slice(0, allowed);
     const postings: RawPosting[] = [];
     let outOfTime = false;
     for (const job of slice) {
       if (ctx.signal.aborted) return { kind: 'aborted' };
       // D15c-1: no time left (0 included: the end of a slice, the lease or the budget) is a STOP, never "the deadline will abort it": no new request starts, and what was fetched is returned as deferred.
-      if (noTimeForAnother(ctx.timeLeftMs?.(), ASSUMED_DETAIL_REQUEST_MS)) {
+      if (noTimeForAnother(ctx.timeLeftMs?.(), gapMs)) {
         outOfTime = true;
         break;
       }
+      const askedAt = ctx.now().getTime();
       const detailResult = await guardedFetch(ctx, board, workableJobUrl(board.slug, job.shortcode), REQUEST_INIT, deps, { maxResponseBytes: WORKABLE_MAX_RESPONSE_BYTES, redirect: 'none' });
+      gapMs = widenedGapMs(gapMs, ctx.now().getTime() - askedAt); // D27d: a Crawl-delay or a slow host (no list walk shows it here) sizes the rest of the loop from the first detail on
       if (detailResult.kind !== 'response') {
         // The request in flight at the end of the time (it timed out, or a retry was refused because the slice is over) is a polite stop too, with what was fetched. The board's own signal is live then.
         if ((detailResult.kind === 'aborted' || detailResult.kind === 'transport_error') && !ctx.signal.aborted && timeIsOver(ctx.timeLeftMs?.())) {

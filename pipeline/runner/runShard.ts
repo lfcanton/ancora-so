@@ -29,7 +29,7 @@ import { findGapBoards, sweepBoard } from './classification.ts';
 import { drainOwed, markedAmong, recomputeAndSettle } from './clusters.ts';
 import { MAX_LOCK_WAIT_MS } from './constants.ts';
 import { MAX_BOARD_COST_FRACTION, MIN_BOARD_COST_MS, MIN_USEFUL_SLICE_MS, SKIP_PEEK_FACTOR, WAVE_SAFETY_MS } from './cost/constants.ts';
-import { DEFAULT_COSTS, estimateBoardCost, NO_HISTORY, type CostHistory } from './cost/estimate.ts';
+import { DEFAULT_COSTS, estimateBoardCost, estimateListMs, NO_HISTORY, type CostHistory } from './cost/estimate.ts';
 import { loadCostHistory, peekDue, readCarryOver, type CarryOver, type PeekedBoard } from './cost/load.ts';
 import { makespanMs, planWave, type PlannedBoard } from './cost/schedule.ts';
 import { CLASS_RANK } from '../scheduling/selectDue.ts';
@@ -72,6 +72,8 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
   const isIndexThenDetail = (ats: string): boolean => deps.adapters[ats]?.indexThenDetail === true;
   /** The estimate of one board's poll: the ATS history (or the default table) and, for a board that has never been healthy, never below the first-poll default; capped at 90 % of the budget. */
   const costOf = (ats: string, neverHealthy: boolean): number => Math.min(capMs, estimateBoardCost(history, ats, costs, { firstPoll: neverHealthy }));
+  /** D27d: the boards the slice rule can never admit (their list alone is longer than a shard budget), over every wave of the run, each once, with the slice they would need. */
+  const neverFits = new Map<number, number>();
   let history: CostHistory = NO_HISTORY;
 
   const reports: BoardReport[] = [];
@@ -175,13 +177,15 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     /** The ids of the boards to run, in run order, held ones included; null: every claimed board runs (the planner was not used). */
     readonly run: readonly number[] | null;
     readonly slicedIds: readonly number[];
+    /** D27d: the least slice of each sliced board (its own minimum: a Workday board needs its list time and the polite-stop margin on top of the general minimum). */
+    readonly sliceMinimums: ReadonlyMap<number, number>;
     readonly sliceEndMs: number;
     /** The price the plan gave each admitted board (a slice is priced below its estimate). */
     readonly costs: ReadonlyMap<number, number>;
     /** The boards of the claimed prefix that the plan passed over: HELD, not run. A board the claim returns that is in neither list (the claim read a different queue than the peek) runs. */
     readonly passedOver: ReadonlySet<number>;
   }
-  const everyBoard = (take: number): WaveSize => ({ take, run: null, slicedIds: [], sliceEndMs: 0, costs: new Map(), passedOver: new Set() });
+  const everyBoard = (take: number): WaveSize => ({ take, run: null, slicedIds: [], sliceMinimums: new Map(), sliceEndMs: 0, costs: new Map(), passedOver: new Set() });
 
   /**
    * How the next wave is sized (D15b, D15c), or null when the run is done. The planner sizes the wave by TIME over ONE list: the boards this run HOLDS (claimed earlier, passed over, still waiting) in front,
@@ -205,12 +209,17 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     }
     const waiting = held.filter((board) => !claimedIds.has(board.id));
     if (peeked.length === 0 && waiting.length === 0) return waveIndex === 0 ? everyBoard(cap) : null;
-    const plannedOf = (board: { id: number; ats: string; host: string }, rank: number, neverHealthy: boolean): PlannedBoard => ({ id: board.id, ats: board.ats, host: board.host, costMs: costOf(board.ats, neverHealthy), rank, neverHealthy });
+    // D27d: a never-fetched board of an ATS whose list is a walk of many requests carries the time of that walk ONLY when its total is known (`last_job_count`, from an earlier observation): its minimum slice is then longer. No known total: the general minimum, as before
+    const plannedOf = (board: { id: number; ats: string; host: string }, rank: number, neverHealthy: boolean, knownTotal: number | null): PlannedBoard => {
+      const listMs = neverHealthy && isIndexThenDetail(board.ats) ? estimateListMs(board.ats, knownTotal, costs) : null;
+      return { id: board.id, ats: board.ats, host: board.host, costMs: costOf(board.ats, neverHealthy), rank, neverHealthy, ...(listMs === null ? {} : { listMs }) };
+    };
     const ordered: PlannedBoard[] = [
-      ...waiting.map((board) => plannedOf(board, CLASS_RANK[board.state.tier as keyof typeof CLASS_RANK] ?? 0, board.state.lastHealthyFetchAt === null)),
-      ...peeked.map((board) => plannedOf(board, CLASS_RANK[board.tier as keyof typeof CLASS_RANK] ?? 0, board.neverHealthy)),
+      ...waiting.map((board) => plannedOf(board, CLASS_RANK[board.state.tier as keyof typeof CLASS_RANK] ?? 0, board.state.lastHealthyFetchAt === null, board.state.lastJobCount)),
+      ...peeked.map((board) => plannedOf(board, CLASS_RANK[board.tier as keyof typeof CLASS_RANK] ?? 0, board.neverHealthy, board.lastJobCount ?? null)),
     ];
     const plan = planWave(ordered, { workers, shardCount: input.shardCount, defaults: costs, remainingMs: remaining, budgetMs: options.shardBudgetMs, maxBoards: cap, isIndexThenDetail });
+    for (const one of plan.neverFits) neverFits.set(one.id, one.requiredMs);
     if (plan.admitted.length === 0) return null;
     const admitted = new Set(plan.admitted.map((board) => board.id));
     const take = Math.max(0, plan.claimCount - waiting.length);
@@ -218,6 +227,7 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
       take,
       run: plan.admitted.map((board) => board.id),
       slicedIds: plan.slicedIds,
+      sliceMinimums: plan.sliceMinimums,
       sliceEndMs: plan.sliceEndMs,
       costs: new Map(plan.admitted.map((board) => [board.id, board.costMs])),
       passedOver: new Set(peeked.slice(0, take).map((board) => board.id).filter((id) => !admitted.has(id))),
@@ -286,7 +296,7 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
           const board = fresh[cursor];
           cursor += 1;
           if (board === undefined) return;
-          const reason = stopReason() ?? (sliceEndsAt.has(board.id) && (sliceEndsAt.get(board.id) as Date).getTime() - deps.clock().getTime() < MIN_USEFUL_SLICE_MS ? 'slice_ended' : null);
+          const reason = stopReason() ?? (sliceEndsAt.has(board.id) && (sliceEndsAt.get(board.id) as Date).getTime() - deps.clock().getTime() < (size.sliceMinimums.get(board.id) ?? MIN_USEFUL_SLICE_MS) ? 'slice_ended' : null);
           if (reason !== null) {
             unstarted.push({ boardId: board.id, reason }); // its lease stays in the ledger: the final cleanup returns it by token
             continue;
@@ -368,5 +378,6 @@ export async function runShard(deps: RunnerDeps, input: ShardInput): Promise<Run
     leasesUnreleased: stillHeld.map((board) => board.id).sort((a, b) => a - b),
     waves,
     carryOver,
+    neverFits: [...neverFits].map(([boardId, requiredMs]) => ({ boardId, requiredMs })).sort((a, b) => a.boardId - b.boardId),
   });
 }

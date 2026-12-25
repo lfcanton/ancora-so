@@ -785,10 +785,13 @@ describe('(i) the run summary (AC-P5)', () => {
     await rig.setActive(LABEL);
     const summary = await rig.shard({ runId: 'run-shape', shardIndex: 0, shardCount: 1 });
     expect(Object.keys(summary).sort()).toEqual(
-      ['alreadyApplied', 'budgetUsedMs', 'bytes', 'candidatesSkipped', 'carryOver', 'claimed', 'classification', 'clusters', 'committed', 'dropped', 'failed', 'finishedAt', 'fleetHeld', 'leasesUnreleased', 'lifecycle', 'outcomes', 'parked', 'parkedBoards', 'phaseIssues', 'phasesDeferred', 'rateLimited', 'reopened', 'requests', 'robotsBlocked', 'robotsRequests', 'runId', 'shard', 'skipped', 'staleLease', 'startedAt', 'sweepBusy', 'sweepFailed', 'sweepIncomplete', 'versions', 'waves'].sort(),
+      ['alreadyApplied', 'budgetUsedMs', 'bytes', 'candidatesSkipped', 'carryOver', 'claimed', 'classification', 'clusters', 'committed', 'convergence', 'dropped', 'failed', 'finishedAt', 'fleetHeld', 'leasesUnreleased', 'lifecycle', 'outcomes', 'parked', 'parkedBoards', 'phaseIssues', 'phasesDeferred', 'rateLimited', 'reopened', 'requests', 'robotsBlocked', 'robotsRequests', 'runId', 'shard', 'skipped', 'staleLease', 'startedAt', 'sweepBusy', 'sweepFailed', 'sweepIncomplete', 'versions', 'waves'].sort(),
     );
     expect(Object.keys(summary.shard).sort()).toEqual(['count', 'index']);
     expect(Object.keys(summary.fleetHeld).sort()).toEqual(['sources', 'total']);
+    expect(Object.keys(summary.convergence).sort()).toEqual(['converging', 'neverFits', 'stalled']); // D27d
+    expect(Object.keys(summary.convergence.converging).sort()).toEqual(['added', 'boards']);
+    expect(summary.convergence).toEqual({ converging: { boards: 0, added: 0 }, stalled: [], neverFits: [] });
     expect(Object.keys(summary.waves[0] ?? {}).sort()).toEqual(['actualMs', 'claimed', 'estimatedMs']);
     expect(Object.keys(summary.carryOver ?? {}).sort()).toEqual(['due', 'overdue8h']);
     expect(Object.keys(summary.lifecycle).sort()).toEqual(['closed', 'inserted', 'missing', 'opened', 'reopened', 'updated']);

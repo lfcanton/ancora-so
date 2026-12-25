@@ -49,7 +49,24 @@ export interface AtsCostDefault {
    * re-stamp before it has read the index, so it prices a board with this only when asked (`EstimateOptions.restamp`); the history (p90) and the polite stop cover it in a run.
    */
   readonly restampPollMs?: number;
+  /**
+   * D27d: the LIST phase of an index-then-detail feed whose list is many requests (Workday: one page of 20 a request, 2 s apart). A run saves NOTHING until its list is whole, so a never-fetched board
+   * of such a feed needs a slice that holds the list plus the adapters' polite-stop margin (`planWave`). Absent for a feed whose index is ONE request (Greenhouse, Workable): its minimum slice is `MIN_USEFUL_SLICE_MS` alone.
+   */
+  readonly list?: ListPhase;
   readonly hostModel: HostModel;
+}
+
+/** The list walk of a paged index (see `AtsCostDefault.list`): the spacing of its requests, the postings a page holds, the walk of the largest total the adapter accepts and the pages its two walks may take at most. */
+export interface ListPhase {
+  /** The time between the STARTS of two requests of the board's host. */
+  readonly gapMs: number;
+  /** Postings a list page holds. */
+  readonly pageSize: number;
+  /** The largest total the adapter walks (a bigger tenant is a partial run). */
+  readonly maxTotal: number;
+  /** The most list pages a fetch may need, over both walks (the re-walk when the count drifts): the cost table's pessimistic first poll. The wave planner does NOT price an unknown total from it (D27d). */
+  readonly maxPages: number;
 }
 
 /**
@@ -79,6 +96,9 @@ const SINGLE_REQUEST_REPEAT = 1;
  */
 export const WORKDAY_GAP_MS = 2 * SECOND;
 const WORKDAY_MAX_LIST_PAGES = 200;
+/** The list `limit` the adapter asks for and the largest total it walks (`adapters/workday/paging.ts`; a test pins both). */
+const WORKDAY_PAGE_SIZE = 20;
+const WORKDAY_MAX_TOTAL = 2_000;
 const WORKDAY_DETAILS_PER_RUN = 300;
 const WORKDAY_REPEAT_PAGES = 2 * 37;
 const WORKDAY_REPEAT_DETAILS = 5;
@@ -128,6 +148,7 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
     firstPollMs: (1 + WORKDAY_MAX_LIST_PAGES + WORKDAY_DETAILS_PER_RUN) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
     repeatPollMs: (WORKDAY_REPEAT_PAGES + WORKDAY_REPEAT_DETAILS) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
     restampPollMs: (1 + WORKDAY_MAX_LIST_PAGES + WORKDAY_DETAILS_PER_RUN) * WORKDAY_GAP_MS + PROCESSING_OVERHEAD_MS,
+    list: { gapMs: WORKDAY_GAP_MS, pageSize: WORKDAY_PAGE_SIZE, maxTotal: WORKDAY_MAX_TOTAL, maxPages: WORKDAY_MAX_LIST_PAGES },
     hostModel: 'serial',
   },
   workable: { firstPollMs: feed(WORKABLE_FIRST_REQUESTS), repeatPollMs: feed(WORKABLE_REPEAT_REQUESTS), restampPollMs: feed(WORKABLE_FIRST_REQUESTS), hostModel: 'shared' },
@@ -159,10 +180,24 @@ export const MAX_BOARD_COST_FRACTION = 0.9;
  * UNMEASURED, DERIVED from the adapters' own pieces, not tuned: the robots.txt read and the index take 2 requests (about 2 s at the assumed 1 s a request); the adapters stop politely
  * `DETAIL_TIME_MARGIN_MS` (20 s) before their deadline; a Greenhouse board then saves about 1 detail a second (one shared-host permit, 1 s a request), so 3 minutes leave about 150 details of its
  * first poll; a Workday tenant of the seeded size (727 postings: the robots read, 37 list pages 2 s apart, 75 s) leaves 3 minutes - 75 s - 20 s = 85 s, about 40 details at its 2 s gap. A slice
- * shorter than that would spend its list walk and save almost nothing (the planner cannot know the length of a Workday tenant's list: one whose list alone does not fit its slice is admitted all the same, its list walk STOPS at the end of the slice (D15c-1), it saves nothing, and the whole tenant is deferred to the next run: it never converges until it gets a longer slice).
+ * shorter than that would spend its list walk and save almost nothing. D27d: for a board whose LIST is a walk of many requests (Workday) the minimum is per board, `max(this, its list time + SLICE_LIST_MARGIN_MS)`, priced from the board's KNOWN total only (`estimateListMs`); a board with no known total keeps this minimum exactly.
  * A test pins the arithmetic to the adapters' constants.
  */
 export const MIN_USEFUL_SLICE_MS = 3 * MINUTE;
+
+/**
+ * D27d (backlog 248 i): the minimum slice of a board whose list is a walk of many requests (Workday) AND whose total is known is `max(MIN_USEFUL_SLICE_MS, its list time + SLICE_LIST_MARGIN_MS)`: a run saves nothing until its
+ * list is whole, so a slice shorter than the list spends the whole walk and saves nothing (backlog 248 i feared 17 runs for 727 postings and a tenant above about 1,600 never fitting; the D27d simulation shows the rule helps only where the total is known: with an unknown total a pessimistic list held boards back longer than the 3 minutes did).
+ * The margin is the adapters' own polite-stop margin (`DETAIL_TIME_MARGIN_MS`, 20 s: a test pins the equality): the time the run keeps clear of its deadline after the list, enough for the first detail to be asked.
+ */
+export const SLICE_LIST_MARGIN_MS = 20 * SECOND;
+
+/**
+ * D27d: why `planWave` does not admit a never-fetched board by the slice rule: even a whole shard budget (less the safety margin), with nothing else on it, holds less than the slice the board needs. Said in the plan
+ * (`WavePlan.neverFits`) and in the run summary (`convergence.neverFits`), never a candidate that silently never runs. A board with this reason stays due; it can run only at its FULL price (when its estimate fits).
+ */
+export const SLICE_NEVER_FITS = 'slice_longer_than_shard_budget';
+export type SliceNeverFits = typeof SLICE_NEVER_FITS;
 
 /**
  * D15c: when a board of the head of the order does not fit the wave, the planner may look at this many boards BEHIND it (cumulative over the wave, counted from the first board that did not

@@ -47,6 +47,7 @@ export const boards = (): BoardsRaw => ({
   switches: [],
   fleetHolds: [],
   goneRecent: [],
+  converging: [],
 });
 
 export const fetches = (): FetchesRaw => ({
@@ -167,6 +168,24 @@ export const fleetGuardInput = (): ReportInput =>
     },
   });
 
+/**
+ * The busy week with converging boards (row D27d): `workday` has three boards fetched a slice at a time (one of them has not finished its list, so what it still owes is not known; one is STALLED), and `greenhouse` has two
+ * that are making progress. The converging line and the one stalled line are the only difference from the busy golden.
+ */
+export const convergingInput = (): ReportInput =>
+  input({
+    boards: {
+      ok: true,
+      data: {
+        ...boards(),
+        converging: [
+          { ats: 'greenhouse', boards: 2, stalled: 0, owed: 310, owedUnknown: 0 },
+          { ats: 'workday', boards: 3, stalled: 1, owed: 1_050, owedUnknown: 1 },
+        ],
+      },
+    },
+  });
+
 /** A quiet week: nothing needs a human. */
 export const quietInput = (): ReportInput =>
   input({
@@ -179,7 +198,7 @@ export const emptyInput = (): ReportInput =>
   input({
     monthlyCostEur: null,
     engagement: { ok: true, data: { rows: [], monthViews: null } },
-    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600, switches: [], fleetHolds: [], goneRecent: [] } },
+    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600, switches: [], fleetHolds: [], goneRecent: [], converging: [] } },
     fetches: { ok: true, data: { rows: [], healthyLast24h: [] } },
     postings: { ok: true, data: { visible: 0, cards: 0, visibleFirstSeenInWindow: 0, firstSeen: { current: 0, previous: 0 }, closedStillClosed: { current: 0, previous: 0 } } },
     money: { ok: true, data: { ...money(), periods: [], byKind: { core: { billedMicro: 0, reservedMicro: 0, headroomMicro: 5_000_000 }, optional: { billedMicro: 0, reservedMicro: 0, headroomMicro: 2_000_000 }, eval: { billedMicro: 0, reservedMicro: 0, headroomMicro: 500_000 } }, uncertainCount: 0, holds: { count: 0, amountMicro: 0, rows: [] }, staleSent: { count: 0, amountMicro: 0 } } },

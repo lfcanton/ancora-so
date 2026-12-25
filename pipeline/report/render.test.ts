@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { buildReport } from './build.ts';
 import { fmtAge, fmtBytes, fmtInt, fmtUsd, renderMarkdown } from './render.ts';
-import { boards, emptyInput, failedInput, fleetGuardInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
+import { boards, convergingInput, emptyInput, failedInput, fleetGuardInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
 
 function reasons(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(reasons);
@@ -46,6 +46,23 @@ describe('renderMarkdown', () => {
     const held = renderMarkdown(buildReport(fleetGuardInput())).split('\n');
     expect(busy.filter((line) => !held.includes(line))).toEqual([]);
     expect(held.filter((line) => !busy.includes(line)).filter((line) => !/workday|lever|[Ff]leet guard|Source \| Boards held|---/.test(line))).toEqual([]);
+  });
+
+  test('golden: a busy week with converging boards (D27d): the converging table and ONE needs-a-human line (the stalled workday boards) are the only difference from the busy golden', async () => {
+    await expect(renderMarkdown(buildReport(convergingInput()))).toMatchFileSnapshot('./testing/converging.golden.md');
+    const busy = renderMarkdown(buildReport(input())).split('\n');
+    const converging = renderMarkdown(buildReport(convergingInput())).split('\n');
+    expect(busy.filter((line) => !converging.includes(line))).toEqual([]);
+    const added = converging.filter((line) => !busy.includes(line));
+    expect(added.filter((line) => !/[Cc]onverging|slice at a time|greenhouse \| 2|workday \| 3|Source \| Converging|---/.test(line))).toEqual([]);
+    expect(added.filter((line) => line.startsWith('- **'))).toHaveLength(1);
+  });
+
+  test('the converging table cell: the details owed, "not known" when no board knows, and how many boards do not', () => {
+    const rows = (converging: readonly { ats: string; boards: number; stalled: number; owed: number; owedUnknown: number }[]) => renderMarkdown(buildReport(input({ boards: { ok: true, data: { ...boards(), converging } } })));
+    expect(rows([{ ats: 'workday', boards: 2, stalled: 0, owed: 1_200, owedUnknown: 0 }])).toContain('| workday | 2 | 0 | 1,200 |');
+    expect(rows([{ ats: 'workday', boards: 2, stalled: 2, owed: 0, owedUnknown: 2 }])).toContain('| workday | 2 | 2 | not known |');
+    expect(rows([{ ats: 'workday', boards: 2, stalled: 0, owed: 500, owedUnknown: 1 }])).toContain('| workday | 2 | 0 | 500 (not known for 1 of 2 boards) |');
   });
 
   test('the fleet guard table cell reads "1 day" for one day left and "4.8 days" for more (row D27c)', () => {

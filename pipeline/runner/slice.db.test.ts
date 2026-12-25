@@ -77,9 +77,11 @@ describe('(a) a never-fetched index-then-detail board started with EXACTLY the m
     expect(one.waves[0]?.claimed).toBe(1);
     expect(one.waves[0]?.estimatedMs).toBe(MIN_USEFUL_SLICE_MS); // priced at the time left, not at its 753 s
     expect(one).toMatchObject({ claimed: 1, committed: 1, skipped: [], dropped: [], leasesUnreleased: [] });
-    expect(one.outcomes).toMatchObject({ failed: 1 }); // a capped run: `failed` / `details_deferred` (D26d-3), the adapter stopped by itself
+    // a capped run (`failed` / `details_deferred`, D26d-3) that saved details is CONVERGING (D27d): not a failed board of the headline, a line of its own
+    expect(one.outcomes).toEqual({});
     expect(identity(one)).toBe(one.claimed);
     const afterOne = await postingCount(1);
+    expect(one.convergence).toEqual({ converging: { boards: 1, added: afterOne }, stalled: [], neverFits: [] });
     expect(afterOne).toBeGreaterThan(100);
     expect(afterOne).toBeLessThan(400);
     // it stopped BEFORE the end of the budget (the 20 s margin of the adapter and the 30 s of the planner), never after
@@ -101,8 +103,9 @@ describe('(a) a never-fetched index-then-detail board started with EXACTLY the m
     rig.clock.advance(20 * MINUTE);
     const two = await rig.shard({ runId: 'run-2' }, deps());
     expect(two).toMatchObject({ claimed: 1, committed: 1, leasesUnreleased: [] });
-    expect(two.outcomes).toMatchObject({ failed: 1 });
     const afterTwo = await postingCount(1);
+    expect(two.outcomes).toEqual({});
+    expect(two.convergence.converging).toEqual({ boards: 1, added: afterTwo - afterOne });
     expect(afterTwo).toBeGreaterThan(afterOne + 100);
     expect(afterTwo).toBeLessThan(400);
     expect((await boardRow(1)).last_healthy_fetch_at).toBeNull();
@@ -121,7 +124,7 @@ describe('(a) a never-fetched index-then-detail board started with EXACTLY the m
     expect(await heldLeases()).toBe(0);
   });
 
-  test('WORKDAY: a tenant of 120 postings (6 list pages, 2 s a request): the first slice walks the list and saves some details as details_deferred, invisible; the next run finishes', async () => {
+  test('WORKDAY: a tenant of 120 postings (6 list pages, 2 s a request) with no known total (D27d: a never-fetched board keeps the 3-minute minimum exactly): the first slice walks the list and saves some details as details_deferred, invisible; the next run finishes', async () => {
     const budget = MIN_USEFUL_SLICE_MS + WAVE_SAFETY_MS;
     const tenant = generatedTenant(120, 20, () => ({ title: TITLE })); // every posting is a product design role, so the rules classify it
     const workday = fakeWorkday({ list: tenant.list, details: tenant.details, now: rig.clock.now });
@@ -131,8 +134,9 @@ describe('(a) a never-fetched index-then-detail board started with EXACTLY the m
 
     const one = await rig.shard({ runId: 'run-1' }, deps());
     expect(one).toMatchObject({ claimed: 1, committed: 1, dropped: [], leasesUnreleased: [] });
-    expect(one.outcomes).toMatchObject({ failed: 1 });
     const saved = await postingCount(1);
+    expect(one.outcomes).toEqual({}); // converging, not failed (D27d)
+    expect(one.convergence.converging).toEqual({ boards: 1, added: saved });
     expect(saved).toBeGreaterThan(30);
     expect(saved).toBeLessThan(120);
     expect(workday.lists()).toHaveLength(6); // the whole list is walked (6 pages of 20), then the details that fit
@@ -226,7 +230,8 @@ describe('(b) the wave world: 3 active boards and 20 never-fetched candidates in
     for (const id of sliced) expect(id).toBeGreaterThanOrEqual(11);
     expect(sliced.every((id) => id <= 20)).toBe(true);
     expect(summary.failed).toEqual([]); // a capped run is a committed observation (`failed` / `details_deferred`), not a board that threw
-    expect(summary.outcomes).toMatchObject({ healthy: 13, failed: sliced.length });
+    expect(summary.outcomes).toEqual({ healthy: 13 }); // the sliced boards saved details: converging (D27d), not failed
+    expect(summary.convergence.converging.boards + summary.convergence.stalled.length).toBe(sliced.length);
     for (const id of sliced) {
       expect((await rig.rows(`SELECT outcome, error FROM fetches WHERE board_id = $1`, [id]))[0], `board ${id}`).toMatchObject({ outcome: 'failed' });
       const row = await boardRow(id);
@@ -366,7 +371,8 @@ describe('(d) D15c fix round (Checker D15c-1): the end of a slice is a STOP, thr
     const summary = await rig.shard({ runId: 'run-1' }, rig.deps({ fetch, options: oneWorker(budget) }));
     expect(slowDone).toBe(true);
     expect(ghStarts.filter((at) => at >= end), 'Greenhouse requests that STARTED at or after the end of the slice').toEqual([]);
-    expect(summary.outcomes).toMatchObject({ healthy: 5, failed: 1 });
+    expect(summary.outcomes).toEqual({ healthy: 5 });
+    expect(summary.convergence.converging.boards + summary.convergence.stalled.length).toBe(1);
     expect(summary).toMatchObject({ claimed: 6, committed: 6, dropped: [], leasesUnreleased: [] });
     const wave = summary.waves.at(-1);
     expect(wave?.claimed).toBe(1);

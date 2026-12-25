@@ -19,7 +19,9 @@ import type { BoardRef, FetchResult } from './adapter.ts';
 import {
   classifyFetch,
   comparableKey,
+  DETAILS_DEFERRED_MARKER,
   FETCH_OUTCOMES,
+  newlyCompleted,
   REASONS,
   suspectReason,
   type FetchClassification,
@@ -635,6 +637,39 @@ describe('R14: a capped run (D26d-3): details deferred to the next run, the list
     expect(r).toMatchObject({ ...FAILED, reason: 'details_deferred', count: 5, comparable: null, parkHost: null, parkBoard: false });
     expect(r.retry).toEqual({ kind: 'retry_after', afterMs: 15 * 60_000, until: at(15 * 60_000) });
     expect(r.detail).toContain('4 detail(s) deferred');
+  });
+
+  // D27d: the operator text says what a capped run came to, and starts with the machine-readable marker the weekly report reads back from `fetches.error`
+  test('the text: a marker with what was saved, what is owed and what was stored, then words; a run that saved nothing says "no progress"', () => {
+    const progress = classifyFetch(observation(capped(4, { unchanged: 2 })), fakeBoard({ lastJobCount: null }));
+    expect(progress.detail).toBe(`${DETAILS_DEFERRED_MARKER} added=3 owed=4 stored=2: 4 detail(s) deferred to the next run; 3 added this run, 2 already stored: the board is not healthy yet`);
+    const none = classifyFetch(observation(capped(4, { postings: 0, unchanged: 2 })), fakeBoard({ lastJobCount: null }));
+    expect(none).toMatchObject({ outcome: 'failed', reason: 'details_deferred' });
+    expect(none.detail).toBe(`${DETAILS_DEFERRED_MARKER} added=0 owed=4 stored=2: 4 detail(s) deferred to the next run; 0 added this run: no progress, 2 already stored: the board is not healthy yet`);
+  });
+
+  // D27d-1: PROGRESS is postings newly completed, not details fetched
+  test('postings already stored with a complete detail are NOT added: a run that fetched them again made no progress; only ids new to the store count, and an id twice counts once', () => {
+    const postings = makePostings(3);
+    const ids = postings.map((posting) => posting.externalId);
+    const body = (known?: Map<string, string>) => {
+      const result = capped(4, { postings: 3 });
+      return classifyFetch(observation(result), fakeBoard({ lastJobCount: null }), DEFAULT_POLICY, known === undefined ? {} : { known });
+    };
+    expect(body().detail).toContain('details_deferred added=3 owed=4 stored=0'); // nothing stored before: all new
+    expect(body(new Map()).detail).toContain('added=3 ');
+    expect(body(new Map(ids.map((id) => [id, 'r']))).detail).toBe(`${DETAILS_DEFERRED_MARKER} added=0 owed=4 stored=0: 4 detail(s) deferred to the next run; 0 added this run: no progress, 0 already stored: the board is not healthy yet`);
+    expect(body(new Map([[ids[0] as string, 'r']])).detail).toContain('added=2 ');
+    expect(newlyCompleted([{ externalId: 'a' }, { externalId: 'a' }, { externalId: 'b' }], new Map([['b', 'r']]))).toBe(1);
+    expect(newlyCompleted([], undefined)).toBe(0);
+  });
+
+  test('a floor (the list did not finish, so the number owed is not known) says "at least" and ends the number in a plus', () => {
+    const postings = makePostings(0);
+    const floor = ok(parsedBody(0, { postings, unchanged: [], details: { required: 0, succeeded: 0, deferred: 1, deferredIsFloor: true }, pagination: { totalReported: null } }));
+    const r = classifyFetch(observation(floor), fakeBoard({ lastJobCount: null }));
+    expect(r).toMatchObject({ outcome: 'failed', reason: 'details_deferred', retry: { kind: 'retry_after', afterMs: 15 * 60_000 } });
+    expect(r.detail).toBe(`${DETAILS_DEFERRED_MARKER} added=0 owed=1+ stored=0: at least 1 detail(s) deferred to the next run; 0 added this run: no progress, 0 already stored: the board is not healthy yet`);
   });
 
   test('the wait is the policy\'s deferredDetailsRetryMs', () => {

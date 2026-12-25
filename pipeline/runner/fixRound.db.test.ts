@@ -190,7 +190,8 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
       { calls: rig.fetcher.calls, inits: rig.fetcher.inits },
     );
     const summary = await rig.shard({}, rig.deps({ fetch: slow, claimPolicy: makeClaimPolicy({ leaseMs: 3 * MINUTE, minRemainingLeaseMs: MINUTE }) }));
-    expect(summary).toMatchObject({ claimed: 1, committed: 1, staleLease: 0, dropped: [], failed: [], outcomes: { failed: 1 } });
+    expect(summary).toMatchObject({ claimed: 1, committed: 1, staleLease: 0, dropped: [], failed: [] });
+    expect(summary.convergence.converging.boards + summary.convergence.stalled.length).toBe(1); // a capped run is converging or stalled (D27d), never a failed board of the headline when it saved something
     expect(await rig.rows(`SELECT outcome FROM fetches`)).toEqual([{ outcome: 'failed' }]);
     expect(await rig.rows(`SELECT consecutive_failures, last_healthy_fetch_at FROM boards`)).toEqual([{ consecutive_failures: 0, last_healthy_fetch_at: null }]);
     expect(((await rig.rows(`SELECT count(*)::int AS n FROM postings`))[0] as { n: number }).n).toBeLessThan(7);

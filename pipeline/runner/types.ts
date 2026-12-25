@@ -248,6 +248,11 @@ export interface BoardReport {
   readonly park: BoardPark | null;
   /** D27b: the fleet guard held this board's definitive not-found observation (it did NOT become `gone`); the source it belongs to. */
   readonly fleetHeld?: { readonly source: string };
+  /**
+   * D27d: set when the board's observation was a capped run (`failed` / `details_deferred`): `added` is the postings this run NEWLY completed (no stored, complete detail before it: above 0 the board is CONVERGING, it made progress; 0 it is STALLED, however many details it fetched again),
+   * `owed` the details still owed after the run, and `owedIsFloor` that `owed` is only a floor (the list did not finish: the real number is not known).
+   */
+  readonly deferred?: { readonly added: number; readonly owed: number; readonly owedIsFloor: boolean };
   /** The host parks this board's feed requests and its observation caused (the guard's and the classifier's), host name only. */
   readonly parks: readonly ParkRecord[];
 }
@@ -280,7 +285,21 @@ export interface RunSummary {
   readonly dropped: readonly { readonly boardId: number; readonly reason: string }[];
   /** A board whose own processing failed before a commit (an adapter that threw, an unchanged mismatch that persisted, a throw out of the board). */
   readonly failed: readonly { readonly boardId: number; readonly kind: string; readonly message: string }[];
+  /**
+   * How many committed boards ended in each outcome. A capped run that made progress (`failed` / `details_deferred` with postings newly completed: a board that is CONVERGING) is NOT counted here (D27d): it is not a failure,
+   * it is on `convergence`. A capped run that added nothing (STALLED) stays in `failed`.
+   */
   readonly outcomes: Readonly<Record<string, number>>;
+  /**
+   * D27d: the boards that need more than one run (a big tenant whose details are fetched a slice at a time). `converging` is the boards that ended `details_deferred` WITH progress and the postings they newly completed this run
+   * (the board is invisible until its last slice, and none of this is an outage); `stalled` the boards that ended `details_deferred` with NOTHING newly completed (no progress this run: a run that fetched the same details again is stalled), each with the details still owed
+   * (null: not known, the list did not finish); `neverFits` the never-fetched boards whose minimum slice is longer than a whole shard budget, so the slice rule can never admit them (`SLICE_NEVER_FITS`).
+   */
+  readonly convergence: {
+    readonly converging: { readonly boards: number; readonly added: number };
+    readonly stalled: readonly { readonly boardId: number; readonly owed: number | null }[];
+    readonly neverFits: readonly { readonly boardId: number; readonly requiredMs: number; readonly reason: string }[];
+  };
   readonly lifecycle: LifecycleCounts;
   /** AC-F4: every reopening of the run is logged up to `REOPENED_LISTED_MAX`; `total` is the full count and `truncated` says the log is cut. */
   readonly reopened: { readonly total: number; readonly logged: number; readonly truncated: boolean; readonly events: readonly ReopenedEvent[] };

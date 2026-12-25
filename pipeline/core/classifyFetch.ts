@@ -72,6 +72,28 @@ export const REASONS = [
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
+/**
+ * D27d: how the `error` of a `details_deferred` fetch row starts: `details_deferred added=A owed=N stored=K` (`A` the postings the run NEWLY completed, `newlyCompleted`; `N` ends in `+` when it is only a floor; `K` the postings kept as presence only).
+ * The weekly report (`pipeline/report`) reads the numbers back from `fetches.error` to tell a converging board from a stalled one; it copies the marker and a test pins the copy and the grammar against the classifier's own text.
+ */
+export const DETAILS_DEFERRED_MARKER = 'details_deferred';
+
+/** What the classifier may know besides the observation. */
+export interface ClassifyOptions {
+  /** D27d: the board's stored postings that had a complete detail BEFORE this run (external id to `ats_revision`, `FetchContext.known`). Absent: the run started from nothing stored, so every posting it fetched is new. */
+  readonly known?: ReadonlyMap<string, string>;
+}
+
+/**
+ * D27d: the postings a capped run NEWLY completed: distinct external ids among the postings it fetched in full that had no stored, complete detail before it (`known`: non-closed postings with a stamp). A run that fetched details
+ * again for postings already stored, or whose details do not match the ids the list gave (so they are never stored as such), adds nothing: no progress, however many requests it made.
+ */
+export function newlyCompleted(postings: readonly { readonly externalId: string }[], known: ReadonlyMap<string, string> | undefined): number {
+  const fresh = new Set<string>();
+  for (const posting of postings) if (known === undefined || !known.has(posting.externalId)) fresh.add(posting.externalId);
+  return fresh.size;
+}
+
 export type RetryPlan =
   /** Next scheduled poll of the board's tier. */
   | { readonly kind: 'cadence' }
@@ -205,6 +227,7 @@ function classifyBody(
   board: BoardRef,
   policy: FetchPolicy,
   observedAt: Date,
+  known: ReadonlyMap<string, string> | undefined,
 ): FetchClassification {
   const body = result.body;
   if (typeof body !== 'object' || body === null) return failed('inconsistent_result', 'an ok result has no body', board, policy);
@@ -269,7 +292,13 @@ function classifyBody(
     // validated postings and its presence-only ones, which the commit saves in `seen_only` mode (`lifecycle/mode.ts`). The next slice comes after
     // `deferredDetailsRetryMs`, and the failure count does not move (`applyObservation`): a big tenant needs several runs and must not be parked for it.
     const count = listedPostings(validation.postings).length + validation.unchanged.length;
-    return failed('details_deferred', `${deferred} detail(s) deferred to the next run (this run saved ${validation.postings.length}, ${validation.unchanged.length} already stored): the board is not healthy yet`, board, policy, {
+    const added = newlyCompleted(validation.postings, known);
+    const floor = details.deferredIsFloor === true;
+    // D27d: the text starts with a stable, machine-readable marker (`DETAILS_DEFERRED_MARKER`: the weekly report reads it back from `fetches.error`, a test pins both) and says what a run that added nothing means: no progress.
+    const owed = `${deferred}${floor ? '+' : ''}`;
+    const marker = `${DETAILS_DEFERRED_MARKER} added=${added} owed=${owed} stored=${validation.unchanged.length}`;
+    const words = `${floor ? 'at least ' : ''}${deferred} detail(s) deferred to the next run; ${added === 0 ? '0 added this run: no progress' : `${added} added this run`}, ${validation.unchanged.length} already stored: the board is not healthy yet`;
+    return failed('details_deferred', `${marker}: ${words}`, board, policy, {
       retry: { kind: 'retry_after', afterMs: policy.deferredDetailsRetryMs, until: until(observedAt, policy.deferredDetailsRetryMs) },
       count,
     });
@@ -406,6 +435,7 @@ export function classifyFetch(
   observation: FetchObservation,
   board: BoardRef,
   policy: FetchPolicy = DEFAULT_POLICY,
+  options: ClassifyOptions = {},
 ): FetchClassification {
   if (!Number.isFinite(observation.observedAt.getTime())) {
     throw new RangeError('observation.observedAt must be a valid Date');
@@ -472,7 +502,7 @@ export function classifyFetch(
     case 'http_error':
       return classifyHttpError(result, observation, board, policy);
     case 'ok':
-      return classifyBody(result, board, policy, observation.observedAt);
+      return classifyBody(result, board, policy, observation.observedAt, options.known);
     default:
       return failed('inconsistent_result', 'unknown fetch result kind', board, policy);
   }

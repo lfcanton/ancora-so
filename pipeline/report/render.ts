@@ -61,6 +61,12 @@ function renderMoney(money: MoneyReport): string {
   return out.join('\n');
 }
 
+/** The details still owed of a source's converging boards: the sum over the boards that know it, and how many do not (the list did not finish). */
+function owedText(owed: number, unknown: number, boards: number): string {
+  if (unknown >= boards) return 'not known';
+  return unknown === 0 ? fmtInt(owed) : `${fmtInt(owed)} (not known for ${fmtInt(unknown)} of ${fmtInt(boards)} boards)`;
+}
+
 export function renderMarkdown(report: WeeklyReport): string {
   const w = report.window;
   const out: string[] = [];
@@ -142,6 +148,14 @@ export function renderMarkdown(report: WeeklyReport): string {
       );
     }
     if (b.goneRecent.length > 0) out.push('', `Boards that went gone in the last 7 days: ${b.goneRecent.map((row) => `${row.ats} ${fmtInt(row.n)}`).join(', ')}.`);
+    if (b.converging.length > 0) {
+      out.push(
+        '',
+        'Converging boards: a big board is fetched a slice at a time (a capped run, `details_deferred`) and shows no posting until its last slice. It is not an outage. Stalled: the latest capped run made no progress (nothing newly completed, or the details owed and the postings kept did not move between the last two runs): needs a human.',
+        '',
+        table(['Source', 'Converging boards', 'Stalled', 'Details still owed'], b.converging.map((row) => [row.ats, fmtInt(row.boards), fmtInt(row.stalled), owedText(row.owed, row.owedUnknown, row.boards)])),
+      );
+    }
     out.push('', b.overdue.total === 0 ? `Overdue boards: none (a board is overdue when it is more than ${b.overdue.afterHours} h past its due time).` : `Overdue boards: ${fmtInt(b.overdue.total)} more than ${b.overdue.afterHours} h past their due time (${b.overdue.byTier.map((row) => `${row.n} ${row.tier}, worst ${row.worstLateHours} h late`).join('; ')}).`);
   }
 

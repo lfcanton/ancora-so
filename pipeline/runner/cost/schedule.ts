@@ -10,7 +10,7 @@
  *  - `serial` hosts (Workday: the request STARTS of a tenant are spaced): one board at a time per host.
  * The per-board costs are the estimates of `estimateBoardCost`; the model adds nothing to them and removes nothing. It is an estimate of a schedule, not a measurement of one.
  */
-import { MAX_BOARD_COST_FRACTION, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, SKIP_AHEAD_WINDOW, WAVE_SAFETY_MS, WAVE_TARGET_FRACTION } from './constants.ts';
+import { MAX_BOARD_COST_FRACTION, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, SKIP_AHEAD_WINDOW, SLICE_LIST_MARGIN_MS, SLICE_NEVER_FITS, WAVE_SAFETY_MS, WAVE_TARGET_FRACTION, type SliceNeverFits } from './constants.ts';
 import { defaultCostOf, DEFAULT_COSTS, type CostDefaults } from './estimate.ts';
 
 export interface PlannedBoard {
@@ -23,6 +23,11 @@ export interface PlannedBoard {
   readonly rank?: number;
   /** The board has never had a healthy fetch (D15c): with an index-then-detail ATS it is a NEVER-FETCHED board, safe to start with a slice of time. Absent is false. */
   readonly neverHealthy?: boolean;
+  /**
+   * D27d: the estimated time of the board's LIST phase (`estimateListMs`), for a board of an ATS whose list is a walk of many requests (Workday). A run saves nothing until its list is whole, so the minimum slice of this board is
+   * `max(minSliceMs, listMs + SLICE_LIST_MARGIN_MS)`. Absent (Greenhouse, every other ATS, and a Workday board whose total is not known): the minimum slice alone.
+   */
+  readonly listMs?: number;
 }
 
 export interface ScheduleModel {
@@ -113,11 +118,21 @@ export interface WavePlan {
   readonly limitMs: number;
   /** The ids of the boards admitted as a slice (their price is below their estimate, or they ride in the idle time of the wave): they stop politely at `sliceEndMs`. */
   readonly slicedIds: readonly number[];
+  /** D27d: the least slice each sliced board was admitted for (its own minimum, `minSliceOf`): a worker that gets to it with less left than this does not start it (`slice_ended`). */
+  readonly sliceMinimums: ReadonlyMap<number, number>;
   /** The instant, in milliseconds from the start of the wave, at which a sliced board must have stopped (0 when no board is sliced). */
   readonly sliceEndMs: number;
   /** The length of the prefix of the ordered list the claim must take to cover every admitted board (the boards inside it that are not admitted are held, not run). 0 for an empty wave. */
   readonly claimCount: number;
+  /**
+   * D27d: the never-fetched boards the slice rule can NEVER admit: the slice they need (`requiredMs`) is longer than a whole shard budget less the safety margin, so no run, however empty, gives it. Each says why
+   * (`SLICE_NEVER_FITS`). They are not admitted by the slice rule at any wave; they stay due and block nobody; one runs only at its FULL price, when its estimate fits.
+   */
+  readonly neverFits: readonly { readonly id: number; readonly requiredMs: number; readonly reason: SliceNeverFits }[];
 }
+
+/** The minimum slice of one board: the planner's minimum, and for a board with a list phase also the list and the polite-stop margin after it (D27d). `Infinity` (the rule off) stays `Infinity`. */
+const minSliceOf = (board: PlannedBoard, minSliceMs: number): number => (board.listMs === undefined ? minSliceMs : Math.max(minSliceMs, board.listMs + SLICE_LIST_MARGIN_MS));
 
 /**
  * The boards of the next wave, from the most overdue first. Three rules:
@@ -140,7 +155,8 @@ export interface WavePlan {
  *    could finish. `sliceEndMs` is where the slice ends: the END OF THE WAVE the full-price boards need (their makespan), so a slice never makes the wave longer than the work of the regular boards
  *    and the next wave is not delayed by it; when the wave has NO full-price board it is the limit (the budget left minus the safety): the time that is left is all the slice has. The price is
  *    `min(estimate, end - start)`, which is the time the board will really occupy its worker (it runs until it is done or until the end, never less when the work is there, never more), and the
- *    board stops politely at the end (the runner gives the adapter that instant as its `timeLeftMs`). A wave that has regular boards and no idle worker time of `MIN_USEFUL_SLICE_MS` admits no
+ *    board stops politely at the end (the runner gives the adapter that instant as its `timeLeftMs`). D27d: the minimum is per board: `MIN_USEFUL_SLICE_MS`, or for a board with a LIST phase (Workday: a run saves nothing until the list is whole) its list time plus `SLICE_LIST_MARGIN_MS`; a board whose minimum is more
+ *    than a whole shard budget less the safety margin is reported in `neverFits` and never admitted by this rule. A wave that has regular boards and no idle worker time of that minimum admits no
  *    slice: those boards are HELD, and are offered again at the head of EVERY later wave of the run (`runShard`): the wave in which nothing else is left to claim gives them the time that is left.
  *
  * The head not fitting and nothing else fitting: the wave is empty and the boards stay due.
@@ -192,15 +208,24 @@ export function planWave(ordered: readonly PlannedBoard[], input: WaveInput): Wa
   // the slice: after the boards at full price, on the first worker that is free, until the end of their wave (or the limit when there is none)
   const sliceEndMs = regular.length > 0 ? Math.min(limitMs, estimatedMs) : limitMs;
   const sliced: PlannedBoard[] = [];
+  const sliceMinimums = new Map<number, number>();
+  const neverFits: { id: number; requiredMs: number; reason: SliceNeverFits }[] = [];
   let lastSliced = -1;
   for (const { board, index } of sliceable) {
+    const required = minSliceOf(board, minSliceMs);
+    // D27d: a board with a KNOWN list whose slice is longer than the whole shard budget less the safety margin is never offered one, in any run: the plan says so, by name, and the board is not offered a slice it could not use
+    if (board.listMs !== undefined && Number.isFinite(required) && required > Math.max(0, input.budgetMs - safety)) {
+      neverFits.push({ id: board.id, requiredMs: required, reason: SLICE_NEVER_FITS });
+      continue;
+    }
     const trial = [...regular, ...sliced];
     if (trial.length >= input.maxBoards) break;
     const schedule = listSchedule([...trial, { ...board, costMs: 0 }], input);
     const start = (schedule.at(-1) as { start: number }).start;
     const room = sliceEndMs - start;
-    if (!(room >= minSliceMs)) continue;
+    if (!(room >= required)) continue;
     sliced.push({ ...board, costMs: Math.max(1, Math.min(board.costMs, Math.floor(room / dilationOf(board, input)))) });
+    sliceMinimums.set(board.id, required);
     lastSliced = Math.max(lastSliced, index);
   }
   const admitted = [...regular, ...sliced];
@@ -209,7 +234,9 @@ export function planWave(ordered: readonly PlannedBoard[], input: WaveInput): Wa
     estimatedMs: sliced.length === 0 ? estimatedMs : makespanMs(admitted, input),
     limitMs,
     slicedIds: sliced.map((board) => board.id),
+    sliceMinimums,
     sliceEndMs: sliced.length === 0 ? 0 : sliceEndMs,
     claimCount: admitted.length === 0 ? 0 : Math.max(lastRegular, lastSliced) + 1,
+    neverFits,
   };
 }

@@ -346,3 +346,35 @@ describe('truth rules', () => {
     expect(report.window).toEqual(WINDOW);
   });
 });
+
+
+describe('converging boards (row D27d)', () => {
+  const withConverging = (converging: readonly { ats: string; boards: number; stalled: number; owed: number; owedUnknown: number }[]) => buildReport(input({ boards: { ok: true, data: { ...boards(), converging } } }));
+  const lines = (report: ReturnType<typeof buildReport>) => report.needsHuman.filter((item) => item.code.startsWith('converging_stalled:'));
+
+  test('converging boards are not an outage: no needs-a-human line while none is stalled, and the rows are sorted by source', () => {
+    const report = withConverging([
+      { ats: 'workday', boards: 3, stalled: 0, owed: 900, owedUnknown: 0 },
+      { ats: 'greenhouse', boards: 1, stalled: 0, owed: 10, owedUnknown: 0 },
+    ]);
+    expect(lines(report)).toEqual([]);
+    if (report.boards.status !== 'ok') throw new Error('boards');
+    expect(report.boards.data.converging.map((row) => row.ats)).toEqual(['greenhouse', 'workday']);
+  });
+
+  test('a stalled board is ONE attention line per source, with its count; no line for the sources that only converge', () => {
+    const report = withConverging([
+      { ats: 'workday', boards: 3, stalled: 2, owed: 900, owedUnknown: 1 },
+      { ats: 'greenhouse', boards: 4, stalled: 1, owed: 10, owedUnknown: 0 },
+      { ats: 'workable', boards: 1, stalled: 0, owed: 10, owedUnknown: 0 },
+    ]);
+    expect(lines(report).map((item) => [item.code, item.state, item.count])).toEqual([['converging_stalled:greenhouse', 'attention', 1], ['converging_stalled:workday', 'attention', 2]]);
+    expect(lines(report)[0]?.text).toContain('Source greenhouse: 1 board is fetched a slice at a time and made no progress');
+  });
+
+  test('a report with no converging board is exactly the report it was (the rest does not move)', () => {
+    const without = buildReport(input());
+    const empty = withConverging([]);
+    expect(empty).toEqual(without);
+  });
+});

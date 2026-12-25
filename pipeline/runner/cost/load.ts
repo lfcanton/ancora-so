@@ -97,6 +97,8 @@ export interface PeekedBoard {
   readonly tier: string;
   /** The board has never had a healthy fetch: its next poll is a first poll (or a retry of one). */
   readonly neverHealthy: boolean;
+  /** The total the board's last observation reported (`boards.last_job_count`), null when it never had one (D27d: the list walk of a Workday board is priced from it). The plan's own read leaves it out. */
+  readonly lastJobCount?: number | null;
 }
 
 /** The statement text of the peek and its values (the same values, in the same order, as the claim's due query). */
@@ -104,7 +106,7 @@ export function buildPeekQuery(input: PeekInput): { readonly text: string; reado
   const due = buildDueQuery({ now: input.now, shardCount: input.shardCount, shardIndex: input.shardIndex, maxBoards: input.limit, ...(input.schedulePolicy === undefined ? {} : { schedulePolicy: input.schedulePolicy }) });
   const shard = shardExpressionSql('boards.id', `$${DUE_PLACEHOLDERS.shardCount}`);
   const text = [
-    'SELECT boards.id::text AS id, boards.ats AS ats, boards.host AS host, boards.tier AS tier, (boards.last_healthy_fetch_at IS NULL) AS never_healthy FROM boards',
+    'SELECT boards.id::text AS id, boards.ats AS ats, boards.host AS host, boards.tier AS tier, (boards.last_healthy_fetch_at IS NULL) AS never_healthy, boards.last_job_count AS last_job_count FROM boards',
     ` WHERE ${DUE_WHERE_SQL}`,
     `   AND ${shard} = $${DUE_PLACEHOLDERS.shardIndex}::numeric`,
     ` ORDER BY ${dueOrderTerms().map((term) => term.sql).join(',\n          ')}`,
@@ -120,7 +122,7 @@ export async function peekDue(db: CostDb, input: PeekInput): Promise<PeekedBoard
   for (const row of result.rows) {
     const id = finite(row.id);
     if (id === null || !Number.isSafeInteger(id) || typeof row.ats !== 'string' || typeof row.host !== 'string') continue;
-    boards.push({ id, ats: row.ats, host: row.host, tier: String(row.tier), neverHealthy: row.never_healthy === true });
+    boards.push({ id, ats: row.ats, host: row.host, tier: String(row.tier), neverHealthy: row.never_healthy === true, lastJobCount: finite(row.last_job_count) });
   }
   return boards;
 }

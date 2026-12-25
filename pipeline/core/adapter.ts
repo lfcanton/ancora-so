@@ -140,6 +140,11 @@ export interface DetailsStatus {
    * saved postings in `known`. Absent means 0. Counts for the feed's total like `skippedByAdapter`.
    */
   readonly deferred?: number;
+  /**
+   * D27d: `deferred` is only a FLOOR, not a count: the run ended inside the list walk (the slice or the budget ran out before the list was whole), so how many details are owed is not known. The classifier
+   * says so ("at least"), and the run summary and the weekly report never print it as a number of postings. Absent or false: `deferred` is the exact number owed.
+   */
+  readonly deferredIsFloor?: boolean;
 }
 
 export type BodyOutcome =
