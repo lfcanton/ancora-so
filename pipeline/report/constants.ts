@@ -37,3 +37,10 @@ export const MAX_STATEMENTS = 40;
 export const TIERS = ['candidate', 'watching', 'active', 'dormant', 'gone'] as const;
 export const OUTCOMES = ['healthy', 'suspect', 'failed', 'not_found'] as const;
 export const SPEND_KINDS = ['core', 'optional', 'eval'] as const;
+
+/**
+ * Row D27b, the fleet guard (`pipeline/scheduling/fleetGuard.ts`). The report package imports nothing of another package, so the two numbers it reads are copied here and a test pins them equal
+ * to the guard's own: the marker the commit writes at the start of a held fetch row's `error`, and how long a hold lasts from the first not-found sighting.
+ */
+export const FLEET_HOLD_AUDIT_PREFIX = 'fleet_guard_hold:';
+export const FLEET_HOLD_MAX_MS = 7 * DAY_MS;

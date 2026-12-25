@@ -42,10 +42,12 @@ import { lifecycleMode } from '../lifecycle/mode.ts';
 import { planLifecycle } from '../lifecycle/plan.ts';
 import { LIFECYCLES, type EventCounts, type Lifecycle } from '../lifecycle/types.ts';
 import { applyObservation } from '../scheduling/applyObservation.ts';
+import { needsFleetCounts, type FleetCounts } from '../scheduling/fleetGuard.ts';
 import { BOARD_TIERS, type BoardState } from '../scheduling/types.ts';
 import { buildBoardUpdate, splitBoardPatch, suspectCacheColumns } from './boardWrite.ts';
 import { FETCH_COLUMNS, FETCH_ROW_OUTCOMES, type FetchRowOutcome } from './columns.ts';
 import { BoardNotFoundError, InconsistentCommitInputError, UnchangedMismatchError, type UnchangedMismatchReason } from './errors.ts';
+import { readFleetCounts } from './fleetCounts.ts';
 import { assertSamePolicy } from './policyGuard.ts';
 import { buildInsertStatement, buildUpdateStatement, chunk, planPostingWrites, toParam, type ExistingPosting } from './postingWrites.ts';
 import type { CommitClient, CommitInput, CommitPool, CommitResult, CommittedResult } from './types.ts';
@@ -103,6 +105,7 @@ function assertValidInput(input: CommitInput): void {
 }
 
 interface BoardRow {
+  readonly ats: string;
   readonly state: BoardState;
   readonly suspectStreak: number;
   readonly suspectSince: Date | null;
@@ -115,7 +118,7 @@ const date = (value: unknown): Date | null => (value instanceof Date ? value : n
 
 async function readBoard(query: Query, boardId: number): Promise<BoardRow> {
   const result = await query(
-    `SELECT tier, next_due_at, last_fetch_at, last_healthy_fetch_at, last_job_count, consecutive_failures, not_found_count,
+    `SELECT ats, tier, next_due_at, last_fetch_at, last_healthy_fetch_at, last_job_count, consecutive_failures, not_found_count,
             first_not_found_at, last_in_scope_seen_at, blocked_by_robots, cadence_seconds, created_at,
             suspect_streak, suspect_since, lease_owner, lease_token::text AS lease_token, lease_until
        FROM boards WHERE id = $1 FOR UPDATE`,
@@ -126,6 +129,7 @@ async function readBoard(query: Query, boardId: number): Promise<BoardRow> {
   const tier = row.tier as BoardState['tier'];
   if (!(BOARD_TIERS as readonly string[]).includes(tier)) throw new RangeError(`board ${boardId} has an unknown tier "${String(tier)}"`);
   return {
+    ats: row.ats as string,
     state: {
       id: boardId,
       tier,
@@ -329,8 +333,15 @@ async function run(query: Query, input: CommitInput): Promise<CommitResult> {
   }
 
   // Board patch (decision 5): the SAME schedule policy the classifier's fetch policy came from.
-  const patch = applyObservation(board.state, classification, { acceptedSuspect, possiblyInScopeSeen: input.possiblyInScopeSeen }, observedAt, input.schedulePolicy);
+  // The fleet guard (D27b): the counts are read ONLY for a definitive not-found that would take the board to `gone` (and whose hold has not expired). One statement, boards only.
+  let fleet: FleetCounts | null = null;
+  if (needsFleetCounts(board.state, classification, observedAt, input.schedulePolicy)) fleet = await readFleetCounts(query, { id: input.boardId, ats: board.ats }, observedAt);
+  const patch = applyObservation(board.state, classification, { acceptedSuspect, possiblyInScopeSeen: input.possiblyInScopeSeen }, observedAt, input.schedulePolicy, fleet);
   const { columns, meta } = splitBoardPatch(patch);
+  // The audit of a hold lives on the fetch row itself (`fetches.error`, which a not-found row fills with the classifier's detail): the note leads, the detail follows. No migration.
+  if (meta.heldByFleetGuard === true && meta.fleetHoldNote !== undefined && fetchId !== null) {
+    await expectRows(query, `UPDATE fetches SET error = $2 WHERE id = $1`, [fetchId, `${meta.fleetHoldNote} | ${classification.detail}`], 1, 'the fleet hold audit');
+  }
   Object.assign(columns, suspectCacheColumns(board, cache));
   const update = buildBoardUpdate(input.boardId, columns);
   if (update !== null) await expectRows(query, update.text, update.values, 1, 'the board update');

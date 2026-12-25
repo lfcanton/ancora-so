@@ -14,7 +14,7 @@ import { UNASSIGNED_KEY_PREFIX } from '../clustering/types.ts';
 import { GROWTH_HOST_CAP, GROWTH_HOSTS_SQL, GROWTH_TABLES, GROWTH_TABLES_SQL } from '../retention/growth.ts';
 import { providerPeriod } from '../spend/period.ts';
 import { STATUS_SQL, statusFromRows } from '../spend/status.ts';
-import { BIGGEST_TABLES, DAY_MS, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, UNREACHABLE_LONG_MS, UNREACHABLE_MS } from './constants.ts';
+import { BIGGEST_TABLES, DAY_MS, FLEET_HOLD_AUDIT_PREFIX, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, UNREACHABLE_LONG_MS, UNREACHABLE_MS, WEEK_MS } from './constants.ts';
 import { buildReport } from './build.ts';
 import type {
   ActivationRow,
@@ -169,6 +169,22 @@ SELECT b.ats, sum(c.n)::int AS n
   FROM boards b CROSS JOIN LATERAL (SELECT count(*)::int AS n FROM postings p WHERE p.board_id = b.id AND p.lifecycle = 'open') c
  WHERE b.ats = ANY($1::text[]) GROUP BY b.ats`;
 
+/**
+ * Row D27b, ONE statement for both lines (the loader's statement count has no room for a second one). `held`: the boards the fleet guard is holding: still in a not-found streak (not `gone`, `not_found_count >= 1`)
+ * AND with a not-found fetch row since the streak began whose `error` starts with the guard's marker (the commit writes it on the fetch row it holds); a board that answered healthy since has its streak reset and drops
+ * out. The streak boards are a handful, each probed once through `fetches_board_id_started_at_idx`; `n` is the boards and `oldest_s` the age of the oldest streak. `gone`: a `gone` board is never fetched again, so its
+ * `last_fetch_at` is the observation that made it `gone` (a reinstated board leaves the tier); `n` is the boards that went `gone` between `$3` and `$1`.
+ */
+const FLEET_SQL = `
+SELECT 'held' AS kind, b.ats, count(*)::int AS n, max(extract(epoch FROM ($1::timestamptz - b.first_not_found_at)))::float8 AS oldest_s
+  FROM boards b
+ WHERE b.tier <> 'gone' AND b.not_found_count >= 1 AND b.first_not_found_at IS NOT NULL
+   AND EXISTS (SELECT 1 FROM fetches f WHERE f.board_id = b.id AND f.started_at >= b.first_not_found_at AND f.outcome = 'not_found' AND starts_with(f.error, $2::text))
+ GROUP BY b.ats
+UNION ALL
+SELECT 'gone', ats, count(*)::int, NULL::float8 FROM boards WHERE tier = 'gone' AND last_fetch_at >= $3::timestamptz AND last_fetch_at <= $1::timestamptz GROUP BY ats
+ORDER BY 1, 2`;
+
 class MissingSettings extends Error {
   override name = 'visibility_settings_missing';
 }
@@ -183,6 +199,9 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
   const overdue = (await client.query(OVERDUE_SQL, [window.now, overdueAfterSeconds])).rows;
   const switches = (await client.query(SWITCHES_SQL)).rows;
   const off = switches.filter((row) => row.enabled === false).map((row) => text(row.ats));
+  const fleet = (await client.query(FLEET_SQL, [window.now, FLEET_HOLD_AUDIT_PREFIX, new Date(Date.parse(window.now) - WEEK_MS).toISOString()])).rows;
+  const holds = fleet.filter((row) => row.kind === 'held');
+  const goneRecent = fleet.filter((row) => row.kind === 'gone');
   const open = off.length === 0 ? [] : (await client.query(OPEN_ON_OFF_SQL, [off])).rows;
   return {
     tiers: tiers.map((row) => ({ ats: text(row.ats), tier: text(row.tier), n: count(row.n), neverHealthy: count(row.never_healthy), oldestHealthyAt: row.oldest === null ? null : instant(row.oldest) })),
@@ -200,6 +219,8 @@ async function loadBoards(client: ReportClient, window: ReportInput['window']): 
     overdue: overdue.map((row) => ({ tier: text(row.tier), n: count(row.n), worstLateSeconds: seconds(row.worst) })),
     overdueAfterSeconds,
     switches: switches.map((row) => ({ ats: text(row.ats), enabled: bool(row.enabled), disabledAt: row.disabled_at === null ? null : instant(row.disabled_at), disabledReason: row.disabled_reason === null ? null : text(row.disabled_reason), openPostings: row.enabled === true ? 0 : count(open.find((candidate) => candidate.ats === row.ats)?.n ?? 0) })),
+    fleetHolds: holds.map((row) => ({ ats: text(row.ats), boards: count(row.n), oldestAgeSeconds: seconds(row.oldest_s) })),
+    goneRecent: goneRecent.map((row) => ({ ats: text(row.ats), n: count(row.n) })),
   };
 }
 

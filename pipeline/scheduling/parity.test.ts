@@ -25,7 +25,7 @@ type DueKeys = keyof DueCandidate;
 export type StateMatchesRow = Assert<Equal<Writable<Omit<BoardState, 'tier'>>, Pick<Row, Exclude<StateKeys, 'tier'>>>>;
 export type DueMatchesRow = Assert<Equal<Writable<Omit<DueCandidate, 'tier'>>, Pick<Row, Exclude<DueKeys, 'tier'>>>>;
 export type TierIsTheUnion = Assert<Equal<BoardTier, (typeof SCHEMA_TIERS)[number]>>;
-export type PatchKeysAreColumns = Assert<Equal<Exclude<keyof BoardPatch, 'report' | 'reason' | 'parkedReason'>, (typeof PATCH_COLUMN_KEYS)[number]>>;
+export type PatchKeysAreColumns = Assert<Equal<Exclude<keyof BoardPatch, 'report' | 'reason' | 'parkedReason' | 'heldByFleetGuard' | 'fleetHoldNote'>, (typeof PATCH_COLUMN_KEYS)[number]>>;
 // A patch value has the column's type: a narrowed tier is assignable to the table's text column.
 export const tierFitsTheColumn: Row['tier'] = 'gone' satisfies BoardTier;
 

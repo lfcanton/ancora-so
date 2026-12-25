@@ -9,7 +9,7 @@
 import { MAX_SAMPLE_AGE_MS } from '../freshness/types.ts';
 import { summarise } from '../freshness/summary.ts';
 import { parseFreshnessResult } from '../freshness/validate.ts';
-import { DAY_MS, DB_SIZE_LIMIT_BYTES, HOUR_MS, REPORT_VERSION, TIERS } from './constants.ts';
+import { DAY_MS, DB_SIZE_LIMIT_BYTES, FLEET_HOLD_MAX_MS, HOUR_MS, REPORT_VERSION, TIERS } from './constants.ts';
 import type {
   BoardsRaw,
   BoardsReport,
@@ -193,6 +193,10 @@ function buildBoards(raw: BoardsRaw, nowMs: number): BoardsReport {
       byTier: raw.overdue.map((row) => ({ ...row, worstLateHours: hours(row.worstLateSeconds) })),
     },
     switches: [...raw.switches].sort((a, b) => a.ats.localeCompare(b.ats)),
+    fleetHolds: [...raw.fleetHolds]
+      .sort((a, b) => a.ats.localeCompare(b.ats))
+      .map((row) => ({ ...row, oldestAgeHours: hours(row.oldestAgeSeconds), daysLeft: Math.max(0, round((FLEET_HOLD_MAX_MS / 1000 - row.oldestAgeSeconds) / 86_400, 1)) })),
+    goneRecent: [...raw.goneRecent].sort((a, b) => a.ats.localeCompare(b.ats)),
   };
 }
 
@@ -355,6 +359,26 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
       if (row.enabled) continue;
       const since = row.disabledAt === null ? 'an unknown time' : `${row.disabledAt.slice(0, 10)} ${row.disabledAt.slice(11, 16)} UTC`;
       items.push({ code: `source_disabled:${row.ats}`, state: 'attention', count: row.openPostings, text: `Source ${row.ats} is switched off since ${since}: ${row.disabledReason ?? 'no reason recorded'}. Its boards are not fetched and its postings are hidden (${plural(row.openPostings, 'open posting', 'open postings')} on its boards).` });
+    }
+  }
+
+  // Row D27b: one line per source with a board held by the fleet guard, and one per source with boards that went `gone` in the last 7 days (none when there are none: no "ok" line).
+  if (report.boards.status === 'ok') {
+    for (const row of report.boards.data.fleetHolds) {
+      items.push({
+        code: `fleet_guard_hold:${row.ats}`,
+        state: 'attention',
+        count: row.boards,
+        text: `Source ${row.ats}: ${plural(row.boards, 'board', 'boards')} held by the fleet guard (a quarter of the source answered "not found", so ${row.boards === 1 ? 'it was' : 'they were'} not made gone). The oldest hold is ${row.oldestAgeHours} h old and ends in ${row.daysLeft} days, after which the board goes gone anyway. Check whether the vendor moved its API path.`,
+      });
+    }
+    for (const row of report.boards.data.goneRecent) {
+      items.push({
+        code: `source_boards_gone_7d:${row.ats}`,
+        state: 'attention',
+        count: row.n,
+        text: `Source ${row.ats}: ${plural(row.n, 'board', 'boards')} went gone in the last 7 days. A board that was gone by mistake comes back with \`npm run board -- reinstate\`.`,
+      });
     }
   }
 

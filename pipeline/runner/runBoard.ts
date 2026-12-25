@@ -252,7 +252,7 @@ async function runBoardInner(deps: RunnerDeps, run: RunContext, board: ClaimedBo
     }
     ledger.committed(board); // the commit released the lease in its own transaction
     const park = parkOf(classification, commit);
-    const committed = done({ ...blank(board), ...outcome, status: 'committed', lifecycle: lifecycleOf(commit), reopened: reopenedOf(board.id, commit), park });
+    const committed = done({ ...blank(board), ...outcome, status: 'committed', lifecycle: lifecycleOf(commit), reopened: reopenedOf(board.id, commit), park, ...(commit.boardPatchMeta.heldByFleetGuard === true ? { fleetHeld: { source: board.ats } } : {}) });
     return afterCommit(deps, run, board, committed, markedAt);
   }
 }

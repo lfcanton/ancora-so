@@ -54,6 +54,7 @@ export function buildSummary(input: SummaryInput): RunSummary {
   const phaseIssues: { boardId: number; phase: string; kind: string; version?: string; message?: string }[] = [];
   const phasesDeferred: number[] = [];
   const parkedBoards: { boardId: number; reason: string; until: string | null }[] = [];
+  const fleetHeldSources: Record<string, number> = {};
   const parks = new Map<string, ParkRecord>();
   const candidatesSkipped = new Set<string>();
   const sweeps: SweepReport[] = [...input.repairs.sweeps];
@@ -88,6 +89,7 @@ export function buildSummary(input: SummaryInput): RunSummary {
         if (report.outcome !== undefined) outcomes[report.outcome] = (outcomes[report.outcome] ?? 0) + 1;
         lifecycle = add(lifecycle, report.lifecycle);
         reopenedTotal += report.lifecycle.reopened;
+        if (report.fleetHeld !== undefined) fleetHeldSources[report.fleetHeld.source] = (fleetHeldSources[report.fleetHeld.source] ?? 0) + 1;
         for (const event of report.reopened) if (events.length < REOPENED_LISTED_MAX) events.push(event);
         break;
       case 'already_applied':
@@ -177,6 +179,7 @@ export function buildSummary(input: SummaryInput): RunSummary {
     robotsBlocked,
     parked: [...parks.values()].map((park) => ({ host: park.host, until: park.until.toISOString(), source: park.source })).sort((a, b) => (a.host + a.source).localeCompare(b.host + b.source)),
     parkedBoards,
+    fleetHeld: { total: Object.values(fleetHeldSources).reduce((sum, n) => sum + n, 0), sources: Object.fromEntries(Object.entries(fleetHeldSources).sort(([a], [b]) => a.localeCompare(b))) },
     leasesUnreleased: input.leasesUnreleased,
     versions: input.versions,
     waves: (input.waves ?? []).map((wave) => ({ claimed: wave.claimed, estimatedMs: wave.estimatedMs, actualMs: wave.actualMs })),

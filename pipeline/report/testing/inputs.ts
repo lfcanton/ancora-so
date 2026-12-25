@@ -45,6 +45,8 @@ export const boards = (): BoardsRaw => ({
   overdue: [{ tier: 'active', n: 2, worstLateSeconds: 11 * 3600 }],
   overdueAfterSeconds: 8 * 3600,
   switches: [],
+  fleetHolds: [],
+  goneRecent: [],
 });
 
 export const fetches = (): FetchesRaw => ({
@@ -152,6 +154,19 @@ export const switchedOffInput = (): ReportInput =>
     },
   });
 
+/** The busy week with the fleet guard holding four `workday` boards (the oldest first seen 2 days 6 h ago) and two `lever` boards that went gone in the last 7 days (row D27b). */
+export const fleetGuardInput = (): ReportInput =>
+  input({
+    boards: {
+      ok: true,
+      data: {
+        ...boards(),
+        fleetHolds: [{ ats: 'workday', boards: 4, oldestAgeSeconds: 54 * 3600 }],
+        goneRecent: [{ ats: 'lever', n: 2 }],
+      },
+    },
+  });
+
 /** A quiet week: nothing needs a human. */
 export const quietInput = (): ReportInput =>
   input({
@@ -164,7 +179,7 @@ export const emptyInput = (): ReportInput =>
   input({
     monthlyCostEur: null,
     engagement: { ok: true, data: { rows: [], monthViews: null } },
-    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600, switches: [] } },
+    boards: { ok: true, data: { tiers: [], unreachable: [], unreachableList: [], overdue: [], overdueAfterSeconds: 8 * 3600, switches: [], fleetHolds: [], goneRecent: [] } },
     fetches: { ok: true, data: { rows: [], healthyLast24h: [] } },
     postings: { ok: true, data: { visible: 0, cards: 0, visibleFirstSeenInWindow: 0, firstSeen: { current: 0, previous: 0 }, closedStillClosed: { current: 0, previous: 0 } } },
     money: { ok: true, data: { ...money(), periods: [], byKind: { core: { billedMicro: 0, reservedMicro: 0, headroomMicro: 5_000_000 }, optional: { billedMicro: 0, reservedMicro: 0, headroomMicro: 2_000_000 }, eval: { billedMicro: 0, reservedMicro: 0, headroomMicro: 500_000 } }, uncertainCount: 0, holds: { count: 0, amountMicro: 0, rows: [] }, staleSent: { count: 0, amountMicro: 0 } } },

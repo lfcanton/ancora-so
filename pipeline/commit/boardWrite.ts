@@ -13,6 +13,9 @@ export interface BoardPatchMeta {
   readonly reason?: BoardPatch['reason'];
   readonly report?: true;
   readonly parkedReason?: BoardPatch['parkedReason'];
+  /** D27b: the fleet guard held this observation (the board did not become `gone`). */
+  readonly heldByFleetGuard?: true;
+  readonly fleetHoldNote?: string;
 }
 
 export type BoardColumns = { [K in BoardColumnKey]?: unknown };
@@ -29,10 +32,12 @@ export function splitBoardPatch(patch: BoardPatch): { columns: BoardColumns; met
   for (const key of Object.keys(BOARD_PATCH_COLUMNS)) {
     if (key in patch && (patch as Record<string, unknown>)[key] !== undefined) columns[key] = (patch as Record<string, unknown>)[key];
   }
-  const meta: { reason?: BoardPatch['reason']; report?: true; parkedReason?: BoardPatch['parkedReason'] } = {};
+  const meta: { -readonly [K in keyof BoardPatchMeta]?: BoardPatchMeta[K] } = {};
   if (patch.reason !== undefined) meta.reason = patch.reason;
   if (patch.report !== undefined) meta.report = patch.report;
   if (patch.parkedReason !== undefined) meta.parkedReason = patch.parkedReason;
+  if (patch.heldByFleetGuard !== undefined) meta.heldByFleetGuard = patch.heldByFleetGuard;
+  if (patch.fleetHoldNote !== undefined) meta.fleetHoldNote = patch.fleetHoldNote;
   return { columns, meta };
 }
 

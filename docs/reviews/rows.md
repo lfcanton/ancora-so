@@ -7596,3 +7596,147 @@ Short re-check by the same **Opus 5.5** thread that wrote "Row D27a (Checker, 20
 **Accepted by the Lead under J117 and J137** after one full check by a fresh **Opus 5.5** (Codex had no quota): BLOCKED with one must (D27a-1: a switched-off source's closed jobs stayed in the snapshot's tombstones), ONE fix round (the same fragment now in the snapshot cut, `companies.json` and `health.json`, a scan test of every `postings` reader), short re-check ACCEPTED with no new must. Builder Sonnet 5.5 and the checks ran about 04:30 to 08:00 UTC (approximate).
 
 **Built:** migration 0015 `source_switch` (`ats_terms.enabled`, `disabled_at`, `disabled_reason`, one CHECK; `visible_postings` recreated with `AND coalesce(t.enabled, true)`; staged with its down migration), `pipeline/core/sourceEnabledSql.ts` (one leaf, used by the claim/plan SQL, the snapshot cut and the rollout copy), `pipeline/sources/` and `npm run source -- list|disable|enable` (local-only guard, reason required, writes only `ats_terms`), report lines for disabled sources, the `workday` `ats_terms` row (`allow_summary` false; the importer now accepts the listed Philips tenant with evidence and refuses an unlisted one; `seed/boards.json` unchanged), the readers scan test. Full `test:db` 1,704 tests green. **Not built:** the report's overdue and no-healthy-fetch sections still count a disabled source (backlog 253), starvation sizing after a long disable (backlog 253). Contract amendment bv. **Open:** backlog 253.
+
+## Row D27b (Checker, 2026-12-25)
+
+Fresh full check by **Opus 5.5** (Codex had no quota; the Builder was Sonnet 5.5, the same family, so every probe below was run again by me). I did not edit any code and made no network request. Every probe ran in scratch copies outside the repo (the working tree, and `git archive HEAD` for the before numbers), on my own Postgres (`JB_PGDATA` outside the repo, PID 40000 and per-run PIDs, all stopped). The repo holds no file of mine except this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 14,020 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run db:generate` | "No schema changes", `db/` untouched |
+| `npm run test:db` (FULL, after the Builder's last fixes) | 75 files, 1,727 tests, all green; none of the known flakes appeared |
+| Real-data probe through the real runner (scratch `zzCheckerReal.db.test.ts`) | see below |
+| Statement count probe, HEAD and tree, the same file (`zzCount.db.test.ts`) | healthy 11 / 11, repeat healthy 11 / 11, unconfirmed 404 9 / 9, 500 9 / 9, first not-found 9 / 9, early not-found 9 / 9, the not-found that goes `gone` 9 / **10** |
+| Boundary, expiry, concurrency, outage probes through the real commit (`zzBoundary.db.test.ts`) | see below |
+| EXPLAIN ANALYZE of `FLEET_COUNTS_SQL` with 8 sources and 3,000, 20,000 and 60,000 boards | Bitmap Index Scan on `boards_ats_host_slug_uq` each time; no `postings`; 0.2 to 2.7 ms |
+| Report loader statement count, HEAD and tree, with one source switched off | 39 at HEAD, **40** now (`MAX_STATEMENTS` is 40) |
+| Plain `node scripts/board.ts reinstate …` against the probe database | see below |
+| 19 mutations in a scratch copy (the guard's tests run on each) | 17 caught; 2 survive (see D27b-4 and "Checked and fine") |
+
+### Real-data results
+
+The world: 14 boards on the recorded feeds through the real runner, claim, adapters, classifier and commit, on a controlled clock: 5 Ashby (the `ramp` sample), 6 Lever (the `palantir` sample), and one each of Greenhouse, Recruitee and Personio. Day 0 is healthy for all 14.
+
+**The vendor moves.** From day 1, all 5 Ashby boards answer Ashby's real definitive 404 (`row-d8b-samples/not-found.*`, `text/plain` "Not Found" plus `x-ashby-request-id`). Lever `lv6` alone answers Lever's real 404.
+- **Day 1:** 6 first not-founds (`nf=1`), `fleetHeld` 0.
+- **Day 2:** all 5 Ashby boards are HELD: tier `watching`, `nf=1`, first sighting kept, due +24 h, failures 0, no lease, `fleetHeld: {total: 5, sources: {ashby: 5}}`. Lever `lv6` goes `gone` (1 of 6, no cross-source effect).
+- **Days 3 to 7** (up to 144 h after the first sighting): held every day. The count never advances.
+- **Day 8** (168 h after the first sighting): all 5 go `gone`, and `fleetHeld` is 0 again.
+- **`fetches.error`:** the first row is the plain classifier detail. Each held row is `fleet_guard_hold: 5 of 5 live ashby boards … the hold ends 2026-12-30T11:00:00.000Z | 404 with the ATS's own "no such board" answer`. The row that makes the board `gone` is the plain detail again.
+- **Report, day 3:** "Source ashby: 5 boards held … 48 h old and ends in 5 days" and "Source lever: 1 board went gone in the last 7 days".
+- **Report, day 7:** "144 h old and ends in 1 days".
+- **Report, day 8:** "ashby 5 boards went gone in the last 7 days". No hold line.
+
+**Recovery.** A second world, where the vendor comes back on day 3, after a day-2 hold: every Ashby board is back to `nf=0`, first sighting null, failures 0, a healthy receipt, its own tier (`watching`) and cadence (+24 h), and no lease. The report has no fleet line.
+
+**Reinstate** (plain `node`, the probe database by its local URL):
+- `--id 1`: tier `candidate`, counts 0, first sighting null, due now. The JSON line carries the previous state (`gone`, nf 2, …).
+- The same command again is a no-op that says so.
+- `--all-gone-of ashby` with no reason is refused (exit 1).
+- An unknown source is refused by name, with the list of known sources.
+- `--all-gone-of ashby --reason …` reinstates the other 4 in one transaction. Run again, it reports "no ashby board is gone".
+- A Neon URL is refused before any connection.
+
+**After reinstate:**
+- **Claim order** with everything due: `12 active, 8 watching, 4 candidate`. The reinstated board never outranks an active board.
+- **Vendor still down:** one more 404 gives `candidate nf=1`, not `gone` (a fresh streak).
+- **Vendor back:** one healthy fetch makes it `watching nf=0`.
+
+**Boundaries** (real commit, 404 twice 24 h apart; H = held, G = gone):
+
+| Boards answering | Live boards | Result |
+|---|---|---|
+| 2 | 100 | G |
+| 3 | 100 | G |
+| 3 | 12 | H |
+| 3 | 13 | G |
+| 4 | 16 | H |
+| 4 | 17 | G |
+| 3 | 3 | H |
+| 1 | 1 | G |
+| 2 | 2 | G |
+| 5 | 20 | H |
+| 5 | 21 | G |
+
+**Expiry with daily looks:**
+- held through day 6;
+- the first sighting + 7 d − 1 ms: still held;
+- the first sighting + 7 d: `gone`.
+
+**Concurrency** (READ COMMITTED; each commit locks only its own row; the counts take no lock):
+- 3 of 3 committing their second not-found at the same moment: all held, no error, no deadlock.
+- 2 seconds committing concurrently with a third board's first not-found: all held.
+- A held commit changes no counted column except `last_fetch_at`, so two concurrent commits cannot both read a state that a sequential order would not give. The one exception is the outage case in D27b-1.
+
+### Judgement of the departures
+
+- **"Streak under 7 days and looked at within 48 h" instead of "first sighting within 48 h": correct and needed.**
+  - I ran the brief's literal rule as a mutation: the fleet loses its boards on **day 3** (`day 3 board 1: expected tier active`). The hold could never last the promised week.
+  - It cannot hold forever: each board's hold ends 7 days after its OWN first sighting (`holdStillRuns`, `fleetGuard.ts`), whatever the fleet does. Only a healthy answer restarts a streak, and a healthy answer resets the board.
+  - One board cannot game it: `id <> $2` plus one, so a fleet needs three distinct boards.
+  - It holds a real incident through day 6 (real data above).
+  - Its weak point is the 48 h look window under a runner gap: D27b-1.
+- **`liveBoards`:**
+  - Excludes `gone` (verified).
+  - Includes switched-off sources. This is harmless: the switch is per source, so a source is all on or all off.
+  - Includes `candidate` and `dormant`. Candidates in the numerator: D27b-2. Dormant in the denominator: D27b-5 a.
+- **Audit in `fetches.error`:**
+  - The note is put in front of the classifier's detail; nothing is overwritten.
+  - The only reader of `fetches.error` in the code is the new report statement.
+  - The hold runs at most 7 days, so the 30-day `fetches` retention keeps it.
+- **No audit table for reinstate:** the JSON line is the only record, and the board row loses its `gone` history (`first_not_found_at` cleared). That is fine while the tool is local-only. Before L1 the Lead should decide on a persistent record (D27b-5 d).
+- **`fleetHeld` in camelCase:** right. Every other key of the run summary is camelCase.
+- **The two report lines in ONE statement:** the UNION ALL is fine. But the loader is now at exactly 40 of 40: D27b-3.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D27b-1 | should | `pipeline/commit/fleetCounts.ts:13` | **A runner gap of 48 h or more during a fleet incident still loses the whole source.** The probe: 5 of 5 boards have their first not-found at T0, and their seconds come at +72 h. All 5 go `gone`: each board sees the others' `last_fetch_at` older than the window, and boards already made `gone` drop out. The same seconds at +47 h are all held. The brief's own rule fails here too. This is not a must because it needs a vendor move that starts before a runner outage of 48 h or more, and the report's "went gone in the last 7 days" line plus `reinstate --all-gone-of` recover it. Fix idea: count a streak board by `first_not_found_at` within the hold maximum alone, or measure the look window from the previous run, not the wall clock. |
+| D27b-2 | should | `pipeline/commit/fleetCounts.ts:13`, `pipeline/scheduling/fleetGuard.ts` (the definition) | **New candidates that were never healthy can start a false "vendor moved its API path" hold.** The probe: 6 new candidates with bad slugs, in a source of 12 healthy boards. All 6 are held for a week, and the report tells a human to check the vendor's path. A seed import of a new source with wrong slugs does this. Fix idea: count in `notFoundBoards` only boards with `last_healthy_fetch_at IS NOT NULL`. A vendor move breaks boards that used to work. |
+| D27b-3 | should | `pipeline/report/constants.ts:34`, `pipeline/report/load.ts:178` | **The report loader is at exactly `MAX_STATEMENTS`:** 40 of 40 with one switched-off source (39 at HEAD). A section that fails at its last statement adds a `ROLLBACK TO SAVEPOINT` and reaches 41, so the documented "whatever the data" bound no longer holds. It is pinned only by tests: no runtime effect. The next row that adds a report statement must raise the constant: say so in the contract or raise it now. |
+| D27b-4 | should | `pipeline/boards/cli.db.test.ts:146-161` | **The test called "exactly 500 goes through" tests 499.** It deletes three of the 502 gone boards. The mutation `rows.length > REINSTATE_CAP` → `>=` survives the suite. The behaviour itself is right: my probe reinstated exactly 500, and refused 501 with nothing written. |
+| D27b-5 | should (grouped, minor and design) | as listed | (a) Dormant boards (looked at weekly) are in the denominator while they cannot yet be in the numerator. A source with more than about 7× as many dormant boards as active and watching ones does not hold on day 1. This cannot happen before boards are 180 days old; my 4 active plus 20 dormant probe held. (b) Past 500, the refusal says "reinstate them in smaller groups, by board", but the only smaller group is one board (`--id`): a 2,000-board incident needs 2,000 commands. (c) Wording: the note says "answered not found within 48 h", but the rule is "looked at within 48 h, streak under 7 days" (`fleetGuard.ts:82`). The report's "Oldest hold" is the streak age, counted from the first sighting (24 h before the hold starts). "ends in 1 days" (`build.ts:372`). (d) The reinstate audit is stdout only (the Lead's call, before L1). |
+
+No must.
+
+### Checked and fine
+
+- **Hot path:** a healthy commit runs 11 statements before and after the row, measured on HEAD and on the tree with the same file. A first not-found, an early one, an unconfirmed 404 and a 500 run 9 before and after. Only the not-found that reaches `gone` adds one statement (the counts), and a held one adds a second (the audit `UPDATE`).
+- **The counts statement:** reads `boards` only, through `boards_ats_host_slug_uq`, even with the real number of sources (8), and never `postings`.
+- **Pure files:**
+  - `tier.ts`, `policy.ts` and their tests are untouched.
+  - `applyObservation.ts` changes only `notFound` and gains a trailing, defaulted parameter.
+  - Every existing tier, `gone` and spacing test passes in the full run.
+- **The held patch:** keeps `notFoundCount`, `firstNotFoundAt`, failures and lease. It sets `lastFetchAt` and a due time 24 h on. A second held observation does not advance the count (7 days of real data).
+- **The commit:** a held observation always has a fetch row (`commitObservation.ts:282` returns `already_applied` before the guard otherwise).
+- **Reinstate:**
+  - It writes only `boards` (the Builder's xmin test passes, and the `UPDATE … WHERE tier = 'gone'` is the only write).
+  - It is idempotent.
+  - It refuses without writing: a missing reason, an unknown board, an unknown source, more than 500.
+  - It uses the same `checkHost` guard as `purge` and `source`, and the CLI test covers the full list of refused URLs.
+- **The report:**
+  - Only the new golden `fleet-guard.golden.md` is added; no other golden changed.
+  - The render test pins that the busy golden differs only by the fleet lines.
+  - Every number on real data was true: counts, ages, days left.
+- **Summary pin:** the `fleetHeld` key was added to the pinned list, with its shape `{sources, total}`.
+- **Mutations:**
+  - Caught: `FLEET_MIN` and the quarter at their boundaries; the expiry (by the unit test; in the database test the strict `first_not_found_at >` filter agrees at exactly 7 days); the `ats` filter; the 48 h window; the `+ 1`; the count advancing on a hold; the counts on every commit; no audit; reinstate keeping the first sighting or the lease; the reason not required; reinstate of any tier; the report ignoring the marker or the 7-day window; the summary never counting; `daysLeft`.
+  - Survive: the cap (D27b-4), and `decideFleetHold` without its own `reachesGone` check. The second is an equivalent mutant: `notFound` calls it only when `decision.gone`.
+- **Clean-up:** no live process; `git status` shows the same 32 paths as at the start, plus this file.
+
+### Verdict
+
+**ACCEPTED.** No must under J117. The guard holds and releases exactly at the Lead's boundaries. It expires on day 7 and recovers fully on real feeds through the real runner. It adds no statement to the hot path. Reinstate does only the documented reset. D27b-1 to D27b-5 go to the backlog. D27b-1 and D27b-2 are worth a small follow-up row before the guard is relied on live.
+
+## Row D27b (Lead acceptance, 2026-12-25)
+
+**Accepted by the Lead under J117 and J138** after one full check by a fresh **Opus 5.5** (Codex had no quota): ACCEPTED with no musts, so no fix round and no re-check. Builder Sonnet 5.5 and the check ran about 08:00 to 10:30 UTC (approximate).
+
+**Built:** `pipeline/scheduling/fleetGuard.ts` (pure: the second counted definitive not-found is HELD when at least 3 boards and a quarter of the source's live boards have not-found streaks, for at most 7 days from the first sighting, then `gone`), one commit statement that runs only for the observation that would reach `gone` (the healthy commit stays at 11 statements), `fetches.error` prefixed `fleet_guard_hold:`, `fleetHeld` in the run summary, report lines (boards held, boards gone in the last 7 days), `npm run board -- reinstate` (a `gone` board back to `candidate`, one board or all of a source up to 500, reason required, local-only guard, writes only `boards`, no audit table: the JSON line carries the previous state). Full `test:db` 1,727 tests green. **Not built:** a live re-probe before a board goes `gone` (needs the network: D17), an audit table for reinstate. Contract amendment bw. **Open:** backlog 254.

@@ -15,12 +15,13 @@
  * - suspect, not accepted: refetch after `suspectRefetchMs`, receipt and count untouched;
  * - failed and an unconfirmed 404 or 410: failure count + 1, the classifier's retry plan; a
  *   candidate waits at least a day between attempts and is parked after `candidateMaxRetries`;
- * - a definitive 404 or 410: the `gone` rule (two, at least 24 h apart);
+ * - a definitive 404 or 410: the `gone` rule (two, at least 24 h apart), held by the fleet guard when a quarter of the source answers the same (D27b);
  * - blocked: `blockedByRobots`, recheck daily; defer and aborted change (almost) nothing.
  * A `gone` board is terminal here: its patch is empty.
  */
 import type { FetchClassification } from '../core/classifyFetch.ts';
 import { cadenceIntervalMs, DEFAULT_SCHEDULE_POLICY, type CadenceTier, type SchedulePolicy } from './policy.ts';
+import { decideFleetHold, type FleetCounts } from './fleetGuard.ts';
 import { countsAsHealthy, decideNotFound, decideTier } from './tier.ts';
 import type { BoardPatch, BoardState, ParkedReason, PatchColumnKey, Signals } from './types.ts';
 
@@ -29,6 +30,8 @@ type Columns = { -readonly [K in PatchColumnKey]?: BoardState[K] };
 interface Meta {
   readonly report?: true;
   readonly parkedReason?: ParkedReason;
+  readonly heldByFleetGuard?: true;
+  readonly fleetHoldNote?: string;
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -132,10 +135,19 @@ function suspect(board: BoardState, classification: FetchClassification, now: Da
   return finish(board, columns, classification.reason);
 }
 
-function notFound(board: BoardState, classification: FetchClassification, now: Date, policy: SchedulePolicy): BoardPatch {
+function notFound(board: BoardState, classification: FetchClassification, now: Date, policy: SchedulePolicy, fleet: FleetCounts | null): BoardPatch {
   // An unconfirmed 404 or 410 behaves as a failed fetch and never counts toward `gone`.
   if (!classification.notFoundCountsTowardGone) return failure(board, classification, now, policy);
   const decision = decideNotFound(board, now, policy);
+  // D27b: the fleet guard. A counted observation that WOULD make the board `gone`, while a quarter of the source (at least three boards) answers not-found, is held: the count stays
+  // one below the threshold (the board's own), the first sighting is kept, and the board is looked at again after the normal spacing. The hold expires `FLEET_HOLD_MAX_MS` after the first sighting.
+  if (decision.gone) {
+    const hold = decideFleetHold(board, classification, fleet, now, policy);
+    if (hold.held) {
+      const columns: Columns = { lastFetchAt: now, blockedByRobots: false, nextDueAt: after(now, policy.fetch.notFoundGoneSpacingMs) };
+      return finish(board, columns, classification.reason, { heldByFleetGuard: true, fleetHoldNote: hold.note });
+    }
+  }
   const columns: Columns = { lastFetchAt: now, blockedByRobots: false, nextDueAt: decision.nextDueAt };
   if (decision.counted) {
     columns.notFoundCount = decision.notFoundCount;
@@ -149,7 +161,7 @@ function notFound(board: BoardState, classification: FetchClassification, now: D
 /**
  * The patch for one observation. `now` is the observation's `observedAt`; `policy` defaults to
  * `DEFAULT_SCHEDULE_POLICY` (build another with `makeSchedulePolicy`, the only place its numbers
- * are checked). Throws RangeError on an invalid `now` or a classification that contradicts itself
+ * are checked). `fleet` (row D27b) is the commit's count of the source's boards, or null: only a definitive not-found that would reach `gone` reads it (`fleetGuard.ts`). Throws RangeError on an invalid `now` or a classification that contradicts itself
  * (a failure without a retry plan); every other input has an answer.
  */
 export function applyObservation(
@@ -158,9 +170,10 @@ export function applyObservation(
   signals: Signals,
   now: Date,
   policy: SchedulePolicy = DEFAULT_SCHEDULE_POLICY,
+  fleet: FleetCounts | null = null,
 ): BoardPatch {
   if (!Number.isFinite(now.getTime())) throw new RangeError('now must be a valid Date');
-  // Terminal here: a human reinstates a `gone` board (not built).
+  // Terminal here: a human reinstates a `gone` board (`npm run board -- reinstate`, D27b).
   if (board.tier === 'gone') return {};
 
   switch (classification.outcome) {
@@ -173,7 +186,7 @@ export function applyObservation(
     case 'failed':
       return classification.reason === 'details_deferred' ? deferredDetails(board, classification, now) : failure(board, classification, now, policy);
     case 'not_found':
-      return notFound(board, classification, now, policy);
+      return notFound(board, classification, now, policy, fleet);
     case 'blocked':
       // Got as far as robots.txt, not as far as the board: no `lastFetchAt`, no failure count.
       return finish(board, { blockedByRobots: true, nextDueAt: after(now, policy.fetch.robotsRecheckMs) }, classification.reason);

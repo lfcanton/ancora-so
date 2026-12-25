@@ -246,6 +246,8 @@ export interface BoardReport {
   readonly phaseIssues: readonly PhaseIssue[];
   /** The board's own park (a Retry-After beyond the limit, or candidate retries exhausted), in its summary entry (D15a-7). */
   readonly park: BoardPark | null;
+  /** D27b: the fleet guard held this board's definitive not-found observation (it did NOT become `gone`); the source it belongs to. */
+  readonly fleetHeld?: { readonly source: string };
   /** The host parks this board's feed requests and its observation caused (the guard's and the classifier's), host name only. */
   readonly parks: readonly ParkRecord[];
 }
@@ -314,6 +316,11 @@ export interface RunSummary {
   readonly parked: readonly { readonly host: string; readonly until: string; readonly source: 'feed' | 'robots' }[];
   /** Boards parked by their own observation (a Retry-After beyond the limit; candidate retries exhausted). */
   readonly parkedBoards: readonly { readonly boardId: number; readonly reason: string; readonly until: string | null }[];
+  /**
+   * D27b, the fleet guard: boards whose definitive not-found observation was HELD (the board did not become `gone`) because a quarter of their source (at least three boards) answered not-found
+   * too. `total` is the counter; `sources` names each source and how many of its boards were held in this run (a vendor that moved its API path shows here as one source with many boards).
+   */
+  readonly fleetHeld: { readonly total: number; readonly sources: Readonly<Record<string, number>> };
   /** Boards whose lease could not be released even by the final cleanup: the lease expires by itself (30 minutes) and the board is claimable again then. */
   readonly leasesUnreleased: readonly number[];
   readonly versions: { readonly active: string; readonly candidates: readonly string[] };

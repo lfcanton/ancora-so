@@ -132,6 +132,15 @@ export function renderMarkdown(report: WeeklyReport): string {
         table(['Source', 'Switch', 'Since', 'Reason', 'Open postings hidden'], b.switches.map((row) => [row.ats, row.enabled ? 'on' : 'off', row.disabledAt === null ? '' : stamp(row.disabledAt), row.disabledReason ?? '', row.enabled ? '' : fmtInt(row.openPostings)])),
       );
     }
+    if (b.fleetHolds.length > 0) {
+      out.push(
+        '',
+        'Fleet guard (a definitive "not found" is held, not made gone, while a quarter of the source answers it too): boards held per source.',
+        '',
+        table(['Source', 'Boards held', 'Oldest hold', 'Days left before it expires'], b.fleetHolds.map((row) => [row.ats, fmtInt(row.boards), fmtAge(row.oldestAgeHours), String(row.daysLeft)])),
+      );
+    }
+    if (b.goneRecent.length > 0) out.push('', `Boards that went gone in the last 7 days: ${b.goneRecent.map((row) => `${row.ats} ${fmtInt(row.n)}`).join(', ')}.`);
     out.push('', b.overdue.total === 0 ? `Overdue boards: none (a board is overdue when it is more than ${b.overdue.afterHours} h past its due time).` : `Overdue boards: ${fmtInt(b.overdue.total)} more than ${b.overdue.afterHours} h past their due time (${b.overdue.byTier.map((row) => `${row.n} ${row.tier}, worst ${row.worstLateHours} h late`).join('; ')}).`);
   }
 

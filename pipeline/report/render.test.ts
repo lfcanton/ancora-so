@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { buildReport } from './build.ts';
 import { fmtAge, fmtBytes, fmtInt, fmtUsd, renderMarkdown } from './render.ts';
-import { emptyInput, failedInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
+import { emptyInput, failedInput, fleetGuardInput, input, quietInput, switchedOffInput } from './testing/inputs.ts';
 
 function reasons(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(reasons);
@@ -38,6 +38,14 @@ describe('renderMarkdown', () => {
     expect(added.filter((line) => !/source|Source|\| (ashby|greenhouse|lever|workday) \||Switch/.test(line))).toEqual([]);
     expect(busy.filter((line) => !off.includes(line))).toEqual([]);
     expect(off.join('\n')).toContain('| lever | off | 2026-12-27 08:30 UTC | an employer asked us to stop listing / their jobs | 41 |');
+  });
+
+  test('golden: a busy week with the fleet guard holding boards and boards gone in the last 7 days (D27b): two needs-a-human lines and one table are the only difference from the busy golden', async () => {
+    await expect(renderMarkdown(buildReport(fleetGuardInput()))).toMatchFileSnapshot('./testing/fleet-guard.golden.md');
+    const busy = renderMarkdown(buildReport(input())).split('\n');
+    const held = renderMarkdown(buildReport(fleetGuardInput())).split('\n');
+    expect(busy.filter((line) => !held.includes(line))).toEqual([]);
+    expect(held.filter((line) => !busy.includes(line)).filter((line) => !/workday|lever|[Ff]leet guard|Source \| Boards held|---/.test(line))).toEqual([]);
   });
 
   test('golden: sections that failed', async () => {

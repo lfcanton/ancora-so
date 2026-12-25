@@ -46,7 +46,7 @@ export type PatchColumnKey = (typeof PATCH_COLUMN_KEYS)[number];
 export type ParkedReason = 'candidate_retries_exhausted';
 
 /** Not columns: what the run summary and the persister read next to the columns. */
-export const PATCH_META_KEYS = ['report', 'reason', 'parkedReason'] as const;
+export const PATCH_META_KEYS = ['report', 'reason', 'parkedReason', 'heldByFleetGuard', 'fleetHoldNote'] as const;
 
 /**
  * What changes on the `boards` row, and nothing else: a column whose new value equals the current
@@ -62,6 +62,10 @@ export type BoardPatch = {
   readonly reason?: Reason;
   /** Set together with `report` when the tier machine itself parked the board. */
   readonly parkedReason?: ParkedReason;
+  /** D27b: the fleet guard held this definitive not-found observation (the board did NOT become `gone`). Set together with `fleetHoldNote`. */
+  readonly heldByFleetGuard?: true;
+  /** D27b: the note the fetch audit row carries when the guard held (counts, the rule, when the hold ends). */
+  readonly fleetHoldNote?: string;
 };
 
 /** What the caller knows about the observation that the classifier does not (D5b, D10a). */

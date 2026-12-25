@@ -99,6 +99,17 @@ export interface SourceSwitchRow {
   readonly disabledReason: string | null;
   readonly openPostings: number;
 }
+/** Row D27b: a source with boards HELD by the fleet guard (a definitive not-found that did not make the board `gone`). `oldestAgeSeconds` counts from the oldest held board's first not-found sighting. */
+export interface FleetHoldRow {
+  readonly ats: string;
+  readonly boards: number;
+  readonly oldestAgeSeconds: number;
+}
+/** Row D27b: boards of a source that went `gone` in the last 7 days (their last fetch is the observation that made them so). */
+export interface GoneRecentRow {
+  readonly ats: string;
+  readonly n: number;
+}
 export interface BoardsRaw {
   readonly tiers: readonly BoardTierRow[];
   readonly unreachable: readonly UnreachableCountRow[];
@@ -109,6 +120,10 @@ export interface BoardsRaw {
   readonly overdueAfterSeconds: number;
   /** The switch of every source that has an `ats_terms` row, by name (row D27a). Empty when the table is empty. */
   readonly switches: readonly SourceSwitchRow[];
+  /** Sources with at least one board held by the fleet guard, by name (row D27b). Empty when none. */
+  readonly fleetHolds: readonly FleetHoldRow[];
+  /** Sources with boards that went `gone` in the last 7 days, by name (row D27b). Empty when none. */
+  readonly goneRecent: readonly GoneRecentRow[];
 }
 
 export interface FetchRow {
@@ -286,6 +301,10 @@ export interface BoardsReport {
   readonly overdue: { readonly total: number; readonly afterHours: number; readonly byTier: readonly (OverdueRow & { readonly worstLateHours: number })[] };
   /** The switch state per source (row D27a), by name. */
   readonly switches: readonly SourceSwitchRow[];
+  /** Sources with boards held by the fleet guard (row D27b): how many, the oldest hold, and the days left before the oldest hold expires (never below 0). */
+  readonly fleetHolds: readonly (FleetHoldRow & { readonly oldestAgeHours: number; readonly daysLeft: number })[];
+  /** Sources with boards that went `gone` in the last 7 days (row D27b). */
+  readonly goneRecent: readonly GoneRecentRow[];
 }
 
 export interface OutcomeCounts {
