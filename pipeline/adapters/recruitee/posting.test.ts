@@ -83,7 +83,7 @@ describe('the 6 real offers, mapped in full', () => {
 
   test('the descriptions are the readable text of the HTML, and none of them is empty', () => {
     const mapped = board('real-board.json').map((offer) => toRawPosting(offer, NOW));
-    expect(mapped.map((posting) => posting.descriptionText.length)).toEqual([5858, 3508, 229, 2964, 4711, 215]);
+    expect(mapped.map((posting) => posting.descriptionText.length)).toEqual([5843, 3494, 229, 2949, 4694, 215]);
     expect(mapped[0].descriptionText.startsWith('Werken bij aaff betekent werken bij')).toBe(true);
     for (const posting of mapped) expect(posting.descriptionText).not.toMatch(/<[a-z/]/i);
   });

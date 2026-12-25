@@ -1,0 +1,39 @@
+name: Bug report
+description: Report something broken on ancora or in this repository
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For security issues, email hello@ancora.so instead (see SECURITY.md).
+        Please do not include personal data (names, email addresses, phone numbers).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What went wrong, and on which page or command.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Page URL (if on ancora.so)
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you can, include what you clicked or ran and what you saw.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I have not included any personal data.
+          required: true

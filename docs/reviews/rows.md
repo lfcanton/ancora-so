@@ -8257,3 +8257,60 @@ No must. On the Lead's matrix and on real data: no non-remote or unknown-mode po
 ## Row D14c (Lead acceptance, 2026-12-25)
 
 Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14c.md`; Codex had no quota): ACCEPTED with no musts and one grouped should (J117), no fix round. Gates: lint, typecheck, 15,564 unit tests, `test:db` 79 of 80 files (the one failure is the clock test, backlog 259 a). Real data: of 939 real postings 64 have no city and 10 of those are remote; the Checker forced them through the writer in a scratch mapper: all 10 publish with correct apply links and place text that matches the source; the other 54 stay held. Shoulds in backlog 261; C1 amendment `ca` updated; J157.
+
+## Row CL1a (Checker, 2026-12-25)
+
+Short check by Sonnet 5.5 (brief `docs/briefs/check-row-cl1a.md`; the Builder was Flash). Read-only: nothing fixed, nothing committed, no network, no `.env*`, `.vercel/`, `.neon` or `.pgdata` read. No personal value is written here: file, line and kind only.
+
+### Commands run
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `npx vitest run pipeline/adapters/recruitee --maxWorkers=2` | 4 files, 587 tests, all green |
+| 2 | Character-level diff of each redacted file against `git show HEAD:<path>` (script in the scratchpad) | see Results |
+| 3 | Same descriptions mapped through `toRawPosting` from the HEAD fixture and the new one | old lengths equal the old expectation, new lengths equal the new one |
+| 4 | `git grep -nIE 'aaff\.nl\|\b06( [0-9]{2}){4}'`, then a scan for emails and phone shapes in all `docs/briefs/*-samples/` and `pipeline/adapters/*/fixtures/` (Greenhouse, Lever, Ashby, Personio, Workable, Teamtailor, Pinpoint, Workday, Recruitee; there is no BambooHR folder) | counts in Results |
+| 5 | The old recruiter name and email tokens (taken from the HEAD fixture) searched with `grep -rIiF` over the whole checkout, untracked files included | 0 hits |
+| 6 | Ruby `YAML.safe_load` over `.github/**/*.yml` | all 4 parse |
+| 7 | `git ls-files .mcp.json .claude`; `git check-ignore -v` | empty; both ignored; `.mcp.json.example` not ignored |
+| 8 | The guard step's own `git grep`, run by hand on the working tree with untracked files, bucketed by file | see Findings |
+| 9 | `npx eslint pipeline/adapters/recruitee/posting.test.ts` | clean |
+| 10 | `git status`, `git diff HEAD --stat`, `git diff --cached --name-status` | see Results |
+
+### Results
+
+| Check | Result |
+|---|---|
+| Recruitee tests | Green (587). |
+| `real-board.json` | 73,774 to 73,662 characters (-112); 26 edit regions; 8 of 692 lines differ; every region sits inside a contact sentence (name before "onze recruiter", an email in `mailto:` and in the link text, a phone number); 0 regions outside. |
+| `synthetic-schema-array-root.json` | 37,904 to 37,854 (-50); 12 regions; 4 of 290 lines; 0 outside. |
+| `synthetic-truncated.json` | 35,456 to 35,418 (-38); 9 regions; 1 line (the file is one line); 0 outside. |
+| `row-d8c-samples/list.sample.json` | 73,834 to 73,722 (-112); 26 regions; 8 of 692 lines; 0 outside. Identical shape to `real-board.json`. |
+| `mailto:` count | Unchanged in all four (8, 4, 3, 8); each now points to the `example.invalid` role address; each phone is `06 00 00 00 00`. |
+| `posting.test.ts:86` | Honest. Offers 0, 1, 3, 4 lose 15, 14, 15, 17 characters; offers 2 and 5 are unchanged (229, 215). Each changed offer has ONE contiguous changed span near the end (66 to 86 characters old, 51 to 69 new), which is the contact sentence. Nothing else in the readable text moved. |
+| Remaining `aaff.nl` in the tree | Company site links (`www.aaff.nl/...`), seed and test domain strings, review prose: no `name@aaff.nl` address anywhere. Remaining `06 xx xx xx xx` shapes: only the placeholder. |
+| Old names, emails, phones | 0 hits anywhere in the checkout (untracked files included). |
+| Other adapters' fixtures and samples | 0 non-example emails and 0 phone numbers near a contact word in the other 8 adapters' fixtures and in the 8 other `*-samples` folders. |
+| Other Recruitee fixtures | 9 more files hold only the system applicant-inbox addresses of the form `inbox-id@<tenant>.recruitee.com` (a machine id, not a person), unchanged from HEAD. Not personal. |
+| YAML | `ci.yml`, `dependabot.yml`, `bug.yml`, `company.yml` parse; issue-form ids are unique. `ci.yml`: `on` has `push: [main]` and `pull_request`, `permissions: contents: read` (narrower than before), `concurrency` per workflow and ref, `timeout-minutes: 30`, 13 steps with valid keys. |
+| Action pins | Three tags kept with `# TODO pin SHA (needs network)`. No SHA was invented. Dependabot's `github-actions` entry will keep them current once pinned. |
+| `.mcp.json`, `.claude/skills` | Untracked (12 staged deletions, nothing else staged); both ignored; `skills-lock.json` still tracked, as the report allows. `.mcp.json.example` holds a public Neon MCP URL and a `<your-project-id>` placeholder: no secret-looking value. |
+| `NOTICE` and `pipeline/fields/places/README.md` | Match `app/about/page.tsx:157-170` (GeoNames, CC BY 4.0, link, licence link). The source URL and the date (2026-12-23) match the header of `cities.tsv`. The "filtered to 15,000" change note and the capitals remark are accurate for GeoNames `cities15000`. |
+| README, CONTRIBUTING, SECURITY, templates, PR template | Read as a stranger and as the founder. Every schema rule in CONTRIBUTING matches `pipeline/seed/schema.ts` (version 1, 200 and 500 character limits, 20 boards, country, domain rules, `approvedBy`, future date, duplicates, the nine adapters). README scripts match `package.json`. No licence is stated beyond "all rights reserved for now" (J151 O1). The one-line contribution grant is there (J151). Email is `hello@ancora.so` everywhere. |
+| Scope | Changed files are the listed ones. `docs/decisions.md`, `docs/status.md`, `docs/backlog.md`, `CLAUDE.md`, `app/`, `components/` are untouched. `docs/playbook.md`, the new S2b section of `docs/research.md`, `lib/data/schema.ts`, `lib/data/publication.test.ts` and `pipeline/publish/` are NOT this row's work: keep them out of the CL1a commit. The Neon-id change in `docs/research.md` itself is correct. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| CL1a-1 | must | `.github/workflows/ci.yml` guard, hit at `docs/briefs/row-cl1a.md:10` | The guard excludes `docs/repo-cleanup.md` and `ci.yml`, but the Builder brief `docs/briefs/row-cl1a.md` quotes the guard's own pattern text (line 10). The history rewrite replaces the Neon ids, not the pattern text, so the guard would fail on the clean tree. Fix: add this file to the exclusions, or reword the line. |
+| CL1a-2 | must | guard pattern, hit at `pipeline/classifier/rules.versioning.test.ts:176` | The `/Users/` alternative also matches a deliberately fake home path in a classifier test (not the founder's home path, so the rewrite does not touch it). The guard would fail on it. Fix: narrow the alternative to the founder's own home prefix, or exclude that test. |
+| CL1a-3 | should (grouped) | see items | (a) README says a licence "will be chosen before contributions are accepted", while CONTRIBUTING and the PR template say contributions are welcome now: align one of them. (b) CONTRIBUTING says "a pull request cannot add a Workday tenant"; the validator refuses an unlisted tenant, but `tenants.json` is a repo file, so say "the maintainer adds tenants". (c) The README run section skips whatever the app needs beyond `npm install` (database, env): I did not run `npm run dev`, so whether it starts bare is unverified. (d) The fixtures `README.md` calls the redacted files "partly synthetic"; the 20 other Recruitee fixtures were built from the same offers and carry only inbox ids, so the claim holds, but say that those were checked. (e) `docs/status.md` and `docs/decisions.md` still hold the Neon ids and a T3 `mcp:` id: CL1b, known and out of scope, but the guard needs them gone before it can pass. |
+
+No other must. The rest of the row is clean.
+
+**Verdict: BLOCKED**, only for CL1a-1 and CL1a-2: both are one-line changes to the guard (an exclusion and a narrower pattern), and no recheck of the redaction is needed. Everything else in the row is accepted.
+
+## Row CL1a (Lead acceptance, 2026-12-25)
+
+Built by Flash, short check by Sonnet 5.5 (`docs/briefs/check-row-cl1a.md`): BLOCKED on two musts (CI guard matched its own brief and a fake test path), ONE fix round by the same builder, accepted after the Lead read the guard step and the builder's guard run (236 pre-existing hits, all in the out-of-scope set of CL1b and the rewrite). Recruitee tests 587 passed; redacted fixtures changed only inside contact sentences; no other adapter's fixtures hold personal contacts. J159.

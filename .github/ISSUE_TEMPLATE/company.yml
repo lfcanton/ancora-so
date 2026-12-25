@@ -1,0 +1,63 @@
+name: Suggest a company
+description: Suggest a company with a public ATS job board to add to ancora
+title: "Company: "
+labels: ["company"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting a company. Please do not include personal data (names, email addresses, phone numbers).
+        For security issues, email hello@ancora.so instead (see SECURITY.md).
+  - type: input
+    id: company
+    attributes:
+      label: Company name
+    validations:
+      required: true
+  - type: input
+    id: domain
+    attributes:
+      label: Company website domain
+      description: The bare domain, for example example.com (no www., no path).
+    validations:
+      required: true
+  - type: dropdown
+    id: ats
+    attributes:
+      label: ATS
+      options:
+        - Greenhouse
+        - Lever
+        - Ashby
+        - Recruitee
+        - Personio
+        - Workable
+        - Teamtailor
+        - Pinpoint
+        - Workday (curated tenants only)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: board-url
+    attributes:
+      label: Public ATS board URL
+      description: The public careers or ATS board URL you checked (not a LinkedIn page).
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Where you saw the board and why it is a fit for product design or UX roles. Do not paste job description text.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The board is a public ATS feed (not LinkedIn or another aggregator) and needs no login.
+          required: true
+        - label: I have not included any personal data.
+          required: true

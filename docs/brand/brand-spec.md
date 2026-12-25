@@ -13,7 +13,7 @@ Convert to outlines in the final files.
 
 **Color:** Laguna **#0A9396**, on the symbol only. Wordmark in black or white, as svolta does. Works on light and dark backgrounds. A darker shade for UI buttons is the product designer's call.
 
-**Relation to svolta:** siblings, not twins. Same symbol grammar, same lowercase, a close geometric wordmark; own color, own symbol. svolta: #7470FE, wordmark font unidentified (asked Marta).
+**Relation to svolta:** siblings, not twins. Same symbol grammar, same lowercase, a close geometric wordmark; own color, own symbol. svolta: #7470FE, wordmark font unidentified (asked the sister brand's designer).
 
 **Open:** EUIPO check of "ancora" in classes 35/42/9; Figma refinement; final SVG/PNG/favicon exports.
 

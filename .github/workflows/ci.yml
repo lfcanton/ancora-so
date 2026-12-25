@@ -2,15 +2,31 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
 
-      - uses: actions/setup-node@v4
+      - name: Guard against private paths and ids
+        run: |
+          if git grep -nIE '~|<neon-project-id>|<neon-org-id>|mcp:[0-9a-f-]{8}' -- . ':!docs/repo-cleanup.md' ':!docs/briefs/row-cl1a.md' ':!docs/briefs/check-row-cl1a.md' ':!.github/workflows/ci.yml'; then
+            echo "Found a private path or id in the tracked tree." >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
         with:
           node-version: 24
           cache: npm
@@ -34,7 +50,7 @@ jobs:
       - name: Lighthouse budget
         run: npm run build && npm run lighthouse
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4 # TODO pin SHA (needs network)
         if: always()
         with:
           name: lighthouse-report

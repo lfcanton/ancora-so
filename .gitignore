@@ -32,6 +32,12 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# local MCP config (C-5), keep `.mcp.json.example` tracked
+.mcp.json
+
+# local agent skills (C-7), keep `skills-lock.json` tracked
+/.claude/skills/
+
 # local env files
 .env*
 .env*.local

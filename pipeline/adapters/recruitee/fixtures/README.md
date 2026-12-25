@@ -12,6 +12,12 @@ the full body was 4,738,311 bytes (4.7 MB, just under the 5 MiB default cap).
 | `real-board-404.json` | the body of a 404 for a board that does not exist: exactly `{"error":"Not Found"}` (21 bytes; `404 application/json; charset=utf-8`, `server: Cowboy`, a `x-request-id`, no redirect). **The definitive-not-found evidence is the media type, this body AND the two headers** (D8c-9): the body alone is a stock error shape. The headers are not a file here; the tests build them (`new Headers({ server: 'Cowboy', ... })`, from `docs/briefs/row-d8c-samples/not-found.headers.txt`) |
 | `real-titles.json` | the 307 titles with their `location` and `city` of the whole captured board (titles and places only; mostly Dutch) |
 
+**Privacy edit (CL1a):** the recruiter names, work email addresses and phone numbers named in the recorded
+descriptions (and copied into the derived fixtures) were replaced by neutral placeholders
+(`recruiter@example.invalid` and `06 00 00 00 00`); the fixture content is therefore partly synthetic. Only those
+contact details changed; every other field is as captured. The other nine Recruitee fixtures that contain addresses
+were checked and hold only machine inbox ids (of the form `inbox-id@<tenant>.recruitee.com`), not personal data.
+
 **Synthetic** (`synthetic-*`): made by hand or by editing the recorded offers, because the real failure or value was
 not captured. They say what a failure of that kind would plausibly look like; none is evidence of what Recruitee really sends.
 The offers inside `synthetic-content-cases.json` and `synthetic-salary-cases.json` are the real second offer with a short
