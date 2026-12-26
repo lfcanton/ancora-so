@@ -8897,3 +8897,97 @@ Read-only on code, no network except my own loopback servers (random free ports,
 ## Row W10a (Lead acceptance, 2026-12-26)
 
 Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-w10a.md`): BLOCKED on three musts; ONE fix round (`docs/briefs/fix-row-w10a.md`); re-check by the same Sonnet thread (`docs/briefs/recheck-row-w10a.md`): ACCEPTED with no must. Gates: lint, typecheck, 15,804 unit tests, `check:stories`, `build-storybook`, e2e 345 passed, `test:db` green but the known clock test. The Checker ran a real `next start` against a fresh publication: 30 rows on `/`, 27 and 4 behind the region rewrite, 16,099 requests with 0 metadata/body disagreements. Shoulds in backlog 267; J165.
+
+## Row W10b (Checker, 2026-12-26)
+
+Full check by Sonnet 5.5 (a different family from the Flash Builder), brief `docs/briefs/check-row-w10b.md`. Read-only on code; no network except my own loopback servers (a fixture server on a random port and a real `next start` on port 3150, both stopped by captured PID, nothing left listening). No `.env.local`, no Neon. Probes and the mutation copy lived in the session scratchpad. The repo is unchanged by me except this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `npm run typecheck` | exit 0, 0 warnings / exit 0 |
+| `npm test -- --maxWorkers=2` | 302 files, 15,834 passed, 1 skipped (256 s) |
+| `npm run check:stories` / `npm run build-storybook` | 50 of 50 have a story / exit 0 |
+| `npm run e2e` (one run, through the slot wrapper) | 345 passed, 0 failed (6.4 min), including the `live` project |
+| `npm run test:db` (FULL) | 92 of 93 files, 1,983 of 1,985 tests, 1 skipped. Only the known `pipeline/sources/cli.db.test.ts:95` failed |
+| Real `next start` (production build) with `SNAPSHOT_SOURCE=live`, `REVALIDATE_SECRET` set, the repo's preload, my own loopback pointer and Blob server serving publications from the real packer with fresh timestamps | see Real-data results |
+| `cold-load.test.ts` ×7 | see Real-data results |
+| Mutations on a scratch copy outside the repo (18) | 17 killed for a right reason, 1 survived (W10b-1) |
+
+### Real-data results
+
+**Revalidate on a real server.** Pointer on generation A (fresh, 28 roles, no banner). I switched the pointer to B (cut 7 h old, 11 roles, "Data delayed"). Without the POST, `/` kept showing A (two requests). After one authenticated POST (204), the next `/` showed B. The pointer log shows one pointer read for the page and the proxy together (shared reader), and no core re-fetch when the core hash is unchanged. `/` is `no-store` and dynamic in this build, so `revalidatePath` has nothing visible to invalidate here: what the probe proves is the memo drop; `revalidatePath` is only proven as "called, did not throw" (204).
+
+**Epoch guard, real server.** Pointer slowed to 3 s on A. Request R1 started the slow read of A; at 1 s I flipped the pointer to B and POSTed. A request while R1 was in flight already showed B. When R1's old read of A landed, the next two requests still showed B (the old read did not refill the memo). Pointer log: `pointer:A(delayed 3000)`, `pointer:B`.
+
+**Authentication, 32 attempts (raw sockets, status, body, headers):**
+
+| Attempt | Result |
+|---|---|
+| exact secret | 204, `cache-control: no-store`, no body |
+| one char wrong, prefix, suffix, lower-cased secret, `bearer`, `BEARER`, `Basic`, no scheme, double space, tab, empty value, `Bearer` alone, `Bearer `, no header, `X-Authorization`, `X-Revalidate-Secret`, cookie, long garbage (5 KB) | 401, empty body, `no-store`, no `www-authenticate`, no hint |
+| secret in the query string, in a JSON body, in a form body | 401 |
+| two `authorization` headers: good+bad, good+good | 204 (Node's HTTP parser keeps the FIRST copy of `authorization`; still needs the exact secret) |
+| bad+good | 401 |
+| trailing space, extra leading space after the colon | 204: the HTTP parser strips optional whitespace before the route sees the value, so the secret is still exact (the route itself rejects a raw trailing space, tested) |
+| NUL byte in the header, `Content-Length: -1` or `abc` | 400 from Node, never reaches the route |
+| `REVALIDATE_SECRET` unset, and set to empty (restarted the server for each): `Bearer `, `Bearer`, `Bearer undefined`, `Bearer null`, no header, any header | 503, empty, `no-store`: nobody authenticates |
+| trailing slash `/api/revalidate/` | 308 to `/api/revalidate` (Next default), uppercase path 404 |
+
+The server log has 0 hits for the secret. `proxy.ts` is unchanged and its matcher `/((?!api|_next|favicon.ico).*)` skips `/api/*`; the route answers as shown.
+
+**Methods.** GET, HEAD, OPTIONS, PUT, DELETE, PATCH, with and without the secret in the header or query: 405, `allow: POST`, `no-store`, empty.
+
+**Body size.** 1,024 bytes with a length: 204. 1,025: 413. 100 KB: 413. Chunked with no length: 1,024 gives 204, 1,025 gives 413, 5 MB gives 413 and the server closed the socket early (broken pipe on my side). Declared 5,000 and sending 10: 413 (judged on the declared size). Declared 99,999,999,999: 413. Declared 10 and sending 5,000: 400 from Node. Unauthenticated with 5 MB declared: 401 first, the body is never read. The server stayed up after every case.
+
+**Delayed-empty matrix (the page `/`, same server).**
+
+| Pointer age | Core | Status | Robots | Roles heading | Text |
+|---|---|---|---|---|---|
+| fresh | loads, healthy | 200 | indexable | Roles 28 | rows, no banner |
+| 7 h | loads, healthy | 200 | indexable | Roles 11 | banner "Data delayed", list still shown, expired rows dropped |
+| 8.5 h | loads, every member expired | 200 | `noindex` | "Roles" (no number) | "Data delayed, last update …", no list, no "0 roles", no "No roles match" |
+| 30 h | loads, every member expired | 200 | `noindex` | "Roles" | same |
+| fresh, cold | fails | 200 | `noindex` | "Roles" | delayed text, no list, no count |
+| 7 h, cold | fails | 200 | `noindex` | "Roles" | same |
+| 30 h, cold | fails | 200 | `noindex` | "Roles" | same |
+| none (500), cold | n/a | 200 | `noindex` | "Roles" | generic "couldn't load roles", no delayed text |
+| none (500), warm | last good pointer kept | 200 | as the last good pointer | | |
+
+A healthy page is never `noindex` and no real count is hidden. A fresh pointer with every member expired is not buildable (members expire 8 h after verification, the cut is at most hours behind it, so the pointer is over 6 h old before everything expires); the packer's own invariants also reject the attempt. That is the only cell I could not produce.
+
+**Cold-load timing, 7 runs of the Builder's test (load average 7.4 to 8.7, i.e. a busy Mac).** Core cold load median 36.9, 37.5, 39.1, 40.0, 43.9, 45.0, 48.5 ms (the Builder reported 37). Per-run min 35.0 to 37.2 ms, per-run max 52 to 97 ms (the max is the JIT-cold first run). One pack: 4.1 to 5.5 ms. Zod core parse alone: median 19.4 to 25.6 ms, so the parse is about half of the core cost. Synthetic core: 3,143,152 bytes raw, 124,203 bytes gzip (25:1, because synthetic text repeats; a real core will compress less and be larger on the wire). The test passes every time; its bound is 800 ms, about 17 to 22 times the median. It can fail only on a regression of that size (a large quadratic one). The numbers match the Builder's within noise.
+
+What the number is: fetch from an in-memory fake, gunzip, SHA-256, zod, in a process that has already JIT-warmed over 7 runs. It excludes the network round trip to Blob and the transfer of the gzip bytes, and a real cold lambda's code load and JIT. The synthetic 5,000-member core is 3.14 MB raw against the reader's 4,000,000-byte cap (`too_large`): the cap trips at about 6,300 members of this shape (the real corpus is 25 members). The test file says honestly that the real core is tiny and the 5,000 one synthetic.
+
+**Mutations (scratch copy, 18).** Killed: compare with `===` (only by the source-text test), trim the header, no memo invalidation in the route, no epoch guard, no `pointerInFlight` reset, 413 check removed, `no-store` dropped, empty secret allowed (no 503), `revalidatePath` removed, robots ignores a delayed empty, count not blanked on a delayed empty, `startsWith` compare, invalidate before authentication, 200 with a body on success, invalidate skipping the global reader, 413 at `>=`, GET returning 204. **Survived: accept the secret from the query string in addition to the header (M16)**: with a safe `URL` parse, no unit test fails (W10b-1). With the unsafe version the mutant is killed only because `rawRequest` has no `url`.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| W10b-1 | should (grouped) | `app/api/revalidate/route.test.ts` | (a) No test sends the secret in the query string or the body (M16 survives); the real server rejects it, so only the test is missing. (b) The constant-time check is a regex on the source text; `===` is killed only by it, and the near-miss tests cannot tell a constant-time compare from a plain one. (c) The chunked-with-no-length 1,025 case is tested with a stream, not on a real socket (real probe: fine). |
+| W10b-2 | should (grouped, report quality) | `lib/data/snapshot/cold-load.test.ts:154-157` | The 800 ms bound is about 20 times the median, so only a gross regression fails it. It does not compare with the 1,500 ms LCP budget and says nothing about the network. The synthetic gzip ratio (25:1) hides the real transfer size. The 7 runs are one JIT-warm process; the first run (the max) is the nearest to a cold lambda: 52 to 97 ms. The 3.14 MB synthetic core sits close to the 4 MB reader cap, which the report should state. |
+| W10b-3 | observation | `request.ts:116-139`, route | The route invalidates the memo of the instance that receives the POST. Other warm instances keep the 30 s memo (design 4.10 accepts this: a 30 s old pointer only delays a new generation). Not provable here (no Vercel). |
+
+No must under J117: no authentication hole, no unbounded body read, no header logging, no cacheable or hinting response, no method but POST, the proxy matcher unchanged, the memo invalidated on a real server with the epoch guard working, the delayed-empty change hides no count on a healthy page and never makes a healthy page `noindex`, no regression in unit, e2e or db tests, nothing in `pipeline/`, no `next/*` in `lib/` or `components/`, no hard-coded colour or size, README names no env so the route header documents `REVALIDATE_SECRET`.
+
+### Checked and fine
+
+- Authentication is checked before the body is touched; unauthenticated oversize bodies are never read.
+- `no-store` on 204, 401, 405, 413, 503; 204 and the error answers have empty bodies and no cookie, `www-authenticate` or hint.
+- Secret unset or empty answers 503 even for `Bearer `.
+- Constant-time compare (SHA-256 digests plus `timingSafeEqual`), no trimming.
+- `invalidatePointerMemo` keeps loaded cores and packs cached; an old in-flight read cannot refill the memo (real server).
+- Page, metadata and proxy share one reader through `globalThis`, so one POST reaches all three (real server).
+- Delayed-empty state says why, shows no number, no list, `noindex`; 7 h pointer with a loadable core still shows the list, the banner and applies expiry.
+- Builder's reported cold-load figure (37 ms) reproduced (37 to 48 ms); the test states that the real core is tiny and the 5,000 one synthetic.
+
+### Verdict: ACCEPTED
+
+No must under J117. W10b-1 and W10b-2 go to the backlog as shoulds; W10b-3 is a note for the Lead.
+
+## Row W10b (Lead acceptance, 2026-12-26)
+
+Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-w10b.md`) on a real `next start`: ACCEPTED with no musts (J117), no fix round. Gates: lint, typecheck, 15,834 unit tests, stories, e2e 345 passed, `test:db` green but the known clock test. 32 authentication attempts, 1,024/1,025-byte bodies, memo drop and the in-flight race proven on the real server; 17 of 18 mutations killed. Shoulds in backlog 268; J166.

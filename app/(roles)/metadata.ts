@@ -17,11 +17,16 @@ import {
 /**
  * Error/unavailable SSR renders carry no indexable content: mark them noindex
  * in their metadata while keeping the response itself private and no-store.
+ * A delayed empty result (every member expired) is the same kind of state:
+ * it says why no roles can be confirmed, never a bare zero count for crawlers.
  */
 export function robotsForViewStatus(
   status: RolesViewStatus,
+  delayed = false,
 ): Metadata['robots'] {
-  return status === 'error' || status === 'unavailable'
+  return status === 'error' ||
+    status === 'unavailable' ||
+    (status === 'empty' && delayed)
     ? { index: false }
     : undefined;
 }
@@ -58,7 +63,8 @@ export function rolesMetadata({
       regionBucket: regionFromLocation,
       ...(source !== undefined ? { source } : {}),
     });
-  const resolvedRobots = robotsForViewStatus(resolvedView.status) ?? robots;
+  const resolvedRobots =
+    robotsForViewStatus(resolvedView.status, resolvedView.delayed) ?? robots;
   return {
     title: copy.title,
     description: copy.subline,

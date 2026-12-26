@@ -441,6 +441,10 @@ describe('RolesPageClient', () => {
     expect(liveText()).toBe(
       `${ROLES_DELAYED_EMPTY_TITLE}. Data delayed, last update ${expectedLabel}.`,
     );
+    const listHeading = document.querySelector(
+      '[data-roles-list] [data-section="group"] h2',
+    );
+    expect(listHeading?.textContent ?? '').not.toMatch(/\d/);
   });
 
   test('fresh empty offers the suggested drop and Reset filters when the state differs from entry', async () => {

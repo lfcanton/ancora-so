@@ -114,6 +114,31 @@ export function resetSnapshotRequestCacheForTests(): void {
 }
 
 /**
+ * Drop the pointer memo of the process-wide reader(s) without creating one
+ * (row W10b, AC-RD-10). A cold process has nothing memoised; a warm one must
+ * see the next pointer on its next request. The installed test reader (when
+ * present) is invalidated too, so it follows the same route contract.
+ */
+export function invalidateDefaultSnapshotPointerMemo(): void {
+  const holder = globalThis as unknown as Record<string, unknown>;
+  const testReader = getTestReader();
+  if (
+    testReader !== null &&
+    typeof testReader.invalidatePointerMemo === 'function'
+  ) {
+    testReader.invalidatePointerMemo();
+  }
+  const existing = holder[SNAPSHOT_DEFAULT_READER_KEY];
+  if (
+    isReaderLike(existing) &&
+    existing !== testReader &&
+    typeof existing.invalidatePointerMemo === 'function'
+  ) {
+    existing.invalidatePointerMemo();
+  }
+}
+
+/**
  * Open the snapshot for one request. Fixture mode returns the bundled fixture
  * synchronously behind a resolved promise; live mode opens one pinned
  * snapshot, whose generation stays fixed for the whole request.

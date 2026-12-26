@@ -72,7 +72,7 @@ describe('roles page server renderer', () => {
     expect(html).toContain('data-row-link=""');
   });
 
-  test('SSR delayed-empty uses its own state, never the no-match line', async () => {
+  test('SSR delayed-empty uses its own state, never the no-match line or a zero count', async () => {
     const cutAt = new Date(
       Date.parse(FIXTURE_NOW) - 7 * 60 * 60 * 1000,
     ).toISOString();
@@ -96,6 +96,20 @@ describe('roles page server renderer', () => {
     expect(html).not.toContain('No roles match');
     expect(html).not.toContain('Widest filter to drop');
     expect(html).not.toContain('data-row-link');
+    const headings = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map(
+      (match) => match[1].replace(/<[^>]+>/g, ''),
+    );
+    const rolesHeading = headings.find((heading) => heading.startsWith('Roles'));
+    expect(rolesHeading).toBe('Roles');
+    expect(rolesHeading).not.toMatch(/\d/);
+    const delayedEmptyMeta = rolesMetadata({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: 'europe',
+      now: later,
+      source: delayedSource,
+    });
+    expect(delayedEmptyMeta.robots).toEqual({ index: false });
   });
 
   test('SSR error from loadResults renders the error state with no partial list', async () => {
@@ -190,5 +204,7 @@ describe('roles page server renderer', () => {
     expect(robotsForViewStatus('unavailable')).toEqual({ index: false });
     expect(robotsForViewStatus('ready')).toBeUndefined();
     expect(robotsForViewStatus('empty')).toBeUndefined();
+    expect(robotsForViewStatus('empty', true)).toEqual({ index: false });
+    expect(robotsForViewStatus('ready', true)).toBeUndefined();
   });
 });

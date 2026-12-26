@@ -199,6 +199,48 @@ describe('snapshot reader: AC-RD-1 pointer memo and pinned generation', () => {
     expect(opened.ok).toBe(true);
     expect(pointer.reads).toHaveLength(2);
   });
+
+  test('AC-RD-10 invalidatePointerMemo drops the memo and an in-flight old read cannot refill it', async () => {
+    const pending: Array<(value: string | null) => void> = [];
+    let reads = 0;
+    const deferredPointer = {
+      read: (): Promise<string | null> => {
+        reads += 1;
+        return new Promise((resolve) => {
+          pending.push(resolve);
+        });
+      },
+      countFetch: async (): Promise<void> => undefined,
+    };
+    const moved = buildFixtureLivePublication({ generation: 2 });
+    const blobs = loadPublicationIntoBlobs(PUBLICATION);
+    loadPublicationIntoBlobs(moved, blobs);
+    const reader = new SnapshotReader({
+      pointer: deferredPointer,
+      blobs,
+      now: createControlledClock(FIXTURE_NOW).now,
+      allowedOrigin: ORIGIN,
+    });
+
+    const first = reader.open();
+    expect(reads).toBe(1);
+    reader.invalidatePointerMemo();
+    const second = reader.open();
+    expect(reads).toBe(2);
+
+    // Resolve the newer read first, then let the stale in-flight read finish:
+    // it must not overwrite the memo with the old generation.
+    pending[1]!(moved.pointerJson);
+    const newer = success(await second);
+    expect(newer.generation).toBe(2);
+    pending[0]!(PUBLICATION.pointerJson);
+    const older = success(await first);
+    expect(older.generation).toBe(PUBLICATION.pointer.generation);
+
+    const next = success(await reader.open());
+    expect(next.generation).toBe(2);
+    expect(reads).toBe(2);
+  });
 });
 
 describe('snapshot reader: AC-RD-2 verified core, fail closed', () => {

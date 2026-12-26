@@ -152,6 +152,7 @@ export class SnapshotReader {
 
   private pointerMemo: { checkedAtMs: number; result: PointerReadResult } | null = null;
   private pointerInFlight: Promise<PointerReadResult> | null = null;
+  private pointerMemoEpoch = 0;
   private lastGood: Pointer | null = null;
 
   /** Loaded cores (and in-flight loads) keyed by the core SHA-256. */
@@ -169,6 +170,18 @@ export class SnapshotReader {
     this.keepLastGood =
       options.keepLastGoodOnRedisFailure ??
       KEEP_LAST_GOOD_POINTER_ON_REDIS_FAILURE;
+  }
+
+  /**
+   * AC-RD-10: the authenticated revalidate route drops the in-process pointer
+   * memo so the next `open()` reads `snapshot:current` immediately instead of
+   * waiting for the 30 s memo. Loaded immutable cores and packs stay cached;
+   * an in-flight pointer read started before this call cannot refill the memo.
+   */
+  invalidatePointerMemo(): void {
+    this.pointerMemoEpoch += 1;
+    this.pointerMemo = null;
+    this.pointerInFlight = null;
   }
 
   /**
@@ -286,11 +299,14 @@ export class SnapshotReader {
       return memo.result;
     }
     if (this.pointerInFlight !== null) return this.pointerInFlight;
+    const epoch = this.pointerMemoEpoch;
     const promise = this.refreshPointer();
     this.pointerInFlight = promise;
     try {
       const result = await promise;
-      this.pointerMemo = { checkedAtMs: nowMs, result };
+      if (this.pointerMemoEpoch === epoch) {
+        this.pointerMemo = { checkedAtMs: nowMs, result };
+      }
       return result;
     } finally {
       if (this.pointerInFlight === promise) this.pointerInFlight = null;

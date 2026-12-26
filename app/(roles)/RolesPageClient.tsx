@@ -453,7 +453,8 @@ export function RolesPageClient({
     pending ||
     failed ||
     currentView.status === 'error' ||
-    currentView.status === 'unavailable';
+    currentView.status === 'unavailable' ||
+    (currentView.status === 'empty' && currentView.delayed);
   const shown = pendingNumbers(view, blankNumbers);
   const filterStatus: FilterStatus = pending
     ? 'loading'
