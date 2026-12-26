@@ -9,7 +9,25 @@
 import { MAX_SAMPLE_AGE_MS } from '../freshness/types.ts';
 import { summarise } from '../freshness/summary.ts';
 import { parseFreshnessResult } from '../freshness/validate.ts';
-import { DAY_MS, DB_SIZE_LIMIT_BYTES, FLEET_HOLD_MAX_MS, HOUR_MS, REPORT_VERSION, TIERS } from './constants.ts';
+import {
+  BLOB_ADVANCED_ALLOWANCE,
+  BLOB_LINES,
+  BLOB_SIMPLE_PER_DAY,
+  BLOB_WINDOW_MS,
+  DAY_MS,
+  DB_SIZE_LIMIT_BYTES,
+  DEGRADED_NOT_RECORDED,
+  FLEET_HOLD_MAX_MS,
+  HOUR_MS,
+  MONTHLY_CHECKLIST,
+  NO_BLOBGET,
+  NO_BLOBS,
+  NO_BLOB_CALLS,
+  NO_GENERATIONS,
+  REPORT_VERSION,
+  SKIPPED_NOT_RECORDED,
+  TIERS,
+} from './constants.ts';
 import type {
   BoardsRaw,
   BoardsReport,
@@ -29,6 +47,8 @@ import type {
   NeedsHumanItem,
   PolicyRaw,
   PolicyReport,
+  PublicationRaw,
+  PublicationReport,
   PostingsRaw,
   PostingsReport,
   RegionRow,
@@ -419,6 +439,60 @@ export const UNAVAILABLE: readonly UnavailableItem[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
+// (g) The Blob publication (row D14b-4, AC-PUB-22): every figure a table gave or `unavailable` with its reason, never a made-up zero
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+export function buildPublication(raw: PublicationRaw, window: ReportInput['window']): PublicationReport {
+  const hasCalls = raw.firstCallAt !== null;
+  const advanced = raw.windowByOp.put + raw.windowByOp.list;
+  const windowSlot: PublicationReport['window'] = hasCalls
+    ? ok({
+        advanced,
+        allowance: BLOB_ADVANCED_ALLOWANCE,
+        byOp: { put: raw.windowByOp.put, list: raw.windowByOp.list },
+        // `del` is NOT an advanced operation (S2b): it is shown beside, never added
+        deletes: raw.windowByOp.del,
+        failedCalls: raw.failedCalls,
+        alert: advanced > BLOB_LINES.alert,
+        degraded: advanced > BLOB_LINES.degrade,
+        hardCap: BLOB_LINES.hardCap,
+      })
+    : na(NO_BLOB_CALLS);
+
+  // Projection: the week's calls, per op, scaled from the days the data covers (at most 7) to a 31-day window.
+  const firstMs = raw.firstCallAt === null ? null : Date.parse(raw.firstCallAt);
+  const weekStartMs = Date.parse(window.start);
+  const weekEndMs = Date.parse(window.end);
+  let projection: PublicationReport['projection'];
+  if (firstMs === null) projection = na(NO_BLOB_CALLS);
+  else if (firstMs >= weekEndMs) projection = na('the first Blob call is after this week: there is no week of data to project from');
+  else {
+    const days = Math.min(7, Math.max(1, Math.ceil((weekEndMs - Math.max(firstMs, weekStartMs)) / DAY_MS)));
+    const scale = BLOB_WINDOW_MS / DAY_MS / days;
+    const put = Math.round(raw.weekByOp.put * scale);
+    const list = Math.round(raw.weekByOp.list * scale);
+    const del = Math.round(raw.weekByOp.del * scale);
+    projection = ok({ basedOnDays: days, byOp: { put, list }, advanced: put + list, deletes: del, overAllowance: put + list > BLOB_ADVANCED_ALLOWANCE });
+  }
+
+  const uploaded: PublicationReport['uploaded'] = raw.blobRows === 0 ? na(NO_BLOBS) : ok({ blobs: raw.uploadedInWeek.blobs, bytes: raw.uploadedInWeek.bytes });
+  const storage: PublicationReport['storage'] = raw.blobRows === 0 ? na(NO_BLOBS) : ok({ blobs: raw.live.blobs, bytes: raw.live.bytes });
+
+  let fetches: PublicationReport['readerFetches'];
+  if (raw.blobgetDays.length === 0) fetches = na(NO_BLOBGET);
+  else {
+    const total = raw.blobgetDays.reduce((sum, day) => sum + day.n, 0);
+    fetches = ok({ perDayAverage: Math.round((total / raw.blobgetDays.length) * 10) / 10, maxDay: Math.max(...raw.blobgetDays.map((day) => day.n)), days: raw.blobgetDays.length, allowancePerDay: BLOB_SIMPLE_PER_DAY });
+  }
+
+  const served: PublicationReport['served'] = raw.generationRows === 0 ? na(NO_GENERATIONS) : ok(raw.servedInWeek);
+  const abandoned: PublicationReport['abandoned'] = raw.generationRows === 0 ? na(NO_GENERATIONS) : ok(raw.abandonedInWeek);
+  const degradedNow: PublicationReport['degradedNow'] = hasCalls ? ok(advanced > BLOB_LINES.degrade) : na(NO_BLOB_CALLS);
+
+  return { window: windowSlot, projection, uploaded, storage, readerFetches: fetches, served, abandoned, skipped: na(SKIPPED_NOT_RECORDED), degraded: na(DEGRADED_NOT_RECORDED), degradedNow, checklist: MONTHLY_CHECKLIST };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
 // (f) The freshness sample (row D22)
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -455,6 +529,7 @@ export function buildReport(input: ReportInput): WeeklyReport {
     money: section(input.money, buildMoney),
     retention: section(input.retention, buildRetention),
     policy: section(input.policy, buildPolicy),
+    ...(input.publication === undefined ? {} : { publication: section(input.publication, (raw) => buildPublication(raw, input.window)) }),
     freshness,
     // A freshness sample that was given and is this week's leaves the list (it has its own section); one that was given and is unusable says why in the list.
     unavailable: freshness.state === 'ok' ? UNAVAILABLE.filter((item) => item.id !== 'freshness_sample') : input.freshness === undefined ? UNAVAILABLE : UNAVAILABLE.map((item) => (item.id === 'freshness_sample' ? { ...item, reason: freshness.reason } : item)),

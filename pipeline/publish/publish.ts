@@ -26,13 +26,14 @@ import type { SnapshotStore } from '../snapshot/store.ts';
 import { SnapshotError, type BuildHooks, type BuildOptions, type SnapshotDb } from '../snapshot/types.ts';
 import { createCompositeStore } from './compositeStore.ts';
 import { decideGovernor, GOVERNOR_LINES, type GovernorDecision } from './governor.ts';
-import type { GenerationRow, Ledger } from './ledger.ts';
+import { LedgerError, type GenerationRow, type Ledger } from './ledger.ts';
 import { planPublication } from './pack.ts';
 import { BlobPortError, KEYS, PUT_OPTIONS, type BlobPort, type PointerPort, type PointerState, type RevalidatePort } from './ports.ts';
 import { readGeneration, type GenerationParts } from './readGeneration.ts';
+import { runRetention, type RetentionResult } from './retention.ts';
 import { PublishError, type PackLimits, type PackPlan, type PackedFile, type PlannedOps } from './types.ts';
 
-/** Every typed end of a run. The first eight are the brief's; `redis_ahead` and `upload_failed` are two the design's text needs (reported in the row's notes). */
+/** Every typed end of a run. The first eight are the brief's; `redis_ahead`, `upload_failed` and `busy` are the ones the design's text needs (reported in the row's notes). */
 export const PUBLISH_OUTCOMES = [
   'served', // the CAS moved the pointer: readers see the new generation
   'abandoned', // the fence refused (a moved policy identity or a lost cut race), or a newer pointer was already there: Redis untouched, the files are swept later
@@ -44,10 +45,11 @@ export const PUBLISH_OUTCOMES = [
   'redis_unavailable', // Redis failed three times in a row: the pointer step is left to step 0 of the next run
   'redis_ahead', // Redis holds a pointer newer than anything Postgres fenced: impossible by construction, so the run stops and alerts
   'upload_failed', // a `put` failed twice (a transient error) or was refused: the staged generation is abandoned
+  'busy', // the fence did not get its lock in time (an activation in flight): nothing was written, the generation stays staged, the next run recovers
 ] as const;
 export type PublishOutcome = (typeof PUBLISH_OUTCOMES)[number];
 
-export const PUBLISH_STEPS = ['reconcile', 'build', 'pack', 'governor', 'intent', 'upload', 'fence', 'pointer_intent', 'cas', 'served', 'revalidate', 'report'] as const;
+export const PUBLISH_STEPS = ['reconcile', 'build', 'pack', 'governor', 'intent', 'upload', 'fence', 'pointer_intent', 'cas', 'served', 'revalidate', 'report', 'retention'] as const;
 export type PublishStep = (typeof PUBLISH_STEPS)[number];
 
 export interface PublishHooks {
@@ -65,6 +67,8 @@ export interface PublishOptions {
   readonly limits?: Partial<PackLimits>;
   /** Run step 0 only and answer `reconciled` (the repair run of the probe's runbook). */
   readonly reconcileOnly?: boolean;
+  /** Steps 10 and 11 (row D14b-4): after a SERVED run, the daily sweep and the weekly audit, each when due and allowed by the governor. Off by default: the CLI of D14b-5 turns it on. */
+  readonly retention?: boolean;
 }
 
 export interface PublishDeps {
@@ -121,8 +125,10 @@ export interface PublishResult {
   readonly uploaded: { readonly created: readonly string[]; readonly existed: readonly string[] };
   readonly pointer: Pointer | null;
   readonly revalidated: boolean | null;
-  /** Whether the two report keys were written (a failing Redis leaves them false: logged, never fatal). */
+  /** Whether the two report keys were written (a failing Redis leaves them false: logged, never fatal; a stop with no good health to carry writes none). */
   readonly reported: { readonly attempt: boolean; readonly health: boolean };
+  /** Steps 10 and 11 (`options.retention`), or null when they did not run. An audit `incident` (the served core is missing from Blob) raises `exitCode` to at least 1. */
+  readonly retention: RetentionResult | null;
 }
 
 /** The ledger window of the governor is ALWAYS read from `blob_ops`: the run counts what it attempts, not what the port says. */
@@ -155,6 +161,21 @@ export function redactText(text: string): string {
   let out = text;
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, '[redacted]');
   return out;
+}
+
+/** The stored `snapshot:health` with the attempt added, when it holds a good value (an object whose `health` is not null); else `null`: there is nothing good to carry. */
+function carryHealth(stored: string | null, attempt: { readonly at: string; readonly outcome: string; readonly reason: string | null }): string | null {
+  if (stored === null) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(stored);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.health !== 'object' || record.health === null) return null;
+  return canonicalJson({ ...record, attempt });
 }
 
 const errorClass = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
@@ -214,17 +235,31 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
   // ---- step 9, the report keys, written on every outcome ------------------------------------------------------------------------------
 
   async function finish(outcome: PublishOutcome, extra: { readonly reason?: string | null; readonly exitCode?: number } = {}): Promise<PublishResult> {
-    const failure = outcome === 'blob_quota' || outcome === 'core_too_large' || outcome === 'redis_unavailable' || outcome === 'redis_ahead' || outcome === 'upload_failed';
+    const failure = outcome === 'blob_quota' || outcome === 'core_too_large' || outcome === 'redis_unavailable' || outcome === 'redis_ahead' || outcome === 'upload_failed' || outcome === 'busy';
     const exitCode = extra.exitCode ?? (failure ? 1 : 0);
+    const reason = extra.reason ?? null;
     const at = isoOf(now());
-    const attempt = { at, g, outcome, window_ops: windowOps, hard_cap: GOVERNOR_LINES.hardCap, degraded: governor?.degraded ?? false };
-    const health = parts === null ? { v: 1, at, g: null, cut_at: null, health: null } : { v: 1, at, g: parts.generation, cut_at: parts.cutAt, health: parts.health };
+    // The reason and the exit code ride in the attempt (D14b-3-3): a degraded-cadence wait (exit 0) and the hard cap (exit 3) are told apart by the probe.
+    const attempt = { at, g, outcome, reason, exit_code: exitCode, window_ops: windowOps, hard_cap: GOVERNOR_LINES.hardCap, degraded: governor?.degraded ?? false };
+    const attemptFields = { at, outcome, reason };
     const reported = { attempt: false, health: false };
     const attemptWrite = await redis('set', () => pointer.set(KEYS.attempt, canonicalJson(attempt)));
     reported.attempt = attemptWrite.ok;
-    const healthWrite = await redis('set', () => pointer.set(KEYS.health, canonicalJson(health)));
-    reported.health = healthWrite.ok;
-    if (!reported.attempt || !reported.health) log('report_incomplete', { attempt: reported.attempt, health: reported.health });
+    // The health: this build's own when the run built, else the LAST GOOD value carried forward (its own instant stays) with the attempt beside it; with no good value yet, NOTHING is
+    // written, never `{ health: null }` over a good one (D14b-3-2).
+    let healthJson: string | null = null;
+    if (parts !== null) {
+      healthJson = canonicalJson({ v: 1, at, g: parts.generation, cut_at: parts.cutAt, health: parts.health, attempt: attemptFields });
+    } else {
+      const previous = await redis('get', () => pointer.get(KEYS.health));
+      if (previous.ok) healthJson = carryHealth(previous.value, attemptFields);
+      log('health_carried', { carried: healthJson !== null, read: previous.ok });
+    }
+    if (healthJson !== null) {
+      const healthWrite = await redis('set', () => pointer.set(KEYS.health, healthJson as string));
+      reported.health = healthWrite.ok;
+    }
+    if (!reported.attempt || (healthJson !== null && !reported.health)) log('report_incomplete', { attempt: reported.attempt, health: reported.health });
     await hook('report');
     if (parts !== null && (outcome === 'served' || outcome === 'abandoned')) {
       try {
@@ -239,7 +274,7 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
       exitCode,
       g,
       cutAt,
-      reason: extra.reason ?? null,
+      reason,
       reconcile,
       governor,
       planned: plan?.planned ?? null,
@@ -248,6 +283,7 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
       pointer: outcome === 'served' ? (plan?.pointer ?? null) : null,
       revalidated,
       reported,
+      retention: null,
     };
   }
 
@@ -281,7 +317,8 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
   // ---- step 0 --------------------------------------------------------------------------------------------------------------------------
 
   async function stepReconcile(): Promise<'ok' | 'redis_unavailable' | 'redis_ahead'> {
-    const latest: GenerationRow | null = await ledger.readLatestFenced();
+    // Redis is compared with the FENCE ROW (`snapshot_pointer` and its generation), design 4.7 step 0: ordered by the cut, never by a caller's clock (D14b-3-1).
+    const latest: GenerationRow | null = await ledger.readFenceGeneration();
     if (latest === null) {
       reconcile = { kind: 'none' };
       return 'ok';
@@ -430,7 +467,17 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
 
   // ---- step 6: the fence -------------------------------------------------------------------------------------------------------------------
 
-  const fenced = await ledger.fence({ g, plan, at: now() });
+  let fenced: Awaited<ReturnType<Ledger['fence']>>;
+  try {
+    fenced = await ledger.fence({ g, plan, at: now() });
+  } catch (error) {
+    // A lock that was not granted in time is a typed end of the run, not a crash (D14b-3-4): nothing was written, the generation stays `staged` and its files are swept later.
+    if (error instanceof LedgerError && error.code === 'busy') {
+      log('fence_busy', { g });
+      return finish('busy', { reason: 'fence' });
+    }
+    throw error;
+  }
   await hook('fence');
   if (fenced.outcome === 'policy_moved') {
     log('abandoned', { g, reason: 'policy_moved', moved: fenced.reason });
@@ -462,5 +509,11 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
   revalidated = await revalidateOnce();
   await hook('revalidate');
 
-  return finish('served');
+  const served = await finish('served');
+  if (options.retention !== true) return served;
+
+  // ---- steps 10 and 11: the sweep and the audit (never fatal) ---------------------------------------------------------------------------------
+  const retention = await runRetention({ ledger, blob, pointer, now, log: deps.log === undefined ? undefined : log });
+  await hook('retention');
+  return { ...served, retention, exitCode: retention.audit?.outcome === 'incident' ? Math.max(served.exitCode, 1) : served.exitCode };
 }

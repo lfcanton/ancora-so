@@ -4,7 +4,8 @@
  */
 import { freshnessLines } from '../freshness/render.ts';
 import { fmtDays } from './build.ts';
-import type { Delta, Metric, MoneyReport, OutcomeCounts, Slot, WeeklyReport } from './types.ts';
+import { BLOB_SIMPLE_PER_DAY } from './constants.ts';
+import type { Delta, Metric, MoneyReport, OutcomeCounts, PublicationReport, Slot, WeeklyReport } from './types.ts';
 
 const group = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const fmtInt = (n: number): string => (n < 0 ? `-${group(String(Math.round(-n)))}` : group(String(Math.round(n))));
@@ -228,9 +229,34 @@ export function renderMarkdown(report: WeeklyReport): string {
     out.push(`Active version: ${p.activeVersion}, since ${stamp(p.activeSince)}. Activations this week: ${p.activationsThisWeek.length === 0 ? 'none' : p.activationsThisWeek.map((a) => `${stamp(a.activatedAt)} ${a.kind} ${a.previousVersion} to ${a.version}`).join('; ')}. Previous week: ${p.activationsPreviousWeek}.`);
   }
 
+  // (d2) The Blob publication (row D14b-4), only when it was asked for
+  if (report.publication !== undefined) {
+    out.push('', '## Blob publication (D14b)', '');
+    if (report.publication.status === 'error') out.push(failed(report.publication.code));
+    else out.push(...publicationLines(report.publication.data));
+  }
+
   // (e) Unavailable
   out.push('', '## Not available yet', '', 'These need an account, a network or a row that is not built. Each says what supplies it.', '');
   for (const item of report.unavailable) out.push(`- **${item.label}:** unavailable (${item.reason}).`);
   out.push('');
   return out.join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// (g) The Blob publication lines (row D14b-4, AC-PUB-22)
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+
+/** The lines of the section, Markdown bullets, one per figure (the renderer prints them as they are). Pure. */
+export function publicationLines(report: PublicationReport): string[] {
+  return [
+    `- **Advanced Blob operations, rolling 31 days:** ${slot(report.window, (w) => `${fmtInt(w.advanced)} of ${fmtInt(w.allowance)} (puts ${fmtInt(w.byOp.put)}, lists ${fmtInt(w.byOp.list)}); deletes ${fmtInt(w.deletes)} are not advanced operations; ${fmtInt(w.failedCalls)} failed calls counted${w.degraded ? '; OVER the degrade line (1,450)' : w.alert ? '; over the alert line (1,200)' : ''}.`)}`,
+    `- **Projection for 31 days** (this week's calls, scaled): ${slot(report.projection, (p) => `${fmtInt(p.advanced)} advanced (puts ${fmtInt(p.byOp.put)}, lists ${fmtInt(p.byOp.list)}), ${fmtInt(p.deletes)} deletes, from ${p.basedOnDays} ${p.basedOnDays === 1 ? 'day' : 'days'} of data${p.overAllowance ? '; OVER the 2,000 allowance' : ''}.`)}`,
+    `- **Bytes uploaded this week:** ${slot(report.uploaded, (u) => `${fmtBytes(u.bytes)} in ${fmtInt(u.blobs)} files.`)}`,
+    `- **Storage estimate** (the ledger's files not deleted; the plan allows 1 GB): ${slot(report.storage, (s) => `${fmtBytes(s.bytes)} in ${fmtInt(s.blobs)} files.`)}`,
+    `- **Reader fetches a day** (the drained blobget counters; ${fmtInt(BLOB_SIMPLE_PER_DAY)} cache misses a day are allowed): ${slot(report.readerFetches, (f) => `${f.perDayAverage} a day on average, ${fmtInt(f.maxDay)} on the busiest, over ${f.days} ${f.days === 1 ? 'day' : 'days'} with data.`)}`,
+    `- **Publishes served this week:** ${slot(report.served, fmtInt)}. **Abandoned:** ${slot(report.abandoned, fmtInt)}. **Skipped:** unavailable (${report.skipped.state === 'unavailable' ? report.skipped.reason : ''}). **Degraded:** unavailable (${report.degraded.state === 'unavailable' ? report.degraded.reason : ''}); over the degrade line now: ${slot(report.degradedNow, (d) => (d ? 'yes' : 'no'))}.`,
+    `- **Monthly checklist:** ${report.checklist}`,
+  ];
 }

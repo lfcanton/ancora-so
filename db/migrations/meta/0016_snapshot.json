@@ -2265,7 +2265,7 @@
         },
         "snapshot_blobs_created_g_known_check": {
           "name": "snapshot_blobs_created_g_known_check",
-          "value": "\"snapshot_blobs\".\"created_g\" IS NOT NULL OR \"snapshot_blobs\".\"state\" = 'orphan'"
+          "value": "\"snapshot_blobs\".\"created_g\" IS NOT NULL OR \"snapshot_blobs\".\"state\" IN ('orphan', 'deleted')"
         },
         "snapshot_blobs_detail_count_check": {
           "name": "snapshot_blobs_detail_count_check",

@@ -29,6 +29,8 @@ interface BlobRule {
 
 export class FakeBlob implements BlobPort {
   readonly files = new Map<string, Uint8Array>();
+  /** How many paths one `list` page holds (Vercel Blob: up to 1,000); a test lowers it to paginate. */
+  pageSize = 1_000;
   readonly calls: BlobCall[] = [];
   /** Runs BEFORE a call takes effect (a test asserts here that the ledger already holds the call's `blob_ops` row). */
   onCall: ((call: BlobCall) => void | Promise<void>) | null = null;
@@ -102,9 +104,9 @@ export class FakeBlob implements BlobPort {
     if (fault !== null) this.fail(call, fault);
     const all = [...this.files.keys()].filter((path) => path.startsWith(prefix)).sort();
     const start = cursor === null ? 0 : Number(cursor);
-    const paths = all.slice(start, start + 1_000);
+    const paths = all.slice(start, start + this.pageSize);
     call.outcome = 'ok';
-    return { paths, cursor: start + 1_000 < all.length ? String(start + 1_000) : null };
+    return { paths, sizes: Object.fromEntries(paths.map((path) => [path, this.files.get(path)?.byteLength ?? 1])), cursor: start + this.pageSize < all.length ? String(start + this.pageSize) : null };
   }
 
   /** AC-PUB-10: the pipeline never asks Blob what exists. The refusal is recorded so a test can count it. */
@@ -115,7 +117,7 @@ export class FakeBlob implements BlobPort {
   }
 }
 
-export type PointerCommand = { readonly n: number; readonly name: 'hget' | 'set' | 'eval'; readonly key: string | null; outcome: string };
+export type PointerCommand = { readonly n: number; readonly name: 'hget' | 'get' | 'set' | 'eval'; readonly key: string | null; outcome: string };
 
 /**
  * The Redis fake. `commands` counts what Upstash would bill: `HMGET` for the read, `SET`, and `EVAL` as 3 (1 plus 1 per inner call: S2b correction 4).
@@ -172,6 +174,14 @@ export class FakePointer implements PointerPort {
     if (fail) this.boom(command);
     command.outcome = 'ok';
     return this.current === null ? null : { ...this.current };
+  }
+
+  async get(key: string): Promise<string | null> {
+    const { command, fail } = this.begin('get', key);
+    await this.onCommand?.(command);
+    if (fail) this.boom(command);
+    command.outcome = 'ok';
+    return this.strings.get(key) ?? null;
   }
 
   async set(key: string, value: string): Promise<void> {

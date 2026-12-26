@@ -33,6 +33,8 @@ export const KEEP_FENCED = 3;
 export const BLOB_WINDOW_MS = 31 * 24 * 3_600_000;
 /** The sidecars of this many generations stay in Postgres (design 4.2). */
 export const SIDECAR_KEEP = 5;
+/** `blob_ops` rows older than this are pruned by the sweep (the governor's window is 31 days). */
+export const BLOB_OPS_KEEP_MS = 62 * 24 * 3_600_000;
 /** Connections tried for one transaction when `BEGIN` itself fails (a dead idle client of the pool). */
 const BEGIN_ATTEMPTS = 5;
 export const DEFAULT_LOCK_TIMEOUT_MS = 3_000;
@@ -66,6 +68,8 @@ export class LedgerError extends Error {
 }
 
 const LOCK_NOT_AVAILABLE = '55P03';
+/** The content-addressed layout of every Blob file (design 4.1): `s/v1/{core|pack}/{sha256}.json.gz`. */
+const BLOB_LAYOUT = /^s\/v1\/(core|pack)\/([0-9a-f]{64})\.json\.gz$/;
 const SIDECAR_PATH = /^g([1-9][0-9]*)\/(?:details-index|policy|manifest\.candidate)\.json$/;
 
 /** True for exactly the three D14a sidecar files of a generation (`g{N}/details-index.json`, `g{N}/policy.json`, `g{N}/manifest.candidate.json`). */
@@ -248,6 +252,18 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
     }, 'read');
   }
 
+  /**
+   * The generation the FENCE row (`snapshot_pointer`) names, when the ledger holds it as `fenced` or `served`: what step 0 compares Redis with (design 4.7 step 0, D14b-3-1). The fence row is
+   * ordered by the cut and is never the caller's clock, so two publishers with the newest cut on the lower `g` (or two clocks that disagree) cannot make step 0 stop on `redis_ahead`.
+   * `null` when nothing was fenced, or when the row names a generation the ledger does not know (a fence moved by hand).
+   */
+  async function readFenceGeneration(): Promise<GenerationRow | null> {
+    return transaction(async (conn) => {
+      const row = (await conn.query(`SELECT ${GENERATION_COLUMNS} FROM snapshot_generations WHERE state IN ('fenced', 'served') AND g = (SELECT g FROM snapshot_pointer LIMIT 1)`)).rows[0];
+      return row === undefined ? null : toGeneration(row);
+    }, 'read');
+  }
+
   async function readBlob(path: string): Promise<BlobRow | null> {
     return transaction(async (conn) => {
       const row = (await conn.query(`SELECT path, kind, sha256, bytes, state, created_g, detail_count FROM snapshot_blobs WHERE path = $1`, [path])).rows[0];
@@ -372,7 +388,6 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
         await abandon();
         return { outcome: 'lost' };
       }
-      await conn.query(`UPDATE snapshot_generations SET superseded_at = $2::timestamptz WHERE state = 'served' AND superseded_at IS NULL AND g <> $1::bigint`, [g, at]);
       await conn.query(`UPDATE snapshot_generations SET state = 'fenced', fenced_at = $2::timestamptz, sealed_day = $3::date WHERE g = $1::bigint`, [g, at, plan.sealed === null ? null : dayOf(generation.cutAt)]);
       await conn.query(`INSERT INTO snapshot_blob_refs (g, path) SELECT $1::bigint, unnest($2::text[]) ON CONFLICT DO NOTHING`, [g, referenced]);
       await applyDetails(conn, plan.ledger.upserts, plan.ledger.removed);
@@ -391,16 +406,29 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
     }
   }
 
-  /** Step 7: the Redis CAS returned 1. Only a `fenced` generation with no newer SERVED one becomes `served` (a newer pointer already won the CAS: the answer is `false`, nothing changes). */
+  /**
+   * Step 7: the Redis CAS returned 1. Only a `fenced` generation with no newer SERVED one becomes `served`, "newer" in the CAS's own order: the CUT first, then `g` (D14b-3-1: a publisher with the
+   * newest cut and a lower `g` is served even when an older cut with a higher `g` already is). A newer pointer already won: the answer is `false`, nothing changes.
+   */
   async function markServed(input: { readonly g: number; readonly at: Date }): Promise<boolean> {
     positiveInteger('generation', input.g);
     return transaction(async (conn) => {
       const updated = await conn.query(
         `UPDATE snapshot_generations SET state = 'served', served_at = $2::timestamptz
-          WHERE g = $1::bigint AND state = 'fenced' AND NOT EXISTS (SELECT 1 FROM snapshot_generations n WHERE n.g > $1::bigint AND n.state = 'served')`,
+          WHERE g = $1::bigint AND state = 'fenced'
+            AND NOT EXISTS (SELECT 1 FROM snapshot_generations n WHERE n.state = 'served' AND (n.cut_at > snapshot_generations.cut_at OR (n.cut_at = snapshot_generations.cut_at AND n.g > snapshot_generations.g)))`,
         [input.g, input.at],
       );
-      return updated.rowCount === 1;
+      if (updated.rowCount !== 1) return false;
+      // The generation Redis served before stops being served NOW, not when its successor was fenced (D14b-4-1): an outage between the fence and the pointer update must not shorten the
+      // 24 h the sweep keeps what a served generation references. Same transaction, same order (the cut, then `g`).
+      await conn.query(
+        `UPDATE snapshot_generations o SET superseded_at = $2::timestamptz
+          FROM snapshot_generations me
+          WHERE me.g = $1::bigint AND o.state = 'served' AND o.superseded_at IS NULL AND o.g <> me.g AND (o.cut_at < me.cut_at OR (o.cut_at = me.cut_at AND o.g < me.g))`,
+        [input.g, input.at],
+      );
+      return true;
     });
   }
 
@@ -420,7 +448,7 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
 
   /**
    * AC-PUB-19: the blobs the sweep may delete now. A blob is a candidate when its row is `uploaded`, `staged` or `orphan`, it became available (upload, else intent) STRICTLY more than
-   * `graceMs` (24 h) ago, and it is referenced by NO generation that is served now or was served within `graceMs` (its serve interval, `served_at` to `superseded_at`, reaches into the
+   * `graceMs` (24 h) ago, and it is referenced by NO generation that is served now or was served within `graceMs` (its serve interval, `served_at` to `superseded_at`, which `markServed` sets when its SUCCESSOR is served, reaches into the
    * grace) and by none of the last `keepFenced` (3) fenced generations. It never lists Blob: the ledger has a row for every upload attempt.
    */
   async function sweepCandidates(input: { readonly now: Date; readonly graceMs?: number; readonly keepFenced?: number; readonly limit?: number }): Promise<SweepCandidate[]> {
@@ -460,6 +488,81 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
         await conn.query(`UPDATE snapshot_blobs SET state = 'deleted', deleted_at = $2::timestamptz WHERE path = ANY($1::text[]) AND state <> 'deleted' RETURNING path`, [input.paths, input.at])
       ).rows.map((row) => text(row.path)),
     );
+  }
+
+  /**
+   * Rows that say `deleted` for files that may still exist (a `del` that failed or was never made, found by the audit) go back to `orphan`: no longer ours to serve, swept again once old enough
+   * (they keep their upload instant). Returns the paths whose row changed.
+   */
+  async function markBlobsOrphan(input: { readonly paths: readonly string[] }): Promise<string[]> {
+    if (input.paths.length === 0) return [];
+    return transaction(async (conn) =>
+      (await conn.query(`UPDATE snapshot_blobs SET state = 'orphan', deleted_at = NULL WHERE path = ANY($1::text[]) AND state = 'deleted' RETURNING path`, [input.paths])).rows.map((row) => text(row.path)),
+    );
+  }
+
+  /** The weekly audit found these paths in Blob and not in the ledger: `orphan` rows with no generation, swept once they are older than the grace (from `at`). `sizes` holds the sizes the list returned; an unknown size is recorded as 1 byte. */
+  async function recordOrphans(input: { readonly paths: readonly string[]; readonly at: Date; readonly sizes?: Readonly<Record<string, number>> }): Promise<string[]> {
+    const rows = input.paths.flatMap((path) => {
+      const layout = BLOB_LAYOUT.exec(path);
+      return layout === null ? [] : [{ path, kind: layout[1] as 'core' | 'pack', sha256: layout[2] as string, bytes: Math.max(1, Math.trunc(input.sizes?.[path] ?? 1)) }];
+    });
+    if (rows.length === 0) return [];
+    return transaction(async (conn) =>
+      (
+        await conn.query(
+          `INSERT INTO snapshot_blobs (path, kind, sha256, bytes, state, created_g, staged_at)
+           SELECT t.path, t.kind, t.sha256, t.bytes, 'orphan', NULL, $5::timestamptz FROM unnest($1::text[], $2::text[], $3::text[], $4::int[]) AS t(path, kind, sha256, bytes)
+           ON CONFLICT (path) DO NOTHING RETURNING path`,
+          [rows.map((row) => row.path), rows.map((row) => row.kind), rows.map((row) => row.sha256), rows.map((row) => row.bytes), input.at],
+        )
+      ).rows.map((row) => text(row.path)),
+    );
+  }
+
+  /**
+   * What the weekly audit compares: the paths a COMPLETE `list` returned against the ledger. `unknown`: not in the ledger. `deleted`: the ledger says `deleted` and the file is there. `missing`: the
+   * ledger says `uploaded` (before `before`, the instant the list began) and the file is not there; `served` is true when that file is the core of the generation the fence names or of one served now.
+   */
+  async function auditCompare(input: { readonly listed: readonly string[]; readonly before: Date }): Promise<{ readonly unknown: string[]; readonly deleted: string[]; readonly missing: { readonly path: string; readonly kind: 'core' | 'pack'; readonly served: boolean }[] }> {
+    return transaction(async (conn) => {
+      const known = new Map((await conn.query(`SELECT path, state FROM snapshot_blobs WHERE path = ANY($1::text[])`, [input.listed])).rows.map((row) => [text(row.path), text(row.state)]));
+      const missing = (
+        await conn.query(
+          `SELECT b.path, b.kind,
+                  EXISTS (SELECT 1 FROM snapshot_generations g WHERE g.core_path = b.path AND ((g.state = 'served' AND g.superseded_at IS NULL) OR g.g = (SELECT p.g FROM snapshot_pointer p LIMIT 1))) AS served
+             FROM snapshot_blobs b
+            WHERE b.state = 'uploaded' AND b.uploaded_at <= $2::timestamptz AND NOT (b.path = ANY($1::text[])) ORDER BY b.path`,
+          [input.listed, input.before],
+        )
+      ).rows;
+      return {
+        unknown: input.listed.filter((path) => !known.has(path)),
+        deleted: input.listed.filter((path) => known.get(path) === 'deleted'),
+        missing: missing.map((row) => ({ path: text(row.path), kind: text(row.kind) as 'core' | 'pack', served: row.served === true })),
+      };
+    }, 'read');
+  }
+
+  /** The instant of the newest `list` call of any outcome (the audit's retry throttle after a list that did not finish), or `null`. */
+  async function lastListCall(): Promise<Date | null> {
+    return transaction(async (conn) => {
+      const row = (await conn.query(`SELECT max("at") AS at FROM blob_ops WHERE op = 'list'`)).rows[0];
+      return row?.at === null || row?.at === undefined ? null : new Date(iso(row.at));
+    }, 'read');
+  }
+
+  /** Deletes `blob_ops` rows older than `before` in batches of `batch`, each its own short transaction (`lock_timeout`). Returns how many went. The governor's window (31 days) is always younger. */
+  async function pruneBlobOps(input: { readonly before: Date; readonly batch?: number }): Promise<number> {
+    const batch = positiveInteger('batch', input.batch ?? 1_000);
+    let total = 0;
+    for (;;) {
+      const removed = await transaction(
+        async (conn) => (await conn.query(`DELETE FROM blob_ops WHERE id IN (SELECT id FROM blob_ops WHERE "at" < $1::timestamptz ORDER BY "at", id LIMIT $2::int)`, [input.before, batch])).rowCount ?? 0,
+      );
+      total += removed;
+      if (removed < batch) return total;
+    }
   }
 
   // ---- the Blob call log and the governor's window ------------------------------------------------------------------------------------
@@ -581,6 +684,7 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
     readLiveCounts,
     readGeneration,
     readLatestFenced,
+    readFenceGeneration,
     readBlob,
     recordIntent,
     markUploaded,
@@ -590,6 +694,11 @@ export function createLedger(db: LedgerDb, options: LedgerOptions = {}) {
     removeDepartedDetails,
     sweepCandidates,
     markBlobsDeleted,
+    markBlobsOrphan,
+    recordOrphans,
+    auditCompare,
+    lastListCall,
+    pruneBlobOps,
     recordBlobOp,
     finishBlobOp,
     blobWindow,

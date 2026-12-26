@@ -8667,3 +8667,125 @@ The Builder's list of 21 was not in my brief, so G1 to G6 are my reconstruction 
 ## Row D14b-3 (Lead acceptance, 2026-12-26)
 
 Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-3.md`): ACCEPTED with no musts, five shoulds (J117), no fix round. Gates: lint, typecheck, 15,714 unit tests, `db:generate` no drift, `test:db` green but the known clock test. Real corpus over 7 runs and the 5 feeds; a 31-case fault table; a Postgres kill before each of the 108 ledger statements of a run; 30 race rounds; a simulated month where the Checker's own op count equalled the governor's window; no wrong pointer, no secret in any log. 11 of 11 mutations caught. Shoulds in backlog 265, fixed as Part A of D14b-4; J163.
+
+## Row D14b-4 (Checker, 2026-12-26)
+
+Full check by Opus 5.5 (Codex has no quota, Gemini cannot open a session); the Builder was Sonnet 5.5, the same family, so every probe below is my own code with my own fakes, not `testing/fakes.ts`. Clock: 2026-12-26, 03:08 to 03:45 CET. Read-only on code; the only repo file I wrote is this section. No network, no `.env.local`, no Neon; `docs/playbook.md` ignored. Probes and mutations ran in two scratch copies outside the repo (no `.env*`, `.mcp.json`, `.neon`, `.vercel`), each on its own cluster (`JB_PGDATA` under `/tmp/cr4*`) through `scripts/test-db.mjs`; every cluster I started is stopped and removed.
+
+**Incident of my own, to be transparent:** at about 03:24 one mutation-check loop ran with the repo as its root and applied my 11 mutations to `pipeline/publish/{sweep,audit,publish,ledger}.ts` and `pipeline/report/load.ts` in the REPO for about two minutes. I restored the five files from the byte copy taken at 03:10 (before any probe), checked all 24 dirty paths of `git status` with `cmp` against that copy (identical) and `git diff --stat` (17 files, +657 −55, as at the start). The full `test:db` that was running then was stopped (my own PID) and discarded; the run in the table is a second, clean one.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 295 files, 15,742 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 |
+| `npm run db:generate` | "No schema changes, nothing to migrate": no drift |
+| `npm run test:db` (FULL, clean run, 502 s) | 92 of 93 files, 1,978 of 1,980 tests, 1 skipped. Only failure: the known `pipeline/sources/cli.db.test.ts:95` (clock, backlog 259 a). `pipeline/snapshot/scale.db.test.ts` PASSED in it |
+| `npm run test:db -- pipeline/snapshot/scale.db.test.ts` alone | 2 of 2 passed (488 s). The Builder's failure is the load flake of backlog 238 (a sampled heap bound): this row touches nothing under `pipeline/snapshot/` (`git status` and `git diff` list no path there, nor in `lib/`, `app/`, `components/`) |
+| My probes (scratch): `zzbound` (14 cases), `zzrace` (9), `zzreal` (2 × 36 runs), `zzmonth` (372 runs, 470 s), `zzmig`, `zzreport` | all pass except the findings below |
+| Mutations: 13 (6 in the Builder's style, 7 of mine), each against the Builder's tests and against mine | 13 of 13 killed by both |
+
+**My fakes.** A Blob behind a `Proxy` that records any property read other than `put`/`del`/`list` (none in any probe: no `head`, `get`, `exists`, `copy`), checks each `put` name is the SHA-256 of the gunzipped bytes and that a core is put only after its packs, and parses every core to learn its packs. Before every `del` it checks, with my own SQL on a separate session, that the newest `blob_ops` row is this `del` (`started`, `n` = paths), that every row already says `deleted`, that no path is referenced by a protected generation BY MY READING (Redis serve history of my own CAS fake, the last 3 fence-row moves I observed, the core's own pack list), that no path was put within 24 h, and that it holds at most 100 paths. Before every `list` it checks the `blob_ops` row and that the call is inside retention. My Redis is a BigInt CAS (cut, then `g`) that logs when each generation started and stopped being served. After EVERY publisher step (`hooks.after`) I assert that every protected file exists in Blob and is `uploaded` in the ledger, and that the served pointer is readable; after every run that my own count of puts and lists strictly inside 31 days equals `blobWindow().advanced` and my `del` path count equals `byOp.del`. Every port error carries a token, a password URL and a Bearer value.
+
+### Real-data results
+
+- **Real corpus (D10c, 22 to 25 visible), 36 runs over 3 days with retention on** (a new posting and 2 closures a day, an unknown file injected at run 3): 36 served; sweep at 03:00 each day (1 and 12 files deleted); 468 step checks, 2 `del` checks, 0 violations; window = my count at every run. The injected file was not yet audited after 3 days (weekly: correct).
+- **Five recorded feeds through the real runner, then 36 publishes with retention:** 36 served, the sweep on the first run after 03:00 (0, 0, 9, 12 deleted), 0 violations, window 38 = mine 38.
+- **31 days × 12 = 372 runs at the DESIGN churn** (150 new, 50 changed, 150 closed a day, 1,000 members, default limits 400/400; runs at odd hours so the sweep falls exactly at 03:00:00; two unknown files and one outside-layout file injected on day 9): 372 served; 4,836 step checks + 30 `del` checks, **0 violations**; window = my count after every run. Totals: 405 puts, 5 lists (weekly), 30 `del` calls, 376 paths deleted; **counted 410, with deletes counted 786 (≤ 900)**; storage ≤ 857 KB, at most 34 files (31 live); the two orphans were recorded on day 14 and swept to `deleted` with `created_g` null; the outside-layout file is reported every week and never recorded.
+- **Report over that ledger vs my SQL:** window 410 (puts 405, lists 5) = mine; deletes 376 = mine; week by op {put 91, list 1, del 91} = mine; projection 403 puts / 4 lists / 403 deletes = week × 31/7; storage 853,522 B in 31 files = my SQL; uploaded this week 91 files, 3,026,701 B = my SQL; served this week 84 = my Redis history. **Empty ledger:** every Blob line reads `unavailable` with its reason, no 0 anywhere (the checklist line is text).
+- **Boundary table (AC-PUB-19), real ledger, my fakes:** unreferenced 23 h 59 m kept, exactly 24 h kept, 24 h 00 m 01 s deleted; referenced by a generation superseded 23 h ago kept, 24 h 00 m 01 s ago deleted; the 3rd fenced kept, the 4th deleted (also with fenced-never-served generations); a pack shared with the served generation kept; an audit orphan (null `created_g`) older than 24 h deleted, a younger one kept; an old `staged` row deleted; a `deleted` row untouched; no `list`.
+- **Schedule and governor:** 02:59:59.999 `before_0300`, 03:00:00 runs, 05:00 `done_today`, next day 02:00 skip, garbled marker runs, unreadable Redis skips with 0 Blob calls; window 1,450 runs, 1,451 skips (sweep and audit, no `list`); 5,000 `del` and 900 puts 1 s outside the window never count.
+- **Crash table, then the audit, then the next sweep (250 old unreferenced packs):** killed between mark and `del`: 100 `deleted` + files present, the audit gives the 100 back to `orphan`, the next sweep deletes all 250. Killed between batches: batch 1 gone, the rest `uploaded`; next sweep finishes. Failed `del` (transient) at batch 2: batch 2 back to `orphan`, sweep stops; next sweep deletes all. `del` crashes (a `TypeError`) at batch 2: rows stay `deleted`, `runRetention` returns the class name only, its audit gives them back, next sweep finishes. The served core stayed `uploaded` and present in every case.
+- **Audit table:** an unknown path becomes `orphan` (null `created_g`, size from the list), is kept by a sweep 23 h later and deleted by the next one; two outside-layout paths are reported, never recorded; a missing `uploaded` pack is an alert; the served core missing is an incident, and so is the fence-row core of a fenced-not-yet-served generation; a list failing on page 2 changes nothing, is not retried within 24 h, runs the next day, then weekly (6 d 23:59:59 not due, 7 d due); the audit deleted no file and moved no row to `deleted`.
+- **Part A:** the D14b-3-1 race (newest cut, lower `g`, fences second) with clock skews 0, −1 s, −5 min, +5 min: the newest cut is served in Redis and `served` in the ledger, the next reconcile-only run is not `redis_ahead`, and 4 more runs serve. A2: after a good build, reconcile-only, `policy_moved` at the build and `redis_ahead` keep the good health word for word with its own `at`, plus the attempt; with no good value yet nothing is written. A3: hard cap `budget_stop`/`hard_cap`/exit 3, cadence wait `budget_stop`/`cadence`/exit 0, both in `snapshot:attempt`. A4: a held policy row gives `busy`/`fence`/exit 1 with attempt and health written, the generation stays `staged`, the next run serves.
+- **Migration 0016:** the diff against `HEAD` is the one CHECK plus one header comment line. On a database at 0015 with the populated rows: up changes no existing table (row digests equal) and adds exactly the six tables; the CHECK reads `created_g IS NOT NULL OR state IN ('orphan','deleted')`; orphan → `deleted` with null `g` works, → `staged` or `uploaded` is refused; down returns every table to its 0015 digest with no leftover; up again works. `.down.sql` is unchanged (it drops the tables).
+- **Secrets:** no token, password or Bearer value in any log line, result or `RetentionResult.error` across all probes.
+
+### Mutations
+
+| Mutation | Builder's tests | Mine |
+|---|---|---|
+| B1 sweep ignores the 1,450 line | killed (sweep 2) | killed |
+| B2 `DEL_BATCH` 101 | killed (5) | killed (3) |
+| B3 sweep on every run (no daily marker) | killed (4) | killed |
+| B4 audit never says incident | killed (2) | killed (2) |
+| B5 report storage counts `deleted` rows | killed (publication DB test; the unit test alone does not) | killed (month vs SQL) |
+| B6 attempt without `exit_code` | killed (15) | killed (2) |
+| M1 (mine) sweep drops the last-3-fenced guard | killed (4) | killed (2) |
+| M2 (mine) mark AFTER `del` | killed (5) | killed (3) |
+| M3 (mine) audit records orphans with a generation | killed (2) | killed |
+| M4 (mine) `markServed` back to `g` order | killed (4) | killed (4) |
+| M5 (mine) step 0 back to `readLatestFenced` | killed (2) | killed (3) |
+| M6 (mine) A2 reverted (`health: null` on early stops) | killed (9) | killed |
+| M7 (mine) A4 reverted (busy fence throws) | killed (1) | killed |
+
+M4 to M7 also show the Part A tests fail before the fix. The Builder's list of 20 was not given to me, so B1 to B6 are my reconstruction of its kind.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-4-1 | **must** (J117: "a blob a generation served within 24 h references"); the Lead may weigh the reader impact | `ledger.ts:391` (the fence sets `superseded_at`), `ledger.ts:457` (the sweep's served window), also `ledger.ts:525` (the audit's served flag) | **The sweep deletes the core of a generation Redis served 22 h earlier.** "Served within 24 h" is read from `superseded_at`, which the FENCE of the successor sets, not the moment Redis moved. A real single-publisher run reproduces it: 01:00 g1 served; 03:00 `eval` fails 3 times (`redis_unavailable`: g2 fenced, g1 superseded at 03:00, Redis still serves g1); 05:00 step 0 serves g2 and the run serves g3 (Redis leaves g1 at 05:00); the next day at 03:00 the sweep deletes g1's core, 22 h after Redis stopped serving it (my invariant fired; the Builder's soak cannot see it because its check uses the same `superseded_at` rule). Any CAS failure of length L opens such a gap. Reader impact is small (readers re-read the pointer every 30 s and hold a last good pointer only during an outage), which is why 264 b called it "matters only after a Redis outage over 24 h"; but the sweep now acts on it after a 2 h one, against the rule as written. Fix: set `superseded_at` on the older served generations when a newer one becomes `served` (`markServed`), not at the fence; or protect a served generation until 24 h after its successor's `served_at`. Add the outage case to the soak |
+| D14b-4-2 | should | `pipeline/report/load.ts:456` | **"Publishes served this week" counts `fenced` generations.** It counts `state IN ('fenced','served')` by `fenced_at`; a generation fenced but never served (CAS answered 0, or still waiting for step 0) prints as served (my probe: 2 served + 1 fenced-never-served → "3"). Count `state = 'served'` by `served_at` |
+| D14b-4-3 | should | `retention.ts:37` | **After a quota answer on a `del`, the same run still makes the audit's `list`** (my C5: 1 list after the quota). Design 4.7 step 5: a quota error stops every further Blob call of the run. Skip the audit when the sweep ended on `quota` |
+| D14b-4-4 | should | `audit.ts:126`, `publish.ts:516-518`, `pipeline/report/` | **The audit's result reaches no reader but the exit code.** `snapshot:attempt` is written before retention and says `served` even on an incident; the result lives in `snapshot:audit` and a log line. An outside-layout file alerts every week forever, and the weekly report has no audit line (the brief asked to "list such a path in the report"). Add `snapshot:audit` to D21's reads and an audit line (outcome, orphans, missing, outside-layout paths) to the report |
+| D14b-4-5 | should (grouped: two publishers at once, or synthetic) | `ledger.ts:480`, `ledger.ts:451`, `sweep.ts:75`, `audit.ts:72` | (a) `markBlobsDeleted` does not re-check the candidate rule: a publisher that re-stages and fences a candidate between the sweep's read and its mark gets a referenced pack deleted (reproduced with a synthetic interleaving; 264 b; re-check age and references in the `UPDATE`, or lock the rows in the fence). (b) "Last 3 fenced" still orders by the caller's clock (264 b). (c) The markers cost about 2 Redis `GET`s per run after 03:00 (about +20 a day on the 84 of D14b-3): restate the Redis line. (d) An orphan listed without a size is recorded as 1 byte, so the storage estimate under-counts it. (e) Rows a crashed `del` left `deleted` drop out of the storage estimate until the weekly audit gives them back |
+
+### The Builder's decisions
+
+1. **Sweep and audit markers in Redis through `PointerPort.get`: accept.** Postgres cannot mark an empty sweep (no `blob_ops` row), and losing a marker is harmless: the sweep is idempotent, and `lastListCall` keeps the audit to at most one `list` a day. Cost in D14b-4-5 c.
+2. **A failed `del` puts its rows back to `orphan`: accept.** The row no longer claims to be servable, keeps its upload instant and is retried the next day (C3, and the crash variant through the audit). A row is never `uploaded` for a missing file.
+3. **List pages with optional sizes: accept,** with D14b-4-5 d.
+4. **An audit incident raises the exit code to at least 1: accept,** with D14b-4-4 so D21 can see it too.
+5. **The report keeps copies of the governor constants: accept.** `publication.test.ts:29-31` pins them equal to `governor.ts` and `ledger.ts`, and `neutral.test.ts` forbids the import.
+
+### Checked and fine
+
+- **Mark before `del`** in every batch, `del` ≤ 100 paths, a `blob_ops` row before every `del` and `list`, `del` never in the advanced window, no `head`/`get`, `list` only in the weekly audit (5 in 31 days).
+- **Above 1,450,** neither the sweep nor the audit runs.
+- **The audit never deletes,** concludes nothing from a partial list, and records unknown paths as orphans with no generation.
+- **`blob_ops` prune** keeps everything younger than 62 days (the Builder's boundary test; my month never pruned inside 31 days, window = my count to the end).
+- **Retention runs only after a `served` run,** never fatal (errors as class names), off by default (D14b-5 turns it on).
+- **The default suite runs the 3-day soaks,** and the 31-day ones only with `JB_SOAK=1`.
+- **Changes stay inside the allowed paths:** `pipeline/publish/`, `pipeline/report/` (additions; the existing lines keep their meaning), `db/` (the one CHECK, the Drizzle line, the snapshot and a test), `PointerPort`.
+
+**Verdict: BLOCKED** on D14b-4-1 (one must under J117). The fix is small: move `superseded_at` to the moment a newer generation is served, plus an outage case in the soak. D14b-4-2 to -5 go to the backlog. Everything else held on real data, at the design churn, at every step.
+
+### Re-check (2026-12-26, 04:12 to 04:24 CET)
+
+Short re-check after the one fix round (`docs/briefs/fix-row-d14b-4.md`). Read-only on code, no network. My probes ran in a fresh scratch copy of the current tree on my own cluster (stopped and removed). Compared with my 03:10 copy, the fix changed only `ledger.ts`, `audit.ts`, `retention.ts`, `pipeline/report/load.ts` and `types.ts`, plus four test files. `db/` is unchanged since the first check: the diff against `HEAD` is still the one CHECK and its header line, and `.down.sql` is untouched.
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `typecheck` | exit 0, 0 warnings / exit 0 |
+| `npm test -- --maxWorkers=2` | 295 files, 15,742 passed, 1 skipped |
+| `npm run check:stories` / `db:generate` | 50 of 50 / no drift |
+| `npm run test:db` (FULL, 431 s) | 92 of 93 files, 1,983 of 1,985 tests, 1 skipped. Only the known `pipeline/sources/cli.db.test.ts:95` failed; `scale.db.test.ts` passed |
+| My probes on the fixed tree: `zzoutage` (4, new), `zzbound` (14), `zzrace` (9), `zzreport`, `zzmig` | all pass |
+
+**(1) D14b-4-1 is gone.**
+- **One writer.** `superseded_at` now has a single writer, `markServed` (`ledger.ts:426`). It runs in the same transaction, right after the `served` update, and supersedes only served generations that are older by cut, then by `g`. The fence no longer writes it, and nothing in `pipeline/`, `db/` or `lib/` does besides it. Readers: the sweep (`:465`) and the audit's served flag (`:533`).
+- **My original repro, own fakes.** The 03:00 CAS fails and Redis leaves g1 at 05:00, so g1 is now superseded at 05:00. The sweep at 03:00 the next day (22 h after) keeps g1's core. A forced sweep at 06:00 (25 h after) deletes it.
+- **A 30-hour flaky outage.** 16 publishes, each fenced, with the run's own CAS failing and the next run's step 0 serving it. Every `superseded_at` equals the successor's `served_at`. The first sweeps after recovery deleted 3 and then 11 files.
+- **Redis fully down for 3 days.** g2 was fenced and never served, and 36 runs ended `redis_unavailable` with no sweep. On recovery g1 is superseded at the recovery instant and both cores stay.
+- **0 violations** of my invariant (Redis-served, served-within-24 h by my Redis history, last 3 fences), checked after every step and before every `del`.
+- **Migration.** Up, down and up again with data, populate/verify in the full suite, and no drift.
+
+**(2) The two cheap shoulds are fixed.**
+- The report now counts by `served_at`: 2 served plus 1 fenced-never-served gives "2".
+- After a quota error on a `del`, the audit is `skipped`/`quota` with 0 `list` calls (my C5).
+
+**(3) No new hole.**
+- **Fenced but never served.** Such a generation is protected only as one of the last 3 fenced, and swept by the rules afterwards. No sweep runs while Redis is down, because retention follows only a served run. When Redis is back, step 0 serves the fence-row generation before anything else.
+- **`markServed` out of order.** Serving the newest cut on the lower `g` (true) supersedes g1. A later attempt to serve an older cut is refused (false) and leaves that generation `fenced`, so it does not join the chain. Serving a newer cut then supersedes the previous one. The chain stays consistent.
+- **A crash between the CAS and `markServed`.** This only delays `superseded_at`, which keeps the blobs longer, never shorter.
+- The grouped should D14b-4-5 a (the sweep's mark step does not re-check the rule against a concurrent publisher) still reproduces with my synthetic interleaving, as expected: it stays in the backlog.
+
+**Verdict: ACCEPTED.** No must remains under J117. D14b-4-4 and D14b-4-5 stay as backlog shoulds.
+
+## Row D14b-4 (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5 (Part A fixes of the D14b-3 check, the 0016 orphan CHECK, sweep, audit, retention, weekly report lines, soak). Full check by Opus 5.5 (`docs/briefs/check-row-d14b-4.md`): BLOCKED on one must (D14b-4-1); ONE fix round (`docs/briefs/fix-row-d14b-4.md`); re-check by the same Opus thread (`docs/briefs/recheck-row-d14b-4.md`): ACCEPTED with no must. Gates: lint, typecheck, 15,742 unit tests, `db:generate` no drift, full `test:db` green but the known clock test; `scale.db.test.ts` passed. A 30-hour flaky outage and a 3-day Redis outage give 0 sweep violations at every step; 31-day soak counts 412 advanced ops (765 with deletes counted) against the 900 limit. Shoulds in backlog 266; J164.

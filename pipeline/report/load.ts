@@ -15,7 +15,7 @@ import { sourceEnabledSql } from '../core/sourceEnabledSql.ts';
 import { GROWTH_HOST_CAP, GROWTH_HOSTS_SQL, GROWTH_TABLES, GROWTH_TABLES_SQL } from '../retention/growth.ts';
 import { providerPeriod } from '../spend/period.ts';
 import { STATUS_SQL, statusFromRows } from '../spend/status.ts';
-import { BIGGEST_TABLES, CONVERGING_WINDOW_MS, DAY_MS, DETAILS_DEFERRED_GRAMMAR, DETAILS_DEFERRED_MARKER, FLEET_HOLD_AUDIT_PREFIX, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, STALLED_MIN_RUNS, UNREACHABLE_LONG_MS, UNREACHABLE_MS, WEEK_MS } from './constants.ts';
+import { BIGGEST_TABLES, BLOB_WINDOW_MS, CONVERGING_WINDOW_MS, DAY_MS, DETAILS_DEFERRED_GRAMMAR, DETAILS_DEFERRED_MARKER, FLEET_HOLD_AUDIT_PREFIX, HOLD_MIN_AGE_MS, LIST_CAP, SPEND_KINDS, STALLED_MIN_RUNS, UNREACHABLE_LONG_MS, UNREACHABLE_MS, WEEK_MS } from './constants.ts';
 import { buildReport } from './build.ts';
 import type {
   ActivationRow,
@@ -32,6 +32,7 @@ import type {
   PeriodRow,
   PolicyRaw,
   PostingsRaw,
+  PublicationRaw,
   FreshnessInput,
   ReportInput,
   RetentionRaw,
@@ -55,6 +56,8 @@ export interface LoadOptions {
   readonly monthlyCostEur?: number | null;
   /** The freshness sample of the week (row D22), as read from `--freshness <file>`: handed to the builder as it is, never read from the database. */
   readonly freshness?: FreshnessInput;
+  /** Row D14b-4: also read the Blob publication lines (`publication.ts`, 4 more statements and a savepoint). Off by default: a report without it is what it was. */
+  readonly publication?: boolean;
 }
 
 /** One statement longer than this fails the section (not the report). */
@@ -418,6 +421,85 @@ async function loadPolicy(client: ReportClient, window: ReportInput['window']): 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
+// (g) the Blob publication lines (row D14b-4): read-only, four statements, only when `LoadOptions.publication` is set
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+const PUBLICATION_OPS = ['put', 'list', 'del'] as const;
+
+const publicationCount = (value: unknown): number => {
+  const n = typeof value === 'bigint' ? Number(value) : typeof value === 'string' ? Number(value) : value;
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new RangeError('column is not a non-negative safe integer');
+  return n;
+};
+const publicationInstant = (value: unknown): string | null => {
+  if (value === null || value === undefined) return null;
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) throw new RangeError('column is not an instant');
+  return date.toISOString();
+};
+
+const OPS_SQL = `
+SELECT op, coalesce(sum(n) FILTER (WHERE "at" > $1::timestamptz AND "at" <= $2::timestamptz), 0)::text AS window_n,
+          coalesce(sum(n) FILTER (WHERE "at" >= $3::timestamptz AND "at" < $4::timestamptz), 0)::text AS week_n,
+          (count(*) FILTER (WHERE "at" > $1::timestamptz AND "at" <= $2::timestamptz AND outcome IN ('failed', 'quota')))::int AS failed,
+          min("at") AS first_at
+  FROM blob_ops GROUP BY op`;
+const BLOBS_SQL = `
+SELECT count(*)::int AS rows,
+       (count(*) FILTER (WHERE state <> 'deleted'))::int AS live_blobs,
+       coalesce(sum(bytes) FILTER (WHERE state <> 'deleted'), 0)::text AS live_bytes,
+       (count(*) FILTER (WHERE uploaded_at >= $1::timestamptz AND uploaded_at < $2::timestamptz))::int AS up_blobs,
+       coalesce(sum(bytes) FILTER (WHERE uploaded_at >= $1::timestamptz AND uploaded_at < $2::timestamptz), 0)::text AS up_bytes
+  FROM snapshot_blobs`;
+const GENERATIONS_SQL = `
+SELECT count(*)::int AS rows,
+       (count(*) FILTER (WHERE served_at IS NOT NULL AND served_at >= $1::timestamptz AND served_at < $2::timestamptz))::int AS served,
+       (count(*) FILTER (WHERE state = 'abandoned' AND cut_at >= $1::timestamptz AND cut_at < $2::timestamptz))::int AS abandoned
+  FROM snapshot_generations`;
+const BLOBGET_SQL = `SELECT day::text AS day, sum(n)::text AS n FROM counters WHERE kind = 'blobget' AND day >= $1::date AND day < $2::date GROUP BY day ORDER BY day`;
+
+/** The statements `loadPublication` runs: pinned by a test, like the loader's own. */
+export const PUBLICATION_STATEMENTS = 4;
+
+export async function loadPublication(client: ReportClient, window: ReportInput['window']): Promise<PublicationRaw> {
+  const since = new Date(Date.parse(window.now) - BLOB_WINDOW_MS).toISOString();
+  const ops = (await client.query(OPS_SQL, [since, window.now, window.start, window.end])).rows;
+  const windowByOp = { put: 0, list: 0, del: 0 };
+  const weekByOp = { put: 0, list: 0, del: 0 };
+  let failedCalls = 0;
+  let firstCallAt: string | null = null;
+  for (const row of ops) {
+    const op = String(row.op);
+    if (!(PUBLICATION_OPS as readonly string[]).includes(op)) continue; // `head` and `get` are simple operations: not part of these lines
+    windowByOp[op as (typeof PUBLICATION_OPS)[number]] = publicationCount(row.window_n);
+    weekByOp[op as (typeof PUBLICATION_OPS)[number]] = publicationCount(row.week_n);
+    failedCalls += publicationCount(row.failed);
+  }
+  for (const row of ops) {
+    const first = publicationInstant(row.first_at);
+    if (first !== null && (firstCallAt === null || first < firstCallAt)) firstCallAt = first;
+  }
+  const blobs = (await client.query(BLOBS_SQL, [window.start, window.end])).rows[0];
+  const generations = (await client.query(GENERATIONS_SQL, [window.start, window.end])).rows[0];
+  const blobget = (await client.query(BLOBGET_SQL, [window.counterFrom, window.counterTo])).rows;
+  if (blobs === undefined || generations === undefined) throw new RangeError('an aggregate returned no row');
+  return {
+    firstCallAt,
+    windowByOp,
+    weekByOp,
+    failedCalls,
+    blobRows: publicationCount(blobs.rows),
+    live: { blobs: publicationCount(blobs.live_blobs), bytes: publicationCount(blobs.live_bytes) },
+    uploadedInWeek: { blobs: publicationCount(blobs.up_blobs), bytes: publicationCount(blobs.up_bytes) },
+    blobgetDays: blobget.map((row) => ({ day: String(row.day), n: publicationCount(row.n) })),
+    generationRows: publicationCount(generations.rows),
+    servedInWeek: publicationCount(generations.served),
+    abandonedInWeek: publicationCount(generations.abandoned),
+  };
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
 
 export async function loadReportInput(client: ReportClient, options: LoadOptions): Promise<ReportInput> {
   const window = computeWindow(options.now, options.weekStart);
@@ -456,7 +538,8 @@ export async function loadReportInput(client: ReportClient, options: LoadOptions
     const money = await section(() => loadMoney(client, window));
     const retention = await section(() => loadRetention(client));
     const policy = await section(() => loadPolicy(client, window));
-    return { window, monthlyCostEur, ...(options.freshness === undefined ? {} : { freshness: options.freshness }), engagement, boards, fetches, postings, money, retention, policy };
+    const publication = options.publication === true ? await section(() => loadPublication(client, window)) : undefined;
+    return { window, monthlyCostEur, ...(options.freshness === undefined ? {} : { freshness: options.freshness }), engagement, boards, fetches, postings, money, retention, policy, ...(publication === undefined ? {} : { publication }) };
   } finally {
     // A read-only transaction has nothing to commit; ROLLBACK is valid in any state, and drops the `SET LOCAL`s.
     await client.query('ROLLBACK').catch(() => undefined);

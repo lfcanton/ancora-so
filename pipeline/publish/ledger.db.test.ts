@@ -274,12 +274,12 @@ describe('the lifecycle: intent, upload, fence, serve, abandon', () => {
     expect(await ledger.markServed({ g: 1, at: new Date(T0 + 4000) })).toBe(false); // already served
     expect(await ledger.readGeneration(1)).toMatchObject({ state: 'served', servedAt: iso(T0 + 3000), supersededAt: null });
 
-    // g2 fences: g1 is superseded at that instant; g2 does not seal (same day, rolling within the limit) so it has no seal day
+    // g2 fences: g1 is NOT superseded (D14b-4-1: Redis serves g1 until g2 is SERVED); g2 does not seal (same day, rolling within the limit) so it has no seal day
     const two = plan(2, T0 + HOUR, [...range(1, 5), ...range(6, 1)], await ledger.readPackLedger());
     expect(two.sealed).toBeNull();
     await rig.stage(two, new Date(T0 + HOUR));
     await ledger.fence({ g: 2, plan: two, at: new Date(T0 + HOUR + 1000) });
-    expect(await ledger.readGeneration(1)).toMatchObject({ state: 'served', supersededAt: iso(T0 + HOUR + 1000) });
+    expect(await ledger.readGeneration(1)).toMatchObject({ state: 'served', supersededAt: null });
     expect(await ledger.readGeneration(2)).toMatchObject({ state: 'fenced', sealedDay: null });
     expect((await ledger.readPackLedger()).lastSealDay).toBe('2026-12-20'); // g1's: the last generation that sealed
     // a fenced generation can be served only while no newer one is served
@@ -287,8 +287,52 @@ describe('the lifecycle: intent, upload, fence, serve, abandon', () => {
     await rig.stage(three, new Date(T0 + 2 * HOUR));
     await ledger.fence({ g: 3, plan: three, at: new Date(T0 + 2 * HOUR) });
     expect(await ledger.markServed({ g: 3, at: new Date(T0 + 2 * HOUR) })).toBe(true);
+    // g1 stopped being served when g3 was SERVED, not when g2 or g3 were fenced; the generation that was never served is not superseded
+    expect(await ledger.readGeneration(1)).toMatchObject({ state: 'served', supersededAt: iso(T0 + 2 * HOUR) });
+    expect(await ledger.readGeneration(2)).toMatchObject({ state: 'fenced', servedAt: null, supersededAt: null });
     expect(await ledger.markServed({ g: 2, at: new Date(T0 + 2 * HOUR + 1) })).toBe(false); // a newer pointer already won: g2 stays fenced
     expect((await ledger.readGeneration(2))?.state).toBe('fenced');
+  });
+
+  test('markServed orders by the CUT, then g (D14b-3-1): a generation with the newest cut and a LOWER g is served even when a higher g with an older cut already is; the fence row names the generation step 0 compares with', async () => {
+    const older = plan(3, T0 + HOUR); // the higher g, the older cut: fences first
+    expect((await rig.publish(older, new Date(T0 + HOUR))).outcome).toBe('fenced');
+    expect((await ledger.readGeneration(3))?.state).toBe('served');
+    const newest = plan(2, T0 + 2 * HOUR); // the lower g, the newest cut: fences second
+    await rig.stage(newest, new Date(T0 + 2 * HOUR));
+    expect(await ledger.fence({ g: 2, plan: newest, at: new Date(T0 + 2 * HOUR) })).toEqual({ outcome: 'fenced', already: false });
+    expect((await rig.session.query(`SELECT g::text FROM snapshot_pointer`)).rows).toEqual([{ g: '2' }]);
+    expect(await ledger.markServed({ g: 2, at: new Date(T0 + 2 * HOUR) })).toBe(true);
+    expect((await ledger.readGeneration(2))?.state).toBe('served');
+    // the older cut is never served after the newer one, whatever its g
+    expect(await ledger.markServed({ g: 3, at: new Date(T0 + 3 * HOUR) })).toBe(false);
+    // the fence row, read as step 0 reads it: the generation `snapshot_pointer` names (g 2), not the one with the latest `fenced_at` and the highest g (`readLatestFenced` orders by the caller's clock)
+    expect((await ledger.readFenceGeneration())?.g).toBe(2);
+  });
+
+  test('readFenceGeneration: null while nothing was fenced, and null when the fence row names a generation the ledger does not hold as fenced or served', async () => {
+    expect(await ledger.readFenceGeneration()).toBeNull();
+    const p = plan(1, T0);
+    await rig.stage(p, new Date(T0));
+    expect(await ledger.readFenceGeneration()).toBeNull(); // staged only
+    await rig.session.query(`ALTER TABLE snapshot_pointer DISABLE TRIGGER snapshot_pointer_monotonic`);
+    await rig.session.query(`UPDATE snapshot_pointer SET g = 99, cut_at = '2099-01-01T00:00:00Z'`);
+    await rig.session.query(`ALTER TABLE snapshot_pointer ENABLE TRIGGER snapshot_pointer_monotonic`);
+    expect(await ledger.readFenceGeneration()).toBeNull(); // no row 99
+  });
+
+  test('D14b-4-1: `superseded_at` is set by `markServed`, in the order of the cut: a fence alone supersedes nothing, a served successor supersedes every older-cut served generation once, a refused markServed supersedes nothing', async () => {
+    const one = plan(1, T0);
+    await rig.publish(one, new Date(T0));
+    const two = plan(2, T0 + HOUR, range(1, 6), await ledger.readPackLedger());
+    await rig.stage(two, new Date(T0 + HOUR));
+    await ledger.fence({ g: 2, plan: two, at: new Date(T0 + HOUR) });
+    expect((await ledger.readGeneration(1))?.supersededAt).toBeNull(); // fenced, Redis not moved
+    expect(await ledger.markServed({ g: 2, at: new Date(T0 + 5 * HOUR) })).toBe(true); // an outage of 4 h between the fence and the pointer
+    expect((await ledger.readGeneration(1))?.supersededAt).toBe(iso(T0 + 5 * HOUR));
+    expect((await ledger.readGeneration(2))?.supersededAt).toBeNull();
+    expect(await ledger.markServed({ g: 2, at: new Date(T0 + 6 * HOUR) })).toBe(false); // already served: nothing moves
+    expect((await ledger.readGeneration(1))?.supersededAt).toBe(iso(T0 + 5 * HOUR));
   });
 
   test('the fence abandons a generation whose policy moved (label, activation instant, audit tail, field policy) and refuses missing or inconsistent sidecars; none of it touches the fence row', async () => {

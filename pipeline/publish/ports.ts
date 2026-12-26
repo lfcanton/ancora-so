@@ -29,13 +29,15 @@ export interface PutResult {
 
 export interface ListPage {
   readonly paths: readonly string[];
+  /** The size in bytes of each listed path, when the store says (the audit records it for an orphan). */
+  readonly sizes?: Readonly<Record<string, number>>;
   /** `null` on the last page. */
   readonly cursor: string | null;
 }
 
 export interface BlobPort {
   put(path: string, bytes: Uint8Array, options: PutOptions): Promise<PutResult>;
-  /** One call for up to 100 paths (design 4.7 step 10). Not used by this row's publisher: the sweep is D14b-4. */
+  /** One call for up to 100 paths (design 4.7 step 10): the sweep, row D14b-4. */
   del(paths: readonly string[]): Promise<void>;
   /** One page of the paths that start with `prefix` (the weekly audit, D14b-4). */
   list(prefix: string, cursor: string | null): Promise<ListPage>;
@@ -70,6 +72,8 @@ export interface PointerState {
 export interface PointerPort {
   /** The hash `snapshot:current`, or `null` when the key does not exist. */
   hget(): Promise<PointerState | null>;
+  /** A plain `GET` of one of the publisher's own keys, or `null` when it does not exist (the last good `snapshot:health` a stop carries forward). */
+  get(key: string): Promise<string | null>;
   /** A plain `SET` of one of the publisher's own keys (`snapshot:intent`, `snapshot:attempt`, `snapshot:health`). */
   set(key: string, value: string): Promise<void>;
   /** The CAS script of design 4.1 (`CAS_SCRIPT`): `1` when the pointer moved, `0` when a pointer at least as new is already there. */
@@ -82,4 +86,4 @@ export interface RevalidatePort {
 }
 
 /** The Redis keys of design 4.1 the publisher writes or reads. */
-export const KEYS = Object.freeze({ current: 'snapshot:current', intent: 'snapshot:intent', attempt: 'snapshot:attempt', health: 'snapshot:health' });
+export const KEYS = Object.freeze({ current: 'snapshot:current', intent: 'snapshot:intent', attempt: 'snapshot:attempt', health: 'snapshot:health', sweep: 'snapshot:sweep', audit: 'snapshot:audit' });

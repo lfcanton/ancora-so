@@ -1,7 +1,6 @@
 // Row D14b-3: the publisher (`docs/briefs/d14b-design.md` 4.7 steps 0 to 9) on a REAL local PostgreSQL through the in-memory fakes of Blob, Redis and revalidate. No network.
 // AC-PUB-10 to AC-PUB-18 each by name; the fault-injection table of every step is `publishFaults.db.test.ts`, the real corpus and the recorded feeds `publishReal.db.test.ts`.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { LedgerError } from './ledger.ts';
 import { PUBLISH_OUTCOMES } from './publish.ts';
 import { assertNoWrongPointer, createPublishRig, floorOf, type PublishRig } from './testing/publishRig.ts';
 import { LABEL, HOUR } from '../snapshot/testing/rig.ts';
@@ -312,28 +311,33 @@ describe('AC-PUB-14: the fence refuses a moved identity and a lost cut race, and
     await untouched();
   });
 
-  test('the fence takes the policy row lock: an activation in flight makes it wait and fail `busy` (a typed error), nothing half written, and the next run recovers', async () => {
+  test('the fence takes the policy row lock: an activation in flight makes it wait and the run ends `busy` (a typed outcome, backlog 265 D14b-3-4): nothing half written, the report keys are written, the next run recovers', async () => {
     await seed(5);
     rig.ledger = (await import('./ledger.ts')).createLedger(rig.snap.pool, { lockTimeoutMs: 300 });
     const holder = await rig.snap.connect();
+    let result: Awaited<ReturnType<PublishRig['run']>>;
     try {
-      let error: unknown = null;
       await holder.query('BEGIN');
-      const result = rig.run({
+      result = await rig.run({
         hooks: {
           after: async (step) => {
             if (step === 'upload') await holder.query(`SELECT 1 FROM active_policy_version FOR UPDATE`);
           },
         },
       });
-      error = await result.catch((caught: unknown) => caught);
-      expect(error).toBeInstanceOf(LedgerError);
-      expect((error as LedgerError).code).toBe('busy');
     } finally {
       await holder.query('ROLLBACK');
       holder.release();
     }
-    expect((await rig.state()).generations).toEqual([{ g: 1, state: 'staged' }]);
+    expect(result).toMatchObject({ outcome: 'busy', reason: 'fence', exitCode: 1, g: 1, reported: { attempt: true, health: true } });
+    expect(PUBLISH_OUTCOMES).toContain('busy');
+    const state = await rig.state();
+    expect(state.generations).toEqual([{ g: 1, state: 'staged' }]);
+    expect(state.fenceG).toBe(0);
+    expect(state.redis.currentG).toBeNull();
+    expect(state.redis.attempt).toMatchObject({ outcome: 'busy', reason: 'fence', exit_code: 1, g: 1 });
+    expect(state.redis.health).toMatchObject({ v: 1, g: 1 });
+    expect(rig.redis.commands.filter((command) => command.name === 'eval')).toHaveLength(0);
     await rig.advance(2 * HOUR);
     expect((await rig.run()).outcome).toBe('served');
     await assertNoWrongPointer(rig, null);
@@ -439,13 +443,73 @@ describe('AC-PUB-18: snapshot:attempt and snapshot:health are written on EVERY o
     expect(result.outcome).toBe(outcome);
     expect(result.reason).toBe(reason);
     const state = await rig.state();
-    expect(state.redis.attempt, 'snapshot:attempt').toMatchObject({ outcome, hard_cap: 1_600 });
+    // D14b-3-3: the attempt carries the reason and the exit code, so a wait (exit 0) and the hard cap (exit 3) are told apart
+    expect(state.redis.attempt, 'snapshot:attempt').toMatchObject({ outcome, reason, exit_code: result.exitCode, hard_cap: 1_600 });
     expect(typeof state.redis.attempt?.at).toBe('string');
-    expect(state.redis.health, 'snapshot:health').not.toBeNull();
-    expect(state.redis.health).toMatchObject({ v: 1 });
-    // a stop before the build has no health of its own: the key says so honestly (null), never a stale number
-    expect((state.redis.health as { health: unknown }).health !== null).toBe(health);
+    expect(result.reported).toEqual({ attempt: true, health });
+    if (health) {
+      expect(state.redis.health, 'snapshot:health').toMatchObject({ v: 1, attempt: { outcome, reason } });
+      expect((state.redis.health as { health: unknown }).health).not.toBeNull();
+    } else {
+      // D14b-3-2: a stop before the build has no health of its own and, with no good value yet, writes NOTHING (never `{ health: null }`)
+      expect(state.redis.health, 'snapshot:health').toBeNull();
+    }
+  });
+
+  test('D14b-3-3: the hard cap is exit code 3, a degraded-cadence wait is exit code 0, and the attempt says which', async () => {
+    await seed(4);
+    await seedWindow(1_599);
+    const stop = await rig.run();
+    expect(stop).toMatchObject({ outcome: 'budget_stop', reason: 'hard_cap', exitCode: 3 });
+    expect((await rig.state()).redis.attempt).toMatchObject({ outcome: 'budget_stop', reason: 'hard_cap', exit_code: 3 });
+    await rig.reset();
+    await seed(4);
+    await rig.run();
+    await seedWindow(1_460);
+    await rig.advance(HOUR);
+    const wait = await rig.run();
+    expect(wait).toMatchObject({ outcome: 'budget_stop', reason: 'cadence', exitCode: 0 });
+    expect((await rig.state()).redis.attempt).toMatchObject({ outcome: 'budget_stop', reason: 'cadence', exit_code: 0 });
+  });
+
+  // D14b-3-2: a stop before any build must not erase the last good health. The cases stop at step 0 or at the build.
+  const earlyStops: { name: string; outcome: string; reason: string | null; arm: () => Promise<Overrides> | Overrides }[] = [
+    { name: 'a reconcile-only run', outcome: 'reconciled', reason: null, arm: () => ({ options: { reconcileOnly: true } }) },
+    { name: 'Redis does not answer the reconcile read', outcome: 'redis_unavailable', reason: 'reconcile', arm: () => void rig.redis.failWhen((command) => command.name === 'hget', 3) as unknown as Overrides },
+    { name: 'Redis is ahead of the fence', outcome: 'redis_ahead', reason: 'reconcile', arm: () => void (rig.redis.current = { g: 50, cut_us: '4102444800000000', json: '{}' }) as unknown as Overrides },
+    { name: 'the policy moves during the build', outcome: 'policy_moved', reason: 'build', arm: () => ({ options: { buildHooks: { phase: async (name: string) => { if (name === 'assembled') await rig.snap.setActive(LABEL, { moved: true }); } } } }) },
+  ];
+  test.each(earlyStops)('a stop before the build ($name) keeps the LAST GOOD health and adds the attempt fields', async ({ outcome, reason, arm }) => {
+    await seed(4);
+    expect((await rig.run()).outcome).toBe('served');
+    const good = (await rig.state()).redis.health as { at: string; g: number; cut_at: string; health: { sources: unknown } };
+    expect(good.health).not.toBeNull();
+    await rig.advance(HOUR);
+    const result = await rig.run((await arm()) ?? {});
+    expect(result.outcome).toBe(outcome);
     expect(result.reported).toEqual({ attempt: true, health: true });
+    const kept = (await rig.state()).redis.health as { at: string; g: number; cut_at: string; health: unknown; attempt: { at: string; outcome: string; reason: string | null } };
+    // the good value stays word for word, with ITS instant (it is not "checked just now"), and the attempt rides beside it
+    expect(kept).toMatchObject({ v: 1, at: good.at, g: good.g, cut_at: good.cut_at, health: good.health });
+    expect(kept.attempt).toMatchObject({ outcome, reason });
+    expect(kept.attempt.at).toBe(rig.clock.iso());
+    expect(kept.attempt.at).not.toBe(good.at);
+  });
+
+  test('D14b-3-2: a stop before the build with a garbled or health-less stored value leaves the key alone (never writes a null over it)', async () => {
+    await seed(4);
+    expect((await rig.run()).outcome).toBe('served');
+    await rig.advance(HOUR);
+    for (const stored of ['not json', JSON.stringify({ v: 1, at: 'x', g: null, cut_at: null, health: null })]) {
+      rig.redis.strings.set('snapshot:health', stored);
+      const result = await rig.run({ options: { reconcileOnly: true } });
+      expect(result).toMatchObject({ outcome: 'reconciled', reported: { attempt: true, health: false } });
+      expect(rig.redis.strings.get('snapshot:health')).toBe(stored);
+    }
+    // and when Redis cannot even be read, nothing is written either
+    rig.redis.failWhen((command) => command.name === 'get', 3);
+    const unreadable = await rig.run({ options: { reconcileOnly: true } });
+    expect(unreadable.reported.health).toBe(false);
   });
 
   test('a failing Redis does not turn the outcome into an error: the report keys are tried, logged as incomplete, and the outcome stays', async () => {
@@ -476,6 +540,64 @@ describe('step 0 orders pointers by the CUT first and the generation number seco
     const served = rig.redis.current as NonNullable<typeof rig.redis.current>;
     rig.redis.current = { ...served, g: 7 };
     expect((await rig.run({ options: { reconcileOnly: true } })).outcome).toBe('redis_ahead');
+  });
+});
+
+describe('D14b-3-1 (backlog 265 a): the NEWEST cut takes the LOWER g and fences SECOND', () => {
+  // Publisher N builds first (g 2, the newest cut) and waits; publisher O builds after it (g 3, an older cut) and serves; N then fences (a newer cut wins the fence), moves Redis backwards in g
+  // but forwards in cut, and its `markServed` meets a served generation with a HIGHER g. The ledger must still say `served` for N, and the next run must never stop on `redis_ahead`, whatever
+  // the two machines' clocks say about who fenced last (`fenced_at` is the caller's clock).
+  const skews = [
+    { name: 'the same clock (equal `fenced_at`)', skewMs: 0 },
+    { name: 'the newest-cut publisher\'s clock five minutes BEHIND (it fenced second but `fenced_at` says first)', skewMs: -300_000 },
+    { name: 'its clock five minutes AHEAD', skewMs: 300_000 },
+  ];
+  test.each(skews)('$name', async ({ skewMs }) => {
+    await seed(6);
+    expect((await rig.run()).outcome).toBe('served');
+    await rig.advance(HOUR);
+    const base = rig.clock.now().getTime();
+    const oldCut = new Date(base + 60_000).toISOString();
+    const newCut = new Date(base + 120_000).toISOString();
+    let reached: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const newest = rig.run({
+      db: rig.dbAt(newCut),
+      now: () => new Date(rig.clock.now().getTime() + skewMs),
+      hooks: {
+        after: async (step) => {
+          if (step === 'pack') {
+            reached();
+            await gate;
+          }
+        },
+      },
+    });
+    await waiting;
+    const older = await rig.run({ db: rig.dbAt(oldCut) });
+    expect(older).toMatchObject({ outcome: 'served', g: 3 });
+    release();
+    const result = await newest;
+    expect(result).toMatchObject({ outcome: 'served', g: 2 });
+    expect(rig.redis.current?.g).toBe(2); // the newest cut is what Redis serves
+    const state = await rig.state();
+    expect(state.fenceG).toBe(2);
+    expect(state.generations.find((generation) => generation.g === 2)?.state, 'the generation Redis serves is `served` in the ledger').toBe('served');
+    // the next run is not stuck: step 0 finds Redis equal to the fence row, never `redis_ahead`
+    const next = await rig.run({ options: { reconcileOnly: true } });
+    expect(next.outcome).toBe('reconciled');
+    expect(next.reconcile.kind).not.toBe('redis_ahead');
+    await rig.advance(HOUR);
+    const after = await rig.run();
+    expect(after.outcome).toBe('served');
+    expect(after.reconcile.kind).not.toBe('redis_ahead');
+    await assertNoWrongPointer(rig, null);
   });
 });
 

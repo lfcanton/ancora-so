@@ -66,3 +66,23 @@ export const DETAILS_DEFERRED_GRAMMAR = '^details_deferred added=([0-9]+) owed=(
 export const CONVERGING_WINDOW_MS = DAY_MS;
 /** A converging board is STALLED (it needs a human) when it had at least this many capped runs in the window and its LATEST one made no progress (see `CONVERGING_SQL`: progress is the board getting closer to complete, not details fetched). One run with nothing added is a busy shard, not a stall. */
 export const STALLED_MIN_RUNS = 2;
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The Blob publication lines (row D14b-4, AC-PUB-22): copies of the publisher's constants (the report imports nothing of `pipeline/publish`; `publication.test.ts` pins each equal to its source).
+// ---------------------------------------------------------------------------------------------------------------------------------------
+/** The governor's lines (`pipeline/publish/governor.ts`): alert, degrade (cadence 4 h, the sweep and the audit paused), hard cap. */
+export const BLOB_LINES = Object.freeze({ alert: 1_200, degrade: 1_450, hardCap: 1_600 });
+/** The governor's rolling window (a test pins it equal to the ledger's own: the report imports nothing of `pipeline/publish`). */
+export const BLOB_WINDOW_MS = 31 * DAY_MS;
+/** The advanced operations Vercel Blob Hobby allows a month (research 1c). */
+export const BLOB_ADVANCED_ALLOWANCE = 2_000;
+/** The simple operations (cache misses) it allows a day: 10,000 a month (research 1b). */
+export const BLOB_SIMPLE_PER_DAY = 322;
+export const NO_BLOB_CALLS = 'no Blob call is recorded yet: nothing was published through the ledger (D14b)';
+export const NO_BLOBS = 'no Blob file is recorded in the ledger yet (D14b)';
+export const NO_BLOBGET = 'no drained blobget counters yet (D16)';
+export const NO_GENERATIONS = 'no generation is recorded in the ledger yet (D14b)';
+export const SKIPPED_NOT_RECORDED = 'a run that stops before its intent writes nothing to Postgres; the last attempt is only in Redis (snapshot:attempt), which the probe reads (D21)';
+export const DEGRADED_NOT_RECORDED = 'the degraded cadence is decided per run and is not recorded in Postgres; only whether the window is over the line NOW is known';
+export const MONTHLY_CHECKLIST = 'Once a month, compare the window above with the Vercel usage page (a human step: Vercel has no usage API).';
+

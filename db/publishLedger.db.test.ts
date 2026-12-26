@@ -240,7 +240,7 @@ describe('the CHECKs of the ledger tables (what Postgres itself refuses)', () =>
     await client.end();
   });
 
-  test('snapshot_blobs: the path is the kind prefix, the hash and .json.gz; a pack in flight has a detail count, a core never; only an orphan may have no generation; the state says which instants are set', async () => {
+  test('snapshot_blobs: the path is the kind prefix, the hash and .json.gz; a pack in flight has a detail count, a core never; only an orphan (swept or not) may have no generation; the state says which instants are set', async () => {
     const client = await migrated();
     const base = { path: packPath(A), kind: 'pack', sha256: A, bytes: 10, state: 'staged', created_g: 1, detail_count: 5 };
     const insert = async (extra: Record<string, unknown>) => {
@@ -260,6 +260,19 @@ describe('the CHECKs of the ledger tables (what Postgres itself refuses)', () =>
     expect((await insert({ state: 'uploaded' })).constraint).toBe('snapshot_blobs_times_check'); // uploaded without an instant
     expect((await insert({ state: 'deleted' })).constraint).toBe('snapshot_blobs_times_check');
     await client.query(`INSERT INTO snapshot_blobs (path, kind, sha256, bytes, state, created_g, detail_count) VALUES ($1, 'pack', $2, 10, 'orphan', NULL, NULL)`, [packPath(B), B]); // an orphan: no generation, no count
+    await client.end();
+  });
+
+  test('D14b-4 (backlog 264 a): an orphan recorded by the audit (no generation) can become `deleted` with its `created_g` still null; a staged or uploaded row without a generation is still refused', async () => {
+    const client = await migrated();
+    await client.query(`INSERT INTO snapshot_blobs (path, kind, sha256, bytes, state, created_g, detail_count) VALUES ($1, 'pack', $2, 10, 'orphan', NULL, NULL)`, [packPath(B), B]);
+    // the sweep's own statement (`markBlobsDeleted`): orphan -> deleted, no generation
+    const swept = await client.query(`UPDATE snapshot_blobs SET state = 'deleted', deleted_at = now() WHERE path = $1 AND state <> 'deleted' RETURNING path`, [packPath(B)]);
+    expect(swept.rowCount).toBe(1);
+    expect((await client.query(`SELECT state, created_g FROM snapshot_blobs WHERE path = $1`, [packPath(B)])).rows).toEqual([{ state: 'deleted', created_g: null }]);
+    // a null generation never makes a staged or an uploaded row
+    expect((await failure(client.query(`UPDATE snapshot_blobs SET state = 'staged', deleted_at = NULL, detail_count = 5 WHERE path = $1`, [packPath(B)]))).constraint).toBe('snapshot_blobs_created_g_known_check');
+    expect((await failure(client.query(`UPDATE snapshot_blobs SET state = 'uploaded', deleted_at = NULL, uploaded_at = now(), detail_count = 5 WHERE path = $1`, [packPath(B)]))).constraint).toBe('snapshot_blobs_created_g_known_check');
     await client.end();
   });
 

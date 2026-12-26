@@ -83,7 +83,7 @@ export const snapshotBlobs = pgTable(
     /** The gzip size recorded at upload: what the core and the pointer state for a pack that is already uploaded (backlog 263). */
     bytes: integer('bytes').notNull(),
     state: text('state').notNull().default('staged'),
-    /** The generation that sealed or built it; null only for an orphan, whose generation nobody knows. */
+    /** The generation that sealed or built it; null only for an orphan (whose generation nobody knows), also once it is swept to `deleted` (D14b-4). */
     createdG: bigint('created_g', { mode: 'number' }),
     /** How many details a pack was sealed with (the live share of a pack is its live members over this); null for a core. */
     detailCount: integer('detail_count'),
@@ -102,7 +102,7 @@ export const snapshotBlobs = pgTable(
     ),
     check('snapshot_blobs_bytes_check', sql`${t.bytes} > 0`),
     check('snapshot_blobs_created_g_check', sql`${t.createdG} IS NULL OR ${t.createdG} >= 1`),
-    check('snapshot_blobs_created_g_known_check', sql`${t.createdG} IS NOT NULL OR ${t.state} = 'orphan'`),
+    check('snapshot_blobs_created_g_known_check', sql`${t.createdG} IS NOT NULL OR ${t.state} IN ('orphan', 'deleted')`),
     check('snapshot_blobs_detail_count_check', sql`(${t.detailCount} IS NULL OR ${t.detailCount} > 0) AND (${t.kind} <> 'core' OR ${t.detailCount} IS NULL) AND (NOT (${t.kind} = 'pack' AND ${t.state} IN ('staged', 'uploaded')) OR ${t.detailCount} IS NOT NULL)`),
     check('snapshot_blobs_times_check', sql`((${t.state} = 'deleted') = (${t.deletedAt} IS NOT NULL)) AND (${t.state} <> 'uploaded' OR ${t.uploadedAt} IS NOT NULL)`),
     // The rows the packer and the sweep read: everything that is not deleted.

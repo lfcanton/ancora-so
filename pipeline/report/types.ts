@@ -248,6 +248,8 @@ export interface ReportInput {
   readonly money: Loaded<MoneyRaw>;
   readonly retention: Loaded<RetentionRaw>;
   readonly policy: Loaded<PolicyRaw>;
+  /** Optional (row D14b-4): the Blob publication lines, loaded only when the caller asks. */
+  readonly publication?: Loaded<PublicationRaw>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -429,8 +431,53 @@ export interface WeeklyReport {
   readonly money: Section<MoneyReport>;
   readonly retention: Section<RetentionReport>;
   readonly policy: Section<PolicyReport>;
+  /** The Blob publication lines (row D14b-4, AC-PUB-22). Absent when the caller did not ask for them. */
+  readonly publication?: Section<PublicationReport>;
   /** The automated freshness sample (AC-F5): the validated result of this week with its figures, or why there is none (absent, stale, malformed). */
   readonly freshness: Slot<FreshnessReport>;
   /** Figures that need an account or a network, or a row that is not built yet: each with the reason and the row that supplies it. */
   readonly unavailable: readonly UnavailableItem[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// BLOB PUBLICATION (row D14b-4, AC-PUB-22): `publication.ts`
+// ---------------------------------------------------------------------------------------------------------------------------------------
+
+/** What the ledger tables say, as the query layer read it. A figure that has no rows behind it is absent here (`null`, an empty list, a row count of 0), never a made-up zero. */
+export interface PublicationRaw {
+  /** The instant of the oldest `blob_ops` row ever, or null when the table is empty. */
+  readonly firstCallAt: string | null;
+  /** Σ `n` per operation inside the rolling 31-day window ending at the report's clock. */
+  readonly windowByOp: { readonly put: number; readonly list: number; readonly del: number };
+  /** Σ `n` per operation inside the report's week. */
+  readonly weekByOp: { readonly put: number; readonly list: number; readonly del: number };
+  /** Calls of the window that failed or were refused for quota. */
+  readonly failedCalls: number;
+  /** Rows of `snapshot_blobs`, all states (0: nothing was ever recorded). */
+  readonly blobRows: number;
+  readonly live: { readonly blobs: number; readonly bytes: number };
+  readonly uploadedInWeek: { readonly blobs: number; readonly bytes: number };
+  /** The drained `blobget` counters, one entry per UTC day of the week that has data. */
+  readonly blobgetDays: readonly { readonly day: string; readonly n: number }[];
+  /** Rows of `snapshot_generations`, all states. */
+  readonly generationRows: number;
+  /** Generations whose `served_at` is in the week (a fenced generation Redis never served is not counted, D14b-4-2). */
+  readonly servedInWeek: number;
+  readonly abandonedInWeek: number;
+}
+
+export interface PublicationReport {
+  readonly window: Slot<{ readonly advanced: number; readonly allowance: number; readonly byOp: { readonly put: number; readonly list: number }; readonly deletes: number; readonly failedCalls: number; readonly alert: boolean; readonly degraded: boolean; readonly hardCap: number }>;
+  readonly projection: Slot<{ readonly basedOnDays: number; readonly byOp: { readonly put: number; readonly list: number }; readonly advanced: number; readonly deletes: number; readonly overAllowance: boolean }>;
+  readonly uploaded: Slot<{ readonly blobs: number; readonly bytes: number }>;
+  readonly storage: Slot<{ readonly blobs: number; readonly bytes: number }>;
+  readonly readerFetches: Slot<{ readonly perDayAverage: number; readonly maxDay: number; readonly days: number; readonly allowancePerDay: number }>;
+  readonly served: Slot<number>;
+  readonly abandoned: Slot<number>;
+  /** Always unavailable: a run that stops before its intent leaves no row (see `publication.ts`). */
+  readonly skipped: Slot<number>;
+  readonly degraded: Slot<number>;
+  readonly degradedNow: Slot<boolean>;
+  /** The monthly human step. */
+  readonly checklist: string;
 }
