@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Row D17: public-repo safety rules for `.github/workflows/*.yml` (docs/repo-cleanup.md "Actions on GitHub",
 // docs/briefs/row-d17.md item 3). Plain node, no network, no secrets read: reads the tracked workflow files,
-// docs/briefs/row-l1.md and docs/briefs/row-d14b-5.md and exits 1 if any rule fails. The same function is
+// docs/workflow-names.md and exits 1 if any rule fails. The same function is
 // imported by tests/workflows.test.ts so the CI gate and the test suite cannot drift apart.
 //
 // Local dry check: `npm run check:workflows` (or `node scripts/check-workflows.mjs`).
@@ -33,11 +33,6 @@ export const INGEST_WINDOW_MINUTES = 45;
 export const COLLISION_WEEKS = 8;
 // A Saturday before the first Monday of the D17 check (patterns repeat weekly, so any 8-week window is representative).
 export const COLLISION_REFERENCE = new Date('2026-12-26T00:00:00Z');
-// Listed in docs/briefs/row-l1.md by D14b-5b (backlog 269e); named in docs/briefs/row-d14b-5.md line 10
-// and in the publish CLI header until that doc edit lands.
-export const PENDING_ROW_L1 = {
-  SNAPSHOT_REVALIDATE_URL: 'docs/briefs/row-d14b-5.md',
-};
 export const FORBIDDEN_TRIGGERS = new Set(['pull_request_target', 'workflow_run']);
 const ALLOWED_ACTION_PREFIX = 'actions/';
 const PIN_TODO = 'TODO pin SHA (needs network)';
@@ -51,7 +46,7 @@ const CRON_RANGES = [
 
 /**
  * @typedef {{ name: string, text: string }} WorkflowSource
- * @typedef {{ rowL1?: string, rowD14b5?: string }} CheckContext
+ * @typedef {{ workflowNames?: string }} CheckContext
  * @typedef {{ errors: string[], checked: string[] }} CheckResult
  */
 
@@ -261,15 +256,24 @@ function walkStrings(node, visit) {
 }
 
 /**
+ * Parses the `kind | name | where it is set | note` table of docs/workflow-names.md.
  * @param {string} text
- * @returns {string[]}
+ * @returns {{ secrets: Set<string>, variables: Set<string> }}
  */
-function backtickedUppercaseNames(text) {
-  const names = [];
-  for (const span of String(text).matchAll(/`([^`]+)`/g)) {
-    for (const word of span[1].matchAll(/\b[A-Z][A-Z0-9_]*\b/g)) names.push(word[0]);
+export function parseWorkflowNames(text) {
+  const secrets = new Set();
+  const variables = new Set();
+  for (const line of String(text).split('\n')) {
+    if (!line.trimStart().startsWith('|')) continue;
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim());
+    if (cells.length < 2) continue;
+    const kind = cells[0].toLowerCase();
+    const name = /^`([A-Z][A-Z0-9_]*)`$/.exec(cells[1])?.[1];
+    if (!name) continue;
+    if (kind === 'secret') secrets.add(name);
+    else if (kind === 'variable') variables.add(name);
   }
-  return names;
+  return { secrets, variables };
 }
 
 /**
@@ -288,8 +292,7 @@ export function checkWorkflowSet(workflows, context = {}) {
   const usedVars = new Set();
   /** @type {{ file: string, expression: string, minutes: Set<number> }[]} */
   const crons = [];
-  const rowL1Names = new Set(backtickedUppercaseNames(context.rowL1 ?? ''));
-  const rowD14b5Names = new Set(backtickedUppercaseNames(context.rowD14b5 ?? ''));
+  const documented = parseWorkflowNames(context.workflowNames ?? '');
 
   /** @type {Map<string, { doc: Record<string, unknown>, text: string }>} */
   const parsed = new Map();
@@ -547,18 +550,14 @@ export function checkWorkflowSet(workflows, context = {}) {
     }
   }
 
-  // Every referenced secret/variable name is in docs/briefs/row-l1.md (or the pending D14b-5b additions).
+  // Every referenced secret/variable name is a row of docs/workflow-names.md of the right kind.
   for (const secretName of usedSecrets) {
     if (!EXPECTED_SECRETS.includes(secretName)) errors.push(`secrets.${secretName} is not a secret name this repo uses`);
-    if (!rowL1Names.has(secretName)) errors.push(`secrets.${secretName} is not listed in docs/briefs/row-l1.md`);
+    if (!documented.secrets.has(secretName)) errors.push(`secrets.${secretName} is not listed as a secret in docs/workflow-names.md`);
   }
   for (const varName of usedVars) {
     if (!EXPECTED_VARS.includes(varName)) errors.push(`vars.${varName} is not a variable name this repo uses`);
-    if (!rowL1Names.has(varName)) {
-      const pendingDoc = PENDING_ROW_L1[varName];
-      if (!pendingDoc) errors.push(`vars.${varName} is not listed in docs/briefs/row-l1.md`);
-      else if (!rowD14b5Names.has(varName)) errors.push(`vars.${varName} is in neither docs/briefs/row-l1.md nor ${pendingDoc}`);
-    }
+    if (!documented.variables.has(varName)) errors.push(`vars.${varName} is not listed as a variable in docs/workflow-names.md`);
   }
   for (const required of EXPECTED_SECRETS) if (!usedSecrets.has(required)) errors.push(`secrets.${required} is never wired into a workflow`);
   for (const required of EXPECTED_VARS) if (!usedVars.has(required)) errors.push(`vars.${required} is never wired into a workflow`);
@@ -779,15 +778,13 @@ export function checkRepository(root = process.cwd()) {
       return '';
     }
   };
-  const context = {
-    rowL1: readOptional('docs/briefs/row-l1.md'),
-    rowD14b5: readOptional('docs/briefs/row-d14b-5.md'),
-  };
+  const context = { workflowNames: readOptional('docs/workflow-names.md') };
   const result = checkWorkflowSet(workflows, context);
-  if (!context.rowL1) result.errors.push('docs/briefs/row-l1.md is missing or unreadable');
+  if (!context.workflowNames) result.errors.push('docs/workflow-names.md is missing or unreadable');
   else if (result.errors.length === 0) {
-    // The secret/variable names in row-l1 must be non-empty; an empty doc would make the name check vacuous.
-    if (backtickedUppercaseNames(context.rowL1).length === 0) result.errors.push('docs/briefs/row-l1.md lists no uppercase names');
+    // An empty table would make the name check vacuous.
+    const names = parseWorkflowNames(context.workflowNames);
+    if (names.secrets.size + names.variables.size === 0) result.errors.push('docs/workflow-names.md lists no secret or variable names');
   }
   return result;
 }

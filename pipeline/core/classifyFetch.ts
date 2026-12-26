@@ -160,6 +160,12 @@ export interface FetchClassification {
   readonly report: boolean;
   /** Listed postings in a body that validated; null when there is no usable body. */
   readonly count: number | null;
+  /**
+   * Backlog 257 a: set ONLY on a capped run (`failed` / `details_deferred`) whose list is whole and whose number of owed details is exact: the board's whole list in the units of a healthy `count`
+   * (listed postings fetched in full, plus presence-only ones, plus the details still owed; never the adapter's `skippedByAdapter`). `applyObservation` stores it as `boards.last_job_count` ONLY when it raises the stored count (or none is stored), so the
+   * planner can size the next slice and the suspect guard's baseline is never lowered by a capped run. A floor (the slice ended inside the list walk) or any other outcome leaves it null: nothing is recorded from an incomplete list.
+   */
+  readonly listTotal: number | null;
   readonly comparable: Comparable | null;
   /** Validation problems (only for `validation_failed`), duplicates named. */
   readonly issues: readonly ValidationIssue[];
@@ -185,6 +191,7 @@ function build(parts: Parts): FetchClassification {
     parkBoard: false,
     report: false,
     count: null,
+    listTotal: null,
     comparable: null,
     issues: [],
     ...parts,
@@ -301,6 +308,7 @@ function classifyBody(
     return failed('details_deferred', `${marker}: ${words}`, board, policy, {
       retry: { kind: 'retry_after', afterMs: policy.deferredDetailsRetryMs, until: until(observedAt, policy.deferredDetailsRetryMs) },
       count,
+      listTotal: floor ? null : count + deferred,
     });
   }
 

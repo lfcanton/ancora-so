@@ -142,7 +142,7 @@ describe('D26d-3: a 727-posting tenant converges in 3 runs and is hidden until t
     expect(one.input.classification).toMatchObject({ outcome: 'failed', reason: 'details_deferred', count: 300, applyMisses: false, receiptAdvance: false });
     expect(committedOf(one)).toMatchObject({ outcome: 'failed', lifecycle: { mode: 'seen_only', inserted: 300, counts: { opened: 300, missing: 0, closed: 0, reopened: 0 } } });
     expect(await postingRows()).toHaveLength(300);
-    expect(await board()).toMatchObject({ last_healthy_fetch_at: null, last_job_count: null, consecutive_failures: 0, tier: 'active', not_found_count: 0 });
+    expect(await board()).toMatchObject({ last_healthy_fetch_at: null, last_job_count: 727, consecutive_failures: 0, tier: 'active', not_found_count: 0 }); // backlog 257 a: the whole list (300 saved + 427 owed) is the stored count, not a receipt
     expect(iso((await board()).next_due_at)).toBe(at(0.25).toISOString()); // the next slice in 15 minutes, not on the 2 h ladder
     expect((await fetchRows()).at(-1)).toMatchObject({ outcome: 'failed', job_count: 300, reported_total: null });
     await expectNothingClosed();
@@ -246,7 +246,7 @@ describe('D26d-3: a 727-posting tenant converges in 3 runs and is hidden until t
     const capped = await poll(big, 1);
     expect(capped.input.classification).toMatchObject({ outcome: 'failed', reason: 'details_deferred' });
     expect(iso((await board()).last_healthy_fetch_at)).toBe(at(0).toISOString()); // the receipt did not move
-    expect(await board()).toMatchObject({ last_job_count: 10, consecutive_failures: 0 });
+    expect(await board()).toMatchObject({ last_job_count: 710, consecutive_failures: 0 }); // backlog 257 a: the capped run stored the whole list (710), the receipt above did not move
     await expectNothingClosed();
     await setAsOf(new Date(at(0).getTime() + 2 * HOUR));
     expect(await visibleCount()).toBe(10); // the 10 checked ones stay; the new ones are unclassified

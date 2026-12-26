@@ -91,12 +91,20 @@ function failure(board: BoardState, classification: FetchClassification, now: Da
 }
 
 /**
- * A CAPPED run (`failed` / `details_deferred`, D26d-3): the board is not healthy (no receipt, no count) but it is not failing either: the failure count does not
+ * A CAPPED run (`failed` / `details_deferred`, D26d-3): the board is not healthy (no receipt) but it is not failing either: the failure count does not
  * move and the board is looked at again after the classifier's short wait, so a big tenant converges in a few runs instead of climbing the 2 h / 6 h / 24 h ladder or
  * being parked as a candidate that kept failing.
+ *
+ * Backlog 257 a (row BK2, rule fixed after the check): when the run's whole list is known (`listTotal`, set by the classifier only for a whole list and an exact number of owed details) it is stored as
+ * `last_job_count` ONLY when the board has no count yet or the total is GREATER than the stored one. A capped run can only RAISE the baseline, which is all the planner needs (it prices the next slice from
+ * the total: `max(180 s, list time + 20 s)`, so a tenant above about 1,600 postings can finish). It never lowers the baseline the suspect guard compares a complete run against, so a capped run can neither
+ * hide a real drop from the guard nor invent one: a complete run that follows a raised baseline is judged exactly like one that follows a healthy count of that size (healthy 10, capped 710, complete 10 is a
+ * 98 % drop and is suspect, as healthy 710 then complete 10 is). It is NOT a healthy fetch: no `last_healthy_fetch_at`, no receipt, no misses, no failure count. The suspect check never runs on a capped run.
  */
 function deferredDetails(board: BoardState, classification: FetchClassification, now: Date): BoardPatch {
-  return finish(board, { lastFetchAt: now, blockedByRobots: false, nextDueAt: plannedDue(classification, now) }, classification.reason);
+  const columns: Columns = { lastFetchAt: now, blockedByRobots: false, nextDueAt: plannedDue(classification, now) };
+  if (classification.listTotal !== null && (board.lastJobCount === null || classification.listTotal > board.lastJobCount)) columns.lastJobCount = classification.listTotal;
+  return finish(board, columns, classification.reason);
 }
 
 /** healthy, or a suspect observation D5b accepted (decisions 1, 4, 5). */

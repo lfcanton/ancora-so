@@ -9390,3 +9390,65 @@ No must.
 ## Row BK1 (Lead acceptance, 2026-12-26)
 
 Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117), no fix round (J175). Every new test was shown to fail on the old code in a scratch copy; the clock test `cli.db.test.ts` (backlog 259 a) passes without a weakened assertion; the five adapters now read a posted date more than one day ahead as unknown (year-9999 expectations changed on purpose); the seed refuses uncurated BambooHR and Breezy tenants; the Blob adapter sets `VERCEL_BLOB_RETRIES=0` once at construction. Only `scale.db.test.ts` (backlog 238) failed in `test:db`. Shoulds in backlog 275. J158 scoreboard: BK1 0 musts at first check.
+
+## Row BK2 (Checker, 2026-12-26)
+
+Reviewed 267a, 267b, 257a and 270d from `row-bk2.md`. Gates and comparison probes ran in scratch copies with local Postgres and fake ATS and Blob responses. The old copy used HEAD implementations with the current tests.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` and `npm run typecheck` | Both passed. Lint reported zero warnings. |
+| `npm test -- --maxWorkers=2` (full) | 324 files passed, 17,056 tests passed, 1 skipped. |
+| `npm run check:stories` and `npm run db:generate` | All 50 components have stories. Generation reported zero schema changes and the migration tree compared equal. |
+| `npm run check:workflows` | All 4 workflows passed. |
+| `npm run test:db` (full) | 96 files passed, 2,010 tests passed, 1 skipped. |
+| Targeted `npm run test:db` on Workday, Workable and `listTotal.db.test.ts` | 39 passed. With HEAD implementations, 6 failed on the missing capped totals and 33 passed. |
+| Targeted Vitest, local DB probes and a workflow-only scratch tree | Reproduced the before/after results below. |
+| `git status --short --untracked-files=all` and `git diff --check HEAD` | BK2's reader, pipeline, gate, tests and names file are in scope. The two briefs and the pre-existing playbook edit are separate. Diff check passed. |
+
+### Results per item
+
+| Item | HEAD comparison | Current result |
+|---|---|---|
+| 267a, generation eviction | Three eviction assertions fail with HEAD when the test clock uses the literal 60 s value. | The last two generations are retained and idle ones are refetched after eviction. An active load can also be evicted. See BK2-2. |
+| 267b, negative caching | HEAD makes 20 core fetches for 20 requests and repeats pack failures. | Core and pack cases make one fetch for 20 requests and one more at 5,000 ms. The fixed-clock core probe made one fetch until time advanced. A different core fetched immediately. Generation, cut, hash, expiry and last-good Redis pointer tests passed. See BK2-1 for shared packs. |
+| 257a, capped list totals | The new count assertions fail with HEAD in classifier, scheduling and DB tests. | Workday 727 and Workable 250 store the whole count and preserve the receipt and misses. A 2,000-job Workday list gives the next plan a 222 s floor. A partial walk keeps null or a prior count. Same-size completion is healthy. Two Workable capped runs fell from 402 to 182 and stayed deferred with zero misses. The Workable probe used the real capture plus added fixture jobs. Workday's stored samples are synthetic and were padded above the cap. See BK2-3 for complete polls that follow a changed total. |
+| 270d, names file | The old checker rejects a scratch tree containing the workflows and the new table alone. | The new checker passes that tree. Its five secrets and two variables match all references exactly. The same four unknown-name and wrong-kind mutations fail on both versions. The existing workflow rules and explicit allowlists remain in place. |
+
+### Findings
+
+| # | Severity | Where | Finding |
+|---|---|---|---|
+| BK2-1 | **must** | `lib/data/snapshot/reader.ts:446` | Negative pack cache entries use the path alone. The real packer gave pinned generations 1 and 2 the same pack path. After a generation-1 failure, the Blob recovered within the window. Generation 2 still got `blob_missing` with one total fetch. HEAD retried and served it. |
+| BK2-2 | **must** | `lib/data/snapshot/reader.ts:263` | The 60 s lease can expire while the request is still in flight. Holding generation 1's pack load open, advancing past 60 s and serving generations 2 and 3 drops the memo mid-load. A second detail lookup on the pinned snapshot makes a duplicate Blob fetch. HEAD shared the in-flight fetch. Both lookups stayed on generation 1. |
+| BK2-3 | **must** | `pipeline/scheduling/applyObservation.ts:103`, `pipeline/core/classifyFetch.ts:317` | Capped totals replace the last accepted baseline used by the suspect guard. On Workday, healthy 10 → capped 710 → complete 10 gave `suspect_large_drop` and kept the old receipt. HEAD accepted the 10. In the opposite direction on Workable, healthy 402 → capped 152 → two complete 152 polls produced two healthy results and closed an absent posting. HEAD flagged both as suspect and kept that posting open. |
+| BK2-4 | should (grouped) | Reader tests and runner notes | The test named for a good pack after failure uses the same pack. Its recovery and the backward-clock assertions also pass against HEAD once the new constants use literals. They cover safeguards. The scheduling comment and runner README still describe the earlier capped-count behavior. Optional 257j and 257k remain backlog work. |
+
+### Verdict
+
+**BLOCKED** on BK2-1, BK2-2 and BK2-3.
+
+### Re-check (2026-12-26)
+
+| Check | Result |
+|---|---|
+| Full unit suite, `npm test -- --maxWorkers=2` | 324 files passed, 17,059 tests passed, 1 skipped. |
+| Full local DB suite, `npm run test:db` | 96 files passed, 2,012 tests passed, 1 skipped. |
+| `npm run lint`, `npm run typecheck`, `npm run check:workflows` | Both code checks passed, lint had zero warnings, and all four workflows passed. |
+| Independent reader probes and existing reader tests | 64 passed. The two regression probes failed again when the reader fixes were removed in scratch. |
+| Independent Workday and Workable probes and `listTotal.db.test.ts` | The two specified suspect sequences and all six runner cases passed. The original Workable 402 → capped 152 replay also kept both complete polls suspect and the absent posting open. The 2,000-job Workday tenant was priced at 222 s on the next plan. Removing the raise-only check in scratch let a cap of 100 lower a healthy count of 250. |
+
+| Finding | Re-check |
+|---|---|
+| BK2-1 | Cleared. Generations 1 and 2 referenced the same real packer path. After a generation-1 failure, generation 2 fetched the repaired pack within the 5 s window. At a fixed clock, 20 failed core requests made one fetch until 5,000 ms elapsed on the injected clock. |
+| BK2-2 | Cleared. A held pack load survived 60 s and two newer opens. The second lookup shared that fetch. After settlement, a newer generation fetched the evicted pack once. |
+| BK2-3 | The specified sequences passed. Workday 10 → capped 710 → complete 10 was suspect. Workable 250 → capped 100 → two complete 100 polls preserved the count of 250, the receipt and all open postings. Both accepted the third agreeing complete poll at +6 h from the first, with 3 h retry intervals. On acceptance the stored count fell to 10 or 100 and the receipt advanced. Missing postings took their first miss then. The six hours start when a complete poll is possible. |
+| BK2-4 | Should, grouped. The runner notes and the misleading pack test title were updated. The success test still does not exercise a later failure. In a stable, synthetic Workable replay using two captured jobs and eight draft details, the two complete polls both counted 2 public jobs. The intervening capped poll counted all 10 index members including the 8 unverified details, and the next complete poll became falsely suspect. With HEAD scheduling the next poll was healthy. Also, a never-healthy Workday board priced at 222 s after a capped 2,000-item walk could not start a later 100-item walk under a 4 min shard with its 30 s safety margin. At the 180 s floor the same shard admitted it. The default shard budget is 15 min. The draft mix and shortened shard were simulated. |
+
+**ACCEPTED under J117. No remaining musts.**
+
+## Row BK2 (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5, full check by Codex `gpt-6.2-sol`: BLOCKED on three musts (a pack failure cached by path alone blocked the next generation that shares the pack; the 60 s lease could drop an in-flight load; a capped run's list total replaced the baseline of the suspect-drop guard); ONE fix round by the same builder (negative cache keyed by generation and path, in-flight loads never evicted, a capped total only RAISES `last_job_count`), short re-check by the same Codex thread: ACCEPTED (J117, J176). Shoulds in backlog 276. The full `npm test` (17,059) and full `test:db` pass.

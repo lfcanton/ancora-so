@@ -694,6 +694,31 @@ describe('R14: a capped run (D26d-3): details deferred to the next run, the list
     }
   });
 
+  // Backlog 257 a: the whole list of a capped run, in the units of a healthy count, for `applyObservation` to store
+  test('listTotal is the whole list (saved + presence-only + owed), never the adapter\'s skipped ones; it is the same with or without a reported total', () => {
+    expect(classifyFetch(observation(capped(4, { unchanged: 2 })), fakeBoard()).listTotal).toBe(9); // 3 + 2 + 4
+    expect(classifyFetch(observation(capped(4, { postings: 0, unchanged: 2 })), fakeBoard()).listTotal).toBe(6);
+    const noTotal = ok(parsedBody(0, { postings: makePostings(3), unchanged: [], details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: null } }));
+    expect(classifyFetch(observation(noTotal), fakeBoard()).listTotal).toBe(7); // a complete list without a reported total: the list length
+    const skipped = ok(parsedBody(0, { postings: makePostings(3), unchanged: [], details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 9, skippedByAdapter: 2 } }));
+    expect(classifyFetch(observation(skipped), fakeBoard()).listTotal).toBe(7); // the 2 skipped are in the feed's total, not in a healthy count
+  });
+
+  test('listTotal is null for a floor (the list did not finish), for an incomplete list, and for every outcome that is not a capped run', () => {
+    const floor = ok(parsedBody(0, { postings: makePostings(0), unchanged: [], details: { required: 0, succeeded: 0, deferred: 1, deferredIsFloor: true }, pagination: { totalReported: null } }));
+    expect(classifyFetch(observation(floor), fakeBoard()).listTotal).toBeNull();
+    const incomplete = ok(parsedBody(0, { postings: makePostings(0), unchanged: [], details: { required: 0, succeeded: 0 }, pagination: { totalReported: 40, complete: false } }));
+    const incompleteResult = classifyFetch(observation(incomplete), fakeBoard());
+    expect(incompleteResult.reason).toBe('pagination_incomplete');
+    expect(incompleteResult.listTotal).toBeNull();
+    const mismatch = classifyFetch(observation(capped(4, { total: 8 })), fakeBoard());
+    expect(mismatch.reason).toBe('pagination_total_mismatch');
+    expect(mismatch.listTotal).toBeNull();
+    const healthy = classifyFetch(observation(ok(parsedBody(5))), fakeBoard());
+    expect(healthy.outcome).toBe('healthy');
+    expect(healthy.listTotal).toBeNull();
+  });
+
   test('a detail that FAILED wins: details_failed, even when more are deferred', () => {
     const body = parsedBody(3, { details: { required: 3, succeeded: 2, deferred: 4 }, pagination: { totalReported: 7 } });
     expect(classifyFetch(observation(ok(body)), fakeBoard()).reason).toBe('details_failed');

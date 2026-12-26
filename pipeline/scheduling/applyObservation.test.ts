@@ -205,8 +205,8 @@ const cases: Case[] = [
   { id: 'F22', name: '503 with Retry-After 6 h', result: http(503, { retryAfterRaw: secs(6 * HOUR) }), expect: { lastFetchAt: NOW, consecutiveFailures: 1, nextDueAt: at(6 * HOUR), reason: 'service_unavailable_retry_after' } },
   { id: 'F23', name: '503 with Retry-After 48 h: parked and reported', result: http(503, { retryAfterRaw: secs(48 * HOUR) }), expect: { lastFetchAt: NOW, consecutiveFailures: 1, nextDueAt: at(48 * HOUR), report: true, reason: 'service_unavailable_parked' } },
   { id: 'F24', name: 'a challenged host (D26d, W-AC3): a failure, and the board waits the 24 h hold, not the 2 h ladder step', result: { kind: 'challenged', status: 429, message: 'a bot challenge' }, expect: { lastFetchAt: NOW, consecutiveFailures: 1, nextDueAt: at(24 * HOUR), reason: 'host_challenged' } },
-  { id: 'F25', name: 'D26d-3: a capped run (details deferred) is not a failure of the ladder: the failure count stays, the board waits the short retry, the receipt and count do not move', board: { consecutiveFailures: 1 }, result: { kind: 'ok', status: 200, body: parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 7 } }) }, expect: { lastFetchAt: NOW, nextDueAt: at(15 * 60_000), reason: 'details_deferred' } },
-  { id: 'F26', name: 'D26d-3: a candidate board is never parked by capped runs (a 2,000-posting tenant needs seven)', board: { tier: 'candidate', lastJobCount: null, consecutiveFailures: 0 }, result: { kind: 'ok', status: 200, body: parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 7 } }) }, expect: { lastFetchAt: NOW, nextDueAt: at(15 * 60_000), reason: 'details_deferred' } },
+  { id: 'F25', name: 'D26d-3: a capped run (details deferred) is not a failure of the ladder: the failure count stays, the board waits the short retry, the receipt and the count do not move (the whole list, 7, is below the stored 8: a capped run never lowers the baseline, backlog 257 a)', board: { consecutiveFailures: 1 }, result: { kind: 'ok', status: 200, body: parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 7 } }) }, expect: { lastFetchAt: NOW, nextDueAt: at(15 * 60_000), reason: 'details_deferred' } },
+  { id: 'F26', name: 'D26d-3: a candidate board is never parked by capped runs (a 2,000-posting tenant needs seven)', board: { tier: 'candidate', lastJobCount: null, consecutiveFailures: 0 }, result: { kind: 'ok', status: 200, body: parsedBody(3, { details: { required: 3, succeeded: 3, deferred: 4 }, pagination: { totalReported: 7 } }) }, expect: { lastFetchAt: NOW, lastJobCount: 7, nextDueAt: at(15 * 60_000), reason: 'details_deferred' } },
 
   // ---- not found and gone (decision 2) ---------------------------------------------------
   {
@@ -514,5 +514,75 @@ describe('applyObservation: input checks and purity', () => {
   test('the default policy is what the tests above assumed', () => {
     expect(DEFAULT_SCHEDULE_POLICY.cadenceMs).toEqual({ candidate: DAY, watching: DAY, active: 2 * HOUR, dormant: 7 * DAY });
     expect(DEFAULT_SCHEDULE_POLICY.candidateMaxRetries).toBe(3);
+  });
+});
+
+// Backlog 257 a (row BK2): a capped run stores the whole list as `last_job_count`, and nothing else of a healthy fetch.
+describe('a capped run (details deferred) and the stored list total', () => {
+  const capped = (saved: number, owed: number, extra: { floor?: boolean; total?: number | null } = {}): FetchResult =>
+    extra.floor === true
+      ? okBody(parsedBody(0, { details: { required: 0, succeeded: 0, deferred: 1, deferredIsFloor: true }, pagination: { totalReported: null } }))
+      : okBody(parsedBody(saved, { details: { required: saved, succeeded: saved, deferred: owed }, pagination: { totalReported: extra.total === undefined ? saved + owed : extra.total } }));
+
+  test('it stores the total, and is never a healthy fetch: no receipt, no failure count, no tier move, no not-found reset, a short retry', () => {
+    const board = fakeBoardState({ ...BASE, tier: 'candidate', lastHealthyFetchAt: null, lastJobCount: null, consecutiveFailures: 1, notFoundCount: 1, firstNotFoundAt: at(-HOUR) });
+    const next = observe(board, capped(30, 2_970), NOW, INSCOPE);
+    expect(next.lastJobCount).toBe(3_000);
+    expect(next.lastHealthyFetchAt).toBeNull();
+    expect(next).toMatchObject({ tier: 'candidate', consecutiveFailures: 1, notFoundCount: 1, nextDueAt: at(15 * 60_000), lastFetchAt: NOW, cadenceSeconds: board.cadenceSeconds, lastInScopeSeenAt: board.lastInScopeSeenAt });
+  });
+
+  test('a total that is absent or incomplete records nothing: the stored count stays as it was', () => {
+    for (const stored of [null, 120]) {
+      const board = fakeBoardState({ ...BASE, lastJobCount: stored });
+      expect(observe(board, capped(0, 0, { floor: true }), NOW).lastJobCount).toBe(stored);
+      const incomplete = okBody(parsedBody(0, { details: { required: 0, succeeded: 0 }, pagination: { totalReported: 40, complete: false } }));
+      expect(observe(board, incomplete, NOW).lastJobCount).toBe(stored);
+    }
+  });
+
+  test('a capped run only RAISES the stored count: a smaller or equal total changes nothing, a larger one (or a null count) is stored', () => {
+    let board = fakeBoardState({ ...BASE, tier: 'candidate', lastHealthyFetchAt: null, lastJobCount: null });
+    board = observe(board, capped(30, 2_970), NOW);
+    expect(board.lastJobCount).toBe(3_000);
+    const classification = classifyFetch({ pollId: 'p', observedAt: at(HOUR), result: capped(30, 970) }, boardRefOf(board));
+    expect(classification).toMatchObject({ outcome: 'failed', reason: 'details_deferred', listTotal: 1_000, comparable: null });
+    board = observe(board, capped(30, 970), at(HOUR));
+    expect(board.lastJobCount).toBe(3_000); // 3,000 to 1,000 would be a 67 % drop: the baseline is not lowered by a capped run
+    board = observe(board, capped(30, 2_970), at(2 * HOUR));
+    expect(board.lastJobCount).toBe(3_000); // equal: nothing to write
+    board = observe(board, capped(30, 3_970), at(3 * HOUR));
+    expect(board.lastJobCount).toBe(4_000);
+    expect(board.consecutiveFailures).toBe(0);
+  });
+
+  test('healthy 10, capped 710, complete 10: the guard judges 10 against 710 exactly as it would after a healthy 710 (a 98 % drop is suspect), and a board with a healthy 402 then a capped 152 keeps 402 so 152 stays suspect', () => {
+    let board = fakeBoardState({ ...BASE, lastJobCount: 10 });
+    board = observe(board, capped(10, 700), NOW);
+    expect(board.lastJobCount).toBe(710);
+    expect(classifyFetch({ pollId: 'p', observedAt: at(HOUR), result: ok(10) }, boardRefOf(board)).reason).toBe('suspect_large_drop');
+    const afterHealthy710 = fakeBoardState({ ...BASE, lastJobCount: 710 });
+    expect(classifyFetch({ pollId: 'p', observedAt: at(HOUR), result: ok(10) }, boardRefOf(afterHealthy710)).reason).toBe('suspect_large_drop'); // the same logic, no new failure mode
+
+    let shrunk = fakeBoardState({ ...BASE, lastJobCount: 402 });
+    shrunk = observe(shrunk, capped(50, 102), NOW);
+    expect(shrunk.lastJobCount).toBe(402);
+    for (let i = 1; i <= 2; i += 1) {
+      expect(classifyFetch({ pollId: 'p', observedAt: at(i * HOUR), result: ok(152) }, boardRefOf(shrunk)).reason).toBe('suspect_large_drop');
+    }
+  });
+
+  test('a later healthy run still behaves as before: it compares its count with the stored total (same units: no false trip), and its patch is the healthy one', () => {
+    let board = fakeBoardState({ ...BASE, tier: 'candidate', lastHealthyFetchAt: null, lastJobCount: null });
+    board = observe(board, capped(30, 70), NOW); // 100 listed in all
+    expect(board.lastJobCount).toBe(100);
+    // the board completes with the same 100 listed postings: healthy, receipt advances, count unchanged, no suspect
+    const done = classifyFetch({ pollId: 'p', observedAt: at(HOUR), result: ok(100) }, boardRefOf(board));
+    expect(done).toMatchObject({ outcome: 'healthy', applyMisses: true, receiptAdvance: true, listTotal: null });
+    board = observe(board, ok(100), at(HOUR), INSCOPE);
+    expect(board).toMatchObject({ lastJobCount: 100, lastHealthyFetchAt: at(HOUR), consecutiveFailures: 0 });
+    // a list that really collapsed after a capped total is still suspect, exactly like after a healthy count
+    const stored = fakeBoardState({ ...BASE, lastHealthyFetchAt: null, lastJobCount: 100 });
+    expect(classifyFetch({ pollId: 'p', observedAt: NOW, result: ok(10) }, boardRefOf(stored)).reason).toBe('suspect_large_drop');
   });
 });

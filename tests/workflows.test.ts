@@ -21,6 +21,7 @@ import {
   INGEST_WINDOW_MINUTES,
   ingestWindowCollisions,
   parseCron,
+  parseWorkflowNames,
 } from '../scripts/check-workflows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,10 +30,9 @@ const workflowFiles = readdirSync(workflowDir).filter((name) => name.endsWith('.
 const baseline: Record<string, string> = Object.fromEntries(
   workflowFiles.map((name) => [name, readFileSync(path.join(workflowDir, name), 'utf8')]),
 );
-const rowL1 = readFileSync(path.join(root, 'docs', 'briefs', 'row-l1.md'), 'utf8');
-const rowD14b5 = readFileSync(path.join(root, 'docs', 'briefs', 'row-d14b-5.md'), 'utf8');
+const workflowNames = readFileSync(path.join(root, 'docs', 'workflow-names.md'), 'utf8');
 
-function checkWith(overrides: Record<string, string | undefined>, context = { rowL1, rowD14b5 }): string[] {
+function checkWith(overrides: Record<string, string | undefined>, context: { workflowNames: string } = { workflowNames }): string[] {
   const merged = { ...baseline, ...overrides };
   const workflows = Object.entries(merged)
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -203,12 +203,9 @@ describe('public-repo safety rules (item 3), each with a mutation that fails', (
     ).toEqual(expect.arrayContaining([expect.stringMatching(/DATABASE_URL must be \$\{\{ secrets\.DATABASE_URL \}\}/)]));
   });
 
-  it('accepts only the secret and variable names from docs/briefs/row-l1.md', () => {
-    const errors = checkWith(
-      { 'purge.yml': `${baseline['purge.yml']}` },
-      { rowL1: '', rowD14b5: '' },
-    );
-    expect(errors).toEqual(expect.arrayContaining([expect.stringMatching(/is not listed in docs\/briefs\/row-l1\.md/)]));
+  it('accepts only the secret and variable names from docs/workflow-names.md', () => {
+    const errors = checkWith({ 'purge.yml': `${baseline['purge.yml']}` }, { workflowNames: '' });
+    expect(errors).toEqual(expect.arrayContaining([expect.stringMatching(/is not listed as a (secret|variable) in docs\/workflow-names\.md/)]));
 
     const withExtraSecret = mutate(
       'purge.yml',
@@ -216,6 +213,22 @@ describe('public-repo safety rules (item 3), each with a mutation that fails', (
       '          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}\n          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n',
     );
     expect(withExtraSecret).toEqual(expect.arrayContaining([expect.stringMatching(/secrets\.ANTHROPIC_API_KEY is not a secret name this repo uses/)]));
+
+    // A name used by a workflow but missing from the names file, or listed under the wrong kind, fails.
+    const without = (name: string) =>
+      workflowNames
+        .split('\n')
+        .filter((line) => !line.includes(`\`${name}\``))
+        .join('\n');
+    expect(checkWith({}, { workflowNames: without('DATABASE_URL') })).toEqual(
+      expect.arrayContaining(['secrets.DATABASE_URL is not listed as a secret in docs/workflow-names.md']),
+    );
+    expect(checkWith({}, { workflowNames: without('SNAPSHOT_REVALIDATE_URL') })).toEqual(
+      expect.arrayContaining(['vars.SNAPSHOT_REVALIDATE_URL is not listed as a variable in docs/workflow-names.md']),
+    );
+    expect(checkWith({}, { workflowNames: workflowNames.replace('| variable | `ALLOW_REMOTE_DB`', '| secret | `ALLOW_REMOTE_DB`') })).toEqual(
+      expect.arrayContaining(['vars.ALLOW_REMOTE_DB is not listed as a variable in docs/workflow-names.md']),
+    );
 
     const secretNames = new Set<string>();
     const varNames = new Set<string>();
@@ -225,15 +238,16 @@ describe('public-repo safety rules (item 3), each with a mutation that fails', (
     }
     expect([...secretNames].sort()).toEqual([...EXPECTED_SECRETS].sort());
     expect([...varNames].sort()).toEqual([...EXPECTED_VARS].sort());
-    const documented = new Set<string>();
-    for (const span of rowL1.matchAll(/`([^`]+)`/g)) {
-      for (const word of span[1].matchAll(/\b[A-Z][A-Z0-9_]*\b/g)) documented.add(word[0]);
-    }
-    for (const name of [...secretNames, ...varNames]) {
-      const pending = name === 'SNAPSHOT_REVALIDATE_URL';
-      if (pending) expect(rowD14b5).toContain(name);
-      else expect(documented.has(name), `${name} in row-l1.md`).toBe(true);
-    }
+    // The names file lists exactly the names the workflows use, each under its kind: nothing missing, nothing invented.
+    const listed = parseWorkflowNames(workflowNames);
+    expect([...listed.secrets].sort()).toEqual([...secretNames].sort());
+    expect([...listed.variables].sort()).toEqual([...varNames].sort());
+  });
+
+  it('check:workflows reads only docs/workflow-names.md for the names, never a brief', () => {
+    const source = readFileSync(path.join(root, 'scripts', 'check-workflows.mjs'), 'utf8');
+    expect(source).not.toMatch(/docs\/briefs\/row-(l1|d14b-5)\.md/);
+    expect(source).toContain("'docs/workflow-names.md'");
   });
 
   it('requires checkout without persisted credentials, setup-node 24 with npm cache, and npm ci only', () => {

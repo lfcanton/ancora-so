@@ -52,6 +52,26 @@ export const MAX_GZIP_BYTES = CORE_MAX_GZ;
 export const MAX_RAW_BYTES = 64 * 1024 * 1024;
 
 /**
+ * Backlog 267 b: a core or pack load that failed is not tried again for this
+ * long, keyed by the generation that asked AND the member's path
+ * (`s/v1/{core,pack}/{sha256}.json.gz`; the packer shares a pack's path across
+ * generations, so the path alone would let generation 1's failure answer for
+ * generation 2). A success is never
+ * cached negatively and a failure inside a request still reaches that request.
+ */
+export const NEGATIVE_CACHE_MS = 5_000;
+
+/** Backlog 267 a: the most recently served generations whose cores and packs stay memoised. */
+export const KEEP_SERVED_GENERATIONS = 2;
+
+/**
+ * Backlog 267 a: a snapshot has no end-of-request hook, so a generation that
+ * was pinned by an `open()` within this lease counts as in flight and is kept
+ * even when it is not among the last served ones. Longer than any request.
+ */
+export const PINNED_REQUEST_LEASE_MS = 60_000;
+
+/**
  * J156 b (the Lead's reversible reading): when Redis fails to answer, a live
  * instance keeps using the last good pointer it holds; member expiry is still
  * applied per request by `lib/data`, never stale-while-revalidate. Set this to
@@ -155,10 +175,21 @@ export class SnapshotReader {
   private pointerMemoEpoch = 0;
   private lastGood: Pointer | null = null;
 
-  /** Loaded cores (and in-flight loads) keyed by the core SHA-256. */
-  private readonly cores = new Map<string, Promise<LoadResult<CoreBlob>>>();
-  /** Loaded packs (and in-flight loads) keyed by the pack SHA-256. */
-  private readonly packs = new Map<string, Promise<LoadResult<PackBlob>>>();
+  /** Loaded cores (and in-flight loads) keyed by the core SHA-256; `generation` is known once loaded. */
+  private readonly cores = new Map<
+    string,
+    { promise: Promise<LoadResult<CoreBlob>>; generation: number | null }
+  >();
+  /** Loaded packs (and in-flight loads) keyed by the pack SHA-256; the generations whose cores name the pack. */
+  private readonly packs = new Map<
+    string,
+    { promise: Promise<LoadResult<PackBlob>>; generations: Set<number>; settled: boolean }
+  >();
+  /** Failed loads by `generation:path`: the failure and when it happened (backlog 267 b). */
+  private readonly negatives = new Map<string, { atMs: number; error: SnapshotError }>();
+  /** Served generations, least recently served first, and when each was last pinned (backlog 267 a). */
+  private readonly served: number[] = [];
+  private readonly pinnedAtMs = new Map<number, number>();
 
   constructor(options: SnapshotReaderOptions) {
     this.pointer = options.pointer;
@@ -205,7 +236,7 @@ export class SnapshotReader {
     }
     const pointer = pointerResult.pointer;
 
-    const coreResult = await this.loadCore(pointer.core);
+    const coreResult = await this.loadCore(pointer.core, pointer.generation);
     if (!coreResult.ok) {
       return { ok: false, error: coreResult.error, pointer };
     }
@@ -226,7 +257,48 @@ export class SnapshotReader {
         pointer,
       };
     }
+    this.markServed(core.generation, nowMs);
     return { ok: true, snapshot: this.createPinnedSnapshot(pointer, core) };
+  }
+
+  /** Records a pinned request on `generation` and drops memo entries of generations nobody can still need. */
+  private markServed(generation: number, nowMs: number): void {
+    const at = this.served.indexOf(generation);
+    if (at !== -1) this.served.splice(at, 1);
+    this.served.push(generation);
+    this.pinnedAtMs.set(generation, nowMs);
+    this.evictGenerations(nowMs);
+  }
+
+  /**
+   * Keeps the pinned generations (opened within the lease) and the last
+   * `KEEP_SERVED_GENERATIONS` served; every other generation's core and every
+   * pack that only those generations name leave the memo. An entry whose load
+   * is still in flight is never dropped (and is judged again when it settles),
+   * so a second lookup on a pinned snapshot shares the fetch instead of
+   * repeating it.
+   */
+  private evictGenerations(nowMs: number): void {
+    const keep = new Set(this.served.slice(-KEEP_SERVED_GENERATIONS));
+    for (const [generation, at] of this.pinnedAtMs) {
+      if (nowMs >= at && nowMs - at < PINNED_REQUEST_LEASE_MS) keep.add(generation);
+    }
+    for (const generation of [...this.served]) {
+      if (!keep.has(generation)) {
+        this.served.splice(this.served.indexOf(generation), 1);
+        this.pinnedAtMs.delete(generation);
+      }
+    }
+    for (const [key, entry] of this.cores) {
+      if (entry.generation !== null && !keep.has(entry.generation)) this.cores.delete(key);
+    }
+    for (const [key, entry] of this.packs) {
+      if (!entry.settled) continue; // a load in flight is never dropped: a second lookup must share it
+      for (const generation of entry.generations) {
+        if (!keep.has(generation)) entry.generations.delete(generation);
+      }
+      if (entry.generations.size === 0) this.packs.delete(key);
+    }
   }
 
   private createPinnedSnapshot(pointer: Pointer, core: CoreBlob): PinnedSnapshot {
@@ -265,7 +337,7 @@ export class SnapshotReader {
               detailError = new SnapshotError('schema_invalid', 'detail pack position is outside the core');
               return false;
             }
-            const pack = await this.loadPack(ref);
+            const pack = await this.loadPack(ref, core.generation);
             if (!pack.ok) {
               detailError = pack.error;
               return false;
@@ -352,40 +424,78 @@ export class SnapshotReader {
     return { ok: true, pointer };
   }
 
-  private loadCore(ref: CoreRef): Promise<LoadResult<CoreBlob>> {
+  private loadCore(ref: CoreRef, generation: number): Promise<LoadResult<CoreBlob>> {
     const existing = this.cores.get(ref.sha256);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) return existing.promise;
+    const negativeKey = `${generation}:${ref.path}`;
+    const cached = this.negativeFor(negativeKey);
+    if (cached !== null) return Promise.resolve({ ok: false, error: cached });
     const promise = this.fetchVerified(ref, (value) => {
       const parsed = createCoreBlobSchema(this.taxonomy).safeParse(value);
       return parsed.success
         ? { ok: true, value: parsed.data }
         : { ok: false, error: new SnapshotError('schema_invalid', 'the core does not parse') };
     });
-    this.cores.set(ref.sha256, promise);
+    const entry = { promise, generation: null as number | null };
+    this.cores.set(ref.sha256, entry);
     void promise.then((result) => {
-      if (!result.ok && this.cores.get(ref.sha256) === promise) {
-        this.cores.delete(ref.sha256);
+      if (result.ok) {
+        entry.generation = result.value.generation;
+      } else {
+        this.rememberFailure(negativeKey, result.error);
+        if (this.cores.get(ref.sha256) === entry) this.cores.delete(ref.sha256);
       }
     });
     return promise;
   }
 
-  private loadPack(ref: PackRef): Promise<LoadResult<PackBlob>> {
+  private loadPack(ref: PackRef, generation: number): Promise<LoadResult<PackBlob>> {
     const existing = this.packs.get(ref.sha256);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      existing.generations.add(generation);
+      return existing.promise;
+    }
+    const negativeKey = `${generation}:${ref.path}`;
+    const cached = this.negativeFor(negativeKey);
+    if (cached !== null) return Promise.resolve({ ok: false, error: cached });
     const promise = this.fetchVerified(ref, (value) => {
       const parsed = createPackBlobSchema(this.taxonomy).safeParse(value);
       return parsed.success
         ? { ok: true, value: parsed.data }
         : { ok: false, error: new SnapshotError('schema_invalid', 'a detail pack does not parse') };
     });
-    this.packs.set(ref.sha256, promise);
+    const entry = { promise, generations: new Set([generation]), settled: false };
+    this.packs.set(ref.sha256, entry);
     void promise.then((result) => {
-      if (!result.ok && this.packs.get(ref.sha256) === promise) {
-        this.packs.delete(ref.sha256);
+      entry.settled = true;
+      if (!result.ok) {
+        this.rememberFailure(negativeKey, result.error);
+        if (this.packs.get(ref.sha256) === entry) this.packs.delete(ref.sha256);
+      } else {
+        const nowMs = this.now().getTime();
+        if (Number.isFinite(nowMs)) this.evictGenerations(nowMs);
       }
     });
     return promise;
+  }
+
+  /** The failure under `key` (`generation:path`) while it is still inside the negative window, else null (a clock that ran backwards expires it). */
+  private negativeFor(key: string): SnapshotError | null {
+    const failed = this.negatives.get(key);
+    if (failed === undefined) return null;
+    const nowMs = this.now().getTime();
+    if (nowMs >= failed.atMs && nowMs - failed.atMs < NEGATIVE_CACHE_MS) return failed.error;
+    this.negatives.delete(key);
+    return null;
+  }
+
+  private rememberFailure(key: string, error: SnapshotError): void {
+    const nowMs = this.now().getTime();
+    if (!Number.isFinite(nowMs)) return;
+    for (const [key, failed] of this.negatives) {
+      if (!(nowMs >= failed.atMs && nowMs - failed.atMs < NEGATIVE_CACHE_MS)) this.negatives.delete(key);
+    }
+    this.negatives.set(key, { atMs: nowMs, error });
   }
 
   /**

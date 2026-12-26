@@ -442,7 +442,7 @@ describe('J128 d: a capped first run is saved seen_only and invisible until the 
     expect(one.input.classification).toMatchObject({ outcome: 'failed', reason: 'details_deferred', count: 100, applyMisses: false, receiptAdvance: false });
     expect(committedOf(one)).toMatchObject({ outcome: 'failed', lifecycle: { mode: 'seen_only', inserted: 100, counts: { opened: 100, missing: 0, closed: 0, reopened: 0 } } });
     expect(await postingRows()).toHaveLength(100);
-    expect(await board()).toMatchObject({ last_healthy_fetch_at: null, last_job_count: null, consecutive_failures: 0, tier: 'active', not_found_count: 0 });
+    expect(await board()).toMatchObject({ last_healthy_fetch_at: null, last_job_count: 250, consecutive_failures: 0, tier: 'active', not_found_count: 0 }); // backlog 257 a: the whole list (100 saved + 150 owed), not a receipt
     expect(iso((await board()).next_due_at)).toBe(at(0.25).toISOString()); // the next slice in 15 minutes, not on the 2 h ladder
     await classifyAll(); // the classifier has seen everything the run saved...
     expect(await visibleIds()).toEqual([]); // ...and still nothing shows: the board has no healthy receipt
