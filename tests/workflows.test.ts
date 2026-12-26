@@ -723,8 +723,8 @@ describe('ci.yml keeps its hardened shape and runs the workflow check', () => {
     const matched: [string, string][] = [
       ['macOS home path', ['', 'Users', 'someone', 'work', 'file.ts'].join('/')],
       ['Linux home path', ['', 'home', 'someone', 'work', 'file.ts'].join('/')],
-      ['UUID-looking provider id', 'codex_' + '00000000-0000-4000-8000-00000000b002'],
-      ['mcp id', 'mcp:' + '00000000-0000-4000-8000-00000000a001'],
+      ['UUID-looking provider id', 'codex_' + '00000000-0000-4000-8000-000000000001'],
+      ['mcp id', 'mcp:' + '11111111-1111-4111-8111-111111111111'],
       ['runner-like home name', '/Users/' + 'runner2/work'],
     ];
     for (const [label, value] of matched) {

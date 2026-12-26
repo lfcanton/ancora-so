@@ -9852,3 +9852,73 @@ Built by Flash, short check by Claude Sonnet 5.5 (read-only on code). Spec: `doc
 ## Row PUB-FIX1 (Lead acceptance, 2026-12-26)
 
 Found by the first real `publish --dry` on Neon (L1-7): the store id inside the real `BLOB_READ_WRITE_TOKEN` has upper-case letters and the published pack URLs must be canonical lower case (C1 URL rule), so every real publish would have stopped with "the core does not parse"; the tests missed it because their fake tokens were lower case. Built by Flash, short check by Sonnet 5.5: ACCEPTED, no musts (J117, J189). `blobPublicOriginFromToken` now lower-cases the store id. Shoulds in backlog 282.
+
+## Row HR1 redo (Checker, Opus 5.5, 2026-12-27)
+
+Fresh read-only check of the second rewrite: clone `ancora-so-rewrite-2`, head `5275b1d`, built from `4f096e2`. Codex had no quota, so this pass ran on Opus 5.5, a different model from the Sonnet 5.5 Builder. Everything was read-only: no fix, commit, push, remote, network request, or read of `.env*`, `.vercel/` or `.neon`. Scratch work used exported copies and was deleted at the end. Counts and kinds only below.
+
+### Commands run
+
+| Probe | Commands |
+| --- | --- |
+| Refs and storage | `git for-each-ref`, `git ls-remote .`, `git count-objects -v`, `git reflog --all`, `git fsck --full --unreachable --no-reflogs`, `git notes list`, `git stash list`, direct reads of `packed-refs` and the reflog files |
+| Commits and identity | `git rev-list --count`, author and committer dates (`--date=raw`) against `4f096e2` in order, `git log --format='%an %ae %cn %ce'`, empty-commit detection with `git diff-tree`, mapped back through the filter-repo commit map to the original commits |
+| What the rewrite replaced | Path-by-path token diff of every changed blob, old against new (431 pairs over 194 commit pairs), giving the replaced values as private scan inputs. Original `docs/status.md` history (105 versions) mined for id shapes |
+| Full-history scans | Every blob reachable from any ref (3,439, from `git rev-list --objects --all` plus `git cat-file --batch`), all commit messages (`git log --all --format=%B`) and `git log -p --all`. Each replaced value was checked plain, in any case, URL-encoded, hex, base64 at 3 alignments and reversed, plus fragments of 6 or more characters. Shape regexes covered homes, ids, hosts, emails, phones, IPv4, secrets and `refs/t3/` |
+| Third-party people | Contact, recruiter, phone, mailbox and address fields, plus "I'm …", "contact …" and "… , onze recruiter" phrases, pulled from 578 original fixture and sample blobs of the working repo's history and searched for in the new history |
+| Descriptions | Corpus of 90 real description strings of 400 or more normalized characters (55 over 800), from the 122 original `real-*` and sample blob versions (`git show` on old commits, read-only). Diagonal-consistent 30-character shingles over every new blob, then per-posting totals for the Personio files |
+| Final tree | `git archive` of both trees into scratch, then `diff -rq` and `git ls-tree -r` mode and hash comparison outside `docs/` |
+| CI guard | The `ci.yml` command run on the clone's tree, plus 18 planted synthetic cases in a scratch repository |
+| Public files | `package.json` fields, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `NOTICE`, issue templates, `.gitignore`, `skills-lock.json`, `.mcp.json.example` in all 51 commits |
+
+### Results per probe
+
+| Probe | Counts and kinds |
+| --- | --- |
+| Commits | 196 = 194 + 2. All 194 author and committer dates match `4f096e2` in order, time zones included. 24 empty commits, each one originally changed only `docs/status.md`, with dates preserved. The 2 added commits are dated at build time. |
+| Identity | 1 author, 1 committer, 1 GitHub noreply address in headers. Messages hold the noreply coauthor address (188 times) and the GitHub handle once. |
+| Refs | Only `refs/heads/main`. 0 tags, remotes, notes or stash. 0 reflog entries (both log files empty). 0 unreachable objects. 1 pack of 5,093 objects (6,969 KiB) and 0 loose objects. `.git` keeps local filter-repo maps and `ORIG_HEAD`, which a `push main` does not send. |
+| Account name and home paths | 0 across blobs, messages and headers, in every encoding, every case and as 8-character substrings. The only 8-gram hit is the allowed full-name part. 0 `/Users/l…` prefixes. The `/Users/` and `/home/` forms left (6 distinct) are the guard's synthetic cases and review prose about them. |
+| Aliases and personal domain | 0 for both founder aliases, both in full and as fragments outside the GitHub handle. 0 for the personal email domain. 0 Vercel team slugs or `*s-projects` slugs. The GitHub handle appears in 84 blobs, as allowed. |
+| T3, Codex and Neon ids | 0 as plain literals, but see HR1R-1. Neon: 0 full ids and 0 numeric parts, but see HR1R-3. 0 `ep-` endpoints that look real (all are `ep-cool-…` or `ep-x` test hosts). |
+| Hosts | 0 `*.vercel.app` deployment hosts. 3 Blob hosts, all fake test stores. |
+| Emails | 63 distinct across 39 domains: the public project domain (3: hello, a role alerts box, one test URL user), GitHub noreply (1), 6 Recruitee role inboxes, 1 `name@` placeholder, and test or reserved domains. 0 personal mailboxes. All 4 original recruiter mailboxes are absent. |
+| Phones | 0 real. All 112 phone-shaped matches are UUID or number fragments. Both original recruiter mobiles are absent. |
+| Recruiter names | 0 for all original recruiter full names. The only single-word name parts found are a company slug and substrings inside place names. |
+| Employee names | See HR1R-2. |
+| Street addresses | 0 Breezy streets. The street, postcode and city search terms survive only as public GeoNames rows and country names in code. The Recruitee location fields are company office addresses, unchanged from `4f096e2`. |
+| Network addresses | 0 for both founder addresses. The remaining private IPv4 values are generic test literals (`10.0.0.1` and similar), in 7 test files. |
+| Secret shapes | 0 `sk-`, `ghp_`, `xox`, `AKIA`, JWT, PEM or `npg_`. 7 distinct `vercel_blob_rw_…` values, all documented fakes. 30 distinct password-bearing Postgres URLs, all test, example or loopback hosts. |
+| Removed paths | 0 commits with HiBob samples, the Neon skill or `.mcp.json`. `.mcp.json.example` (placeholder only) is in 51 commits. `real-*` and `synthetic-*` fixtures appear only in `4057055`. Sample bodies appear only there too, except `titles.sample.json` in 3 earlier commits. `docs/status.md` exists only in the final commit. |
+| Descriptions at the tip and in the restore commit | Per-posting real text is at most 633 normalized characters, in Personio. Every other per-description total is 394 or less. The longest real run in description text is 300 characters. A Personio file reaches 446 to 789 only when title, office and section headers are counted with the text, and its descriptions-only run is 259. `docs/briefs` is at most 46 and `docs/reviews` at most 54. See HR1R-4 for history. |
+| Final tree | 263 differences, all under `docs/`: 257 in `docs/briefs`, 3 in `docs/reviews`, `docs/status.md`, and 2 removed docs files. 0 mode or hash differences outside `docs/`. |
+| Final status | 19 lines covering progress, next steps and how work is organised. 0 account layout, token tasks, overnight protocol, PIDs or ids. |
+| CI guard | 0 matches on the tip tree. It matches 6 of 18 planted cases. Details in HR1R-5. |
+| Public files | `package.json` has no author, repository, homepage or bugs field. `README.md`, `SECURITY.md` and the issue templates list only `hello@ancora.so`, and `CONTRIBUTING.md` only the fake recruiter address. `NOTICE` has no contact. `.gitignore` covers `.env*`, `.vercel`, `.neon` and `.mcp.json`. 0 old repository names, and the new name appears in 9 files. |
+
+### Re-check of the first Checker's findings
+
+| ID | Now | Evidence |
+| --- | --- | --- |
+| HR1-1 | Fixed | 0 account or home-path forms in any blob, including every `ci.yml` version and `docs/repo-cleanup.md`. |
+| HR1-2 | Fixed | 0 for both aliases. The full name is allowed under J187 b. |
+| HR1-3 | Fixed | 0 for both internal addresses. Only generic test literals remain. |
+| HR1-4 | Fixed for the fixtures and docs | The Personio passage is gone. Restored fixtures stay under the cap. A separate older leak is in HR1R-4. |
+| HR1-5 | Fixed | The status file has a single public version. |
+| HR1-6 | Not fixed (should) | The guard still misses most synthetic classes. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+| --- | --- | --- | --- |
+| HR1R-1 | must | `tests/workflows.test.ts:726-727`, tip and 5 commits since NR1 | The real Codex provider id and the real T3 project id are the guard's "must match" cases. Each is split as `'codex_' + '…'` or `'mcp:' + '…'`, so neither the rewrite's literal rules nor the CI guard see them. The test also exists in `4f096e2`, so the fix is a code row in the working repo (synthetic UUIDs), then a new rewrite. |
+| HR1R-2 | must | `pipeline/adapters/pinpoint/fixtures/` (26 files at the tip: `real-feed.json` and its synthetic copies), restored by `4057055`; `docs/reviews/rows.md:7882` and its history (60 commits in all) | The employer's own posting text says "I'm <first name>, <job title> at <company>" for 2 employees. A first name with a unique title identifies the person. The fixtures are identical in `4f096e2`, so a working-repo fixture row comes first. |
+| HR1R-3 | must | `docs/repo-cleanup.md` and `docs/briefs/row-cl1a.md` at the tip (both excluded from the guard), plus 3 historical `ci.yml` blobs (57 commits) | Fragments of the private Neon ids survive: the two-word prefix of the project id and the first word of the org id, as earlier guard patterns and prose. The numeric parts are gone. This is a fix to docs and history only. |
+| HR1R-4 | must | `pipeline/adapters/greenhouse/posting.test.ts`, 2 historical blobs (117 commits, before CL1c); the tip is clean | A 479-character passage of a real captured description (the whole of one original field, the employer's intro paragraph) appears verbatim. This is a run over 400 in a commit. A history-only text replacement would leave the tip identical. |
+| HR1R-5 | should (grouped) | CI guard and minor items | (a) The guard matches the planted macOS, Linux and account home paths and the `mcp:` and `codex_` shapes (6 of 18). It misses Neon project, org and endpoint shapes, a `.vercel.app` host, a `team_` id, `sk-ant-`, `ghp_`, `AKIA`, a PEM header, a Postgres URL with a password, URL-encoded and Windows home paths, and `~user/`. It cannot see ids split by concatenation (HR1R-1). (b) The private IPv4 test literals are in 7 test files, not the 6 stated. (c) `skills-lock.json` still pins the removed Neon skill, which C-7 keeps. It holds no personal value. (d) A second role mailbox on the project domain (`alerts@`) appears in docs beside `hello@`. It is not personal, but it is outside the literal allowed list. (e) One commit subject names the J160 "overnight standing order" decision, with no protocol text. (f) The clone's `.git` holds filter-repo maps and `ORIG_HEAD` (local, not pushed). |
+
+**Verdict: BLOCKED.** 4 musts, 1 grouped should. HR1R-1 and HR1R-2 need working-repo code and fixture rows before a third rewrite. HR1R-3 and HR1R-4 are text replacements in the rewrite only. All Checker processes have exited, and scratch was removed.
+
+## Row CL1e (Lead acceptance, 2026-12-27)
+
+Found by the second independent history check (HR1R-1, HR1R-2): two real ids split by concatenation in `tests/workflows.test.ts`, and two employees' first names in the self-introduction sentence of 26 Pinpoint fixtures. Built by Flash; the independent check of this row is the third HR1 check (it scans these tree items itself, J117, J190): ACCEPTED on the builder's gates (full `npm test` 17,521 passed; adapter tests 5,414; adapter DB tests 344; lint and typecheck clean). The ids in the test are synthetic UUID-shaped values kept split so the CI guard does not match the test itself (backlog 283 a); the first names are same-length neutral placeholders so every exact-length pin holds.
