@@ -9496,3 +9496,54 @@ No musts.
 ## Row BK3 (Lead acceptance, 2026-12-26)
 
 Built by Flash (DeepSeek V4.1 Flash), full short check by Sonnet 5.5: ACCEPTED with no musts (J117, J177). The weekly report's stall rule now needs the latest TWO capped runs without progress (257 j); the names test reads `docs/workflow-names.md` (276 e; four `env` rows added, `check:workflows` rules unchanged); a DB test pins freshness on a board whose `last_job_count` came from a capped run (276 f, no production change). Shoulds in backlog 277. Full `npm test` (17,059) and full `test:db` (2,013) pass. J158 Flash scoreboard: BK3 0 musts.
+
+## Row D30 (Checker, 2026-12-26)
+
+Fresh short check by Sonnet 5.5 of Flash's work (the seed may now reach a remote database with D29's rules). Read-only on code. No network request, no `.env*`, no Neon. Local Postgres only through `npm run test:db`.
+
+### Commands run
+
+| Command | Purpose |
+|---|---|
+| `npm run lint`, `npm run typecheck` | Gates |
+| `npx vitest run db tests/scripts-load.test.ts scripts pipeline/retention --maxWorkers=2` | Fast suites of D30's scope |
+| Probe script (scratch, outside the repo): 2,016 cases of `resolveMigrateDatabase` ({up, down, status} × 6 hosts × 7 sslmodes × 4 ALLOW values × {DATABASE_URL, JB_DATABASE_URL, --url, both}) run on HEAD's `migrate.ts` and on the new one, outputs diffed | D29 matrix, old versus new |
+| Scratch copy of the repo's `db/`, `lib/`, `scripts/` with HEAD's `db/seed.ts` + the new `db/seed.test.ts` | Do the new seed tests fail on the old seed |
+| `awk` extract + `diff` of `assertRemoteTls` and `redactSecrets` (HEAD `migrate.ts` vs `db/databaseUrl.ts`) | Moved verbatim? |
+| `git diff -U0 db/seed.ts`, grep of importers | Same SQL, nobody else broken |
+| Plain `node db/seed.ts` with an empty environment (pooler, `ALLOW_REMOTE_DB=true`, `JB_DATABASE_URL` remote, `--url` remote, positional and unknown arguments) | End-to-end refusals and what they print |
+| `npm run test:db -- db` (first run), `npm run test:db -- db/`, `npm run test:db -- pipeline/seed pipeline/runner/cli` | DB tests |
+
+### Results
+
+| Item | Result |
+|---|---|
+| lint, typecheck | 0 warnings, 0 errors |
+| Vitest scope run | 5 files, 534 tests passed (includes `db/seed.test.ts` 110 cases, `db/migrate.test.ts`, `tests/scripts-load.test.ts` with `db/seed.ts`, `scripts/` incl. the `publish.ts` tests) |
+| Migrate D29 matrix, HEAD vs new | 2,016 lines, **byte-identical**, 0 URL/password leaks. Only accepted non-loopback cases: `up`/`status`, `DATABASE_URL`, `ALLOW_REMOTE_DB=1`, direct host, sslmode require / verify-ca / verify-full. `down` refused on every remote case (224), `-pooler` and `%2D`-encoded pooler refused, `true`/`0`/absent refused |
+| Seed matrix | 110 cases in `db/seed.test.ts` pass (DATABASE_URL set or not × 4 ALLOW values × loopback/remote/pooler × 4 sslmodes, plus verify-ca, 6 bad-TLS shapes, `host`/`hostaddr` overrides, `--url` remote refused, connector error scrubbed). By hand with plain `node`: pooler, `ALLOW_REMOTE_DB=true`, remote `JB_DATABASE_URL`, remote `--url` all exit 1, one line, no URL, user or password |
+| Old seed vs new tests | **110 of 110 fail** on HEAD's `db/seed.ts` (no `runSeed`; the spawn test gets "No local Postgres is running") |
+| `assertRemoteTls`, `redactSecrets` | Bodies **identical** to HEAD (28 and 40 lines). `migrate.ts` re-exports both, so `scripts/publish.ts` (`assertRemoteTls` from `db/migrate.ts`) is untouched and its tests pass |
+| `db/seed.ts` inserts | `git diff -U0`: every hunk is the header, the import, the new CLI functions and `main`; `seedReferenceData` and `seedGeo.ts` untouched, same SQL. Counts line identical |
+| `scripts/db-guard.ts` | `checkDirect` got an optional third argument; defaults give the old message byte for byte (purge and migrate callers unchanged) |
+| Local default | Without `DATABASE_URL`: `--url` > `JB_DATABASE_URL` > local server, always asserted loopback, as before |
+| `npm run test:db -- db/` | 8 files, 244 tests passed |
+| `npm run test:db -- pipeline/seed pipeline/runner/cli` | 3 files, 63 tests passed (importers of `seedReferenceData`) |
+| `npm run test:db -- db` (first run) | NOT a clean signal: another process stopped the shared Postgres mid-run (`ECONNREFUSED`, "terminating connection due to administrator command"), 44 suite-level failures, plus the known `scale.db.test.ts` flake and the CL1c teamtailor excerpt-length test (not D30's). Re-run scoped to `db/` was clean, see above |
+| Processes | Mine all ended; the Postgres in use was another run's and was left alone; scratch copy removed |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D30-1 | should (grouped) | `db/seed.ts` `parseSeedArgs`, `runSeed` | (a) The usage error echoes the offending argument. `redactSecrets` strips `postgres://…` forms only, so a bare `user:pw@host` or `--token=…` typed as an argument prints as typed (seen by hand). Print the option name only, or a fixed text. (b) The seed became strict: a valueless `--url` or an unknown argument now fails, where the old seed ignored it or fell back to the local default. Safer, but a behaviour change that the brief did not name. (c) With `DATABASE_URL` set to a loopback URL the seed now uses it before `JB_DATABASE_URL` and the local server (as D29's migrate does); the old seed ignored `DATABASE_URL`. Within decision 1, but a shell with `DATABASE_URL` aimed at another local database now seeds that one. (d) `pg` prints its "SSL modes are aliases for verify-full" warning on stderr for `sslmode=require` (no secret in it). Unproven: a real Neon connection, TLS negotiation, geo load time on Neon (as the brief says). |
+
+No musts.
+
+### Verdict
+
+**ACCEPTED under J117.** Zero musts, one grouped should.
+
+## Row D30 (Lead acceptance, 2026-12-26)
+
+Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117, J183). `db/seed.ts` now takes a remote database under D29's exact rules (the URL from `DATABASE_URL` only, `ALLOW_REMOTE_DB=1`, a direct host, TLS in the URL), through the shared `db/databaseUrl.ts` that `db/migrate.ts` also uses (the 2,016-case matrix of `resolveMigrateDatabase` is byte-identical to HEAD; the 110 new seed cases fail on the old seed). One grouped should in backlog 278. Real Neon connection and the geo load time are unproven until the L1 run.

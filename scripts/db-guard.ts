@@ -21,9 +21,10 @@ export function checkHost(databaseUrl: string, allowRemote: boolean, assertLocal
 /**
  * `runPurge` holds a SESSION advisory lock for the whole run (one purge at a time), which a transaction-mode pooler would leave on a pooled server connection. A Neon pooled endpoint
  * names itself `-pooler` in its host: refused, with the host and never the URL in the message. (A heuristic on Neon's naming; D17 must hand the purge the direct URL.)
- * `holder` names the session-lock holder in the refusal (default: the purge; db/migrate.ts passes the migration runner).
+ * `holder` names the caller in the refusal (default: the purge; db/migrate.ts passes the migration runner) and
+ * `reason` is the clause after it.
  */
-export function checkDirect(databaseUrl: string, holder = 'the purge'): void {
+export function checkDirect(databaseUrl: string, holder = 'the purge', reason = 'holds a session advisory lock and needs a direct DATABASE_URL'): void {
   let host = '';
   try {
     host = new URL(databaseUrl).hostname;
@@ -36,5 +37,5 @@ export function checkDirect(databaseUrl: string, holder = 'the purge'): void {
   } catch {
     // keep the raw hostname; the check below still judges it
   }
-  if (/-pooler(\.|$)/i.test(host)) throw new Error(`refusing a pooled connection (${host}): ${holder} holds a session advisory lock and needs a direct DATABASE_URL`);
+  if (/-pooler(\.|$)/i.test(host)) throw new Error(`refusing a pooled connection (${host}): ${holder} ${reason}`);
 }

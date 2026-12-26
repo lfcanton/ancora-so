@@ -3,12 +3,22 @@
 // Also loads geo_cities from pipeline/fields/places/cities.tsv (D10g, upsert).
 //
 //   node db/seed.ts [--url postgres://…]    default: the local server
+//   remote (L1, D30): up with the URL in the environment variable DATABASE_URL,
+//   ALLOW_REMOTE_DB=1 (exact), a direct (non -pooler) host and TLS asked in the URL
+//   (sslmode=require, verify-ca or verify-full; anything else or none is refused):
+//
+//     DATABASE_URL=postgres://…/db?sslmode=require ALLOW_REMOTE_DB=1 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON db/seed.ts
+//
+//   Without DATABASE_URL the local-only behaviour above is unchanged (`--url` and JB_DATABASE_URL
+//   always assert loopback). No message prints the URL, a user name, a password or a token: at most
+//   a host name, when needed. The seed only inserts missing reference rows (no DDL, no extension);
+//   geo_cities is upserted in batches of 1,000 on the same connection.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { FIELDS, ROLES } from '../lib/taxonomy.ts';
-import { resolveDatabaseUrl } from './connection.ts';
+import { redactSecrets, resolveRemoteAwareUrl } from './databaseUrl.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
@@ -104,22 +114,86 @@ export async function seedReferenceData(client: Queryable): Promise<{ roles: num
   return { roles, sources };
 }
 
-async function main(): Promise<void> {
-  const index = process.argv.indexOf('--url');
-  const client = new pg.Client({ connectionString: resolveDatabaseUrl(index > -1 ? process.argv[index + 1] : undefined) });
-  await client.connect();
+export interface SeedArgs {
+  readonly url?: string;
+}
+
+/** Command line: `[--url <postgres url>]`. Strict: a valueless `--url` or unknown option is an error. */
+export function parseSeedArgs(argv: readonly string[]): SeedArgs {
+  let url: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === '--url' || argument.startsWith('--url=')) {
+      const value = argument === '--url' ? argv[index + 1] : argument.slice('--url='.length);
+      if (value === undefined || value === '' || value.startsWith('--')) {
+        throw new Error('--url needs a value: --url postgres://user@127.0.0.1:port/database');
+      }
+      url = value;
+      if (argument === '--url') index += 1;
+    } else if (argument.startsWith('-')) {
+      throw new Error(`Unknown option ${argument}. Usage: node db/seed.ts [--url postgres://…]`);
+    } else {
+      throw new Error(`Unexpected argument ${argument}. Usage: node db/seed.ts [--url postgres://…]`);
+    }
+  }
+  return { url };
+}
+
+export type SeedClient = Queryable & Pick<pg.Client, 'connect' | 'end'>;
+export type SeedConnector = (url: string) => SeedClient;
+
+export interface SeedCliIo {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly connector?: SeedConnector;
+  readonly stdout?: (line: string) => void;
+  readonly stderr?: (line: string) => void;
+}
+
+/** The seed command line as a function: returns the exit code, never throws, prints the counts line or one error line. */
+export async function runSeed(argv: string[], io: SeedCliIo = {}): Promise<number> {
+  const env = io.env ?? process.env;
+  const stdout = io.stdout ?? ((line: string) => console.log(line));
+  const stderr = io.stderr ?? ((line: string) => console.error(line));
+  const connector = io.connector ?? ((url: string) => new pg.Client({ connectionString: url }));
+  let client: SeedClient | null = null;
+  let attemptedUrl: string | null = null;
   try {
+    const { url: explicitUrl } = parseSeedArgs(argv);
+    const databaseUrl = env.DATABASE_URL;
+    attemptedUrl = explicitUrl ?? (databaseUrl !== undefined && databaseUrl !== '' ? databaseUrl : env.JB_DATABASE_URL ?? null);
+    const resolved = resolveRemoteAwareUrl(explicitUrl, env, {
+      holder: 'the seed',
+      directReason: 'needs a direct DATABASE_URL',
+    });
+    attemptedUrl = resolved;
+    client = connector(resolved);
+    await client.connect();
     const { roles, sources } = await seedReferenceData(client);
     const { cities } = await seedGeoCities(client);
-    console.log(`seeded ${roles} role(s), ${sources} source(s), ${cities} geonames city row(s)`);
+    stdout(`seeded ${roles} role(s), ${sources} source(s), ${cities} geonames city row(s)`);
+    return 0;
+  } catch (error) {
+    const message = redactSecrets(error instanceof Error ? error.message : String(error), attemptedUrl);
+    stderr(message);
+    return 1;
   } finally {
-    await client.end();
+    if (client) {
+      try {
+        await client.end();
+      } catch {
+        // closing a failed connection must not hide the real error or change the exit code
+      }
+    }
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exitCode = 1;
-  });
+  runSeed(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    () => {
+      process.exitCode = 1;
+    },
+  );
 }

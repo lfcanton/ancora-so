@@ -1,7 +1,7 @@
 // Every `scripts/*.ts` CLI must LOAD under plain `node` (Node's type stripping), which is how `npm run ingest`, `purge`, `report`, `publish`, `freshness`, `plan:shards` and `gold:*` start. Vitest and `tsc` accept
 // syntax Node refuses (parameter properties, enums, namespaces: `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`), so no other gate caught it (found by the S241 Checker). `erasableSyntaxOnly` in tsconfig.json now
 // makes `npm run typecheck` refuse it; this test is the second line: it spawns plain `node` on each entry point with an EMPTY environment and an argument no script knows, so each one exits with
-// its own one-line error (no database, no network, nothing written) and never with a syntax or module-loading error. `db/migrate.ts` is spawned the same way (D29).
+// its own one-line error (no database, no network, nothing written) and never with a syntax or module-loading error. `db/migrate.ts` and `db/seed.ts` are spawned the same way (D29, D30).
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // `snapshot.ts` is the one CLI that runs under `tsx` (`npm run snapshot`): it reaches `lib/` modules with extensionless imports, which plain node does not resolve. Not a type-stripping issue.
 const TSX_ONLY = new Set(['snapshot.ts']);
 const entries = readdirSync(path.join(root, 'scripts')).filter((name) => name.endsWith('.ts') && !TSX_ONLY.has(name)).sort();
-const entryPaths = [...entries.map((name) => path.join('scripts', name)), path.join('db', 'migrate.ts')];
+const entryPaths = [...entries.map((name) => path.join('scripts', name)), path.join('db', 'migrate.ts'), path.join('db', 'seed.ts')];
 
 describe('scripts/*.ts entry points load with plain node', () => {
   it('finds the CLIs this test is about', () => {
