@@ -117,7 +117,7 @@ export function createRedisAdapter(options: RedisAdapterOptions): RedisPointerPo
       if (detectScripting && isScriptingUnavailable(record.error)) return { kind: 'scripting_unavailable' };
       throw new RedisAdapterError('http', 'redis returned an error');
     }
-    if (!response.ok) throw new RedisAdapterError('http', 'redis returned an error');
+    if (response.status !== 200) throw new RedisAdapterError('http', 'redis returned an error');
     if (!('result' in record)) throw new RedisAdapterError('protocol', 'redis response has no result');
     return { kind: 'result', value: record.result };
   }

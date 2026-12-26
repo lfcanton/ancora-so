@@ -9166,3 +9166,29 @@ D17-1 and D17-2 are gone, no new must.
 ## Row D17 (Lead acceptance, 2026-12-26)
 
 Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-d17.md`): BLOCKED on two musts; ONE fix round (`docs/briefs/fix-row-d17.md`); re-check by the same Sonnet thread: ACCEPTED with no must. Gates: lint, typecheck, 16,017 unit tests, `check:workflows`, `check:stories`. The Checker evaluated all 29 `${{ }}` expressions against GitHub's context table, ran the publish exit-code mapping under bash for codes 0 to 12, parsed a real plan line, computed 8 weeks of fire times (684 ingest, 56 purge, 8 report: nearest purge or report start 70 minutes after an ingest start), and caught 14 more mutations. Shoulds in backlog 270; J168. No workflow has run.
+
+## Row D14b-5b (Checker, 2026-12-26)
+
+Short check by Sonnet 5.5 of the uncommitted D14b-5b diff (Flash builder), against `docs/briefs/row-d14b-5b.md` and backlog 269 a to e. Read-only on code; no network beyond loopback and an undici MockAgent.
+
+**Gates (my own runs):** `npm run lint` 0 warnings; `npm run typecheck` clean; `npm test -- --maxWorkers=2` 310 files, 16038 passed, 1 skipped; `npm run db:generate` "No schema changes"; `npm run check:workflows` 4 workflow files pass; full `npm run test:db` 1992 passed, 1 skipped, 1 failed (only the known `pipeline/sources/cli.db.test.ts:95` clock test; none of the flakes showed this run).
+
+**Probes:**
+- (a) `getRetries()` in `@vercel/blob@2.9.0` (`dist/chunk-VIBDXTF6.js:645`) reads `process.env.VERCEL_BLOB_RETRIES` on every `requestApi` call, not at import, so wrapping each call works. My own run through the REAL SDK with an undici MockAgent that always answers 503, caller env set to `7`: one request on the wire, `transient`, env back to `7`; after a throw with the variable unset it is unset again. A mutant of `blob.ts` with the `= '0'` line removed made the same run retry (the process had to be killed after 120 s), so the real-SDK test in `blobSdkRetry.test.ts` does kill that mutation. Through the publisher each attempt is one `blob_ops` row (db test: two 503 puts make `put: 2`, two `failed` rows, exit 8).
+- (b) Own model of the fallback compare (`c > nc || (c === nc && cg >= ng)` refuses): newer Redis cut gives 0, equal cut with equal or higher stored g gives 0, same cut with lower stored g gives 1, older stored cut gives 1. The pointer never goes backwards. The new test with a stored newer cut and a higher proposed g fails if the compare is reversed (HSET would appear).
+- (c) `loadCore()` is exported and, run by me under `env -i node --input-type=module`, imports the publisher, ledger, three adapters, build and `lib/` graph and exits 0 (21 exports). The new `scripts-load` case runs exactly that.
+- (d) `publication: true` stays in `scripts/report.ts:58` (source regex test plus a behavioural db test that needs the `publication` section); `retention: true` is pinned by a regex test on `scripts/publish.ts`.
+- (e) early lock gives exit 9 and `busy` with reason (db test holds an `ACCESS EXCLUSIVE` lock on `snapshot_pointer`); stderr `outcome` line carries the CLI's exit code (4 and 9 asserted); Redis adapter now rejects any status other than 200 even with `{result}` (201, 202, 400, 500 tested); `blobFetch.ts` streams with a running count, cancels the reader and throws `too_large`; `http` is refused for non-loopback hosts (including `127.0.0.1.evil.example` and `[::ffff:127.0.0.1]`) in both adapters (tests only: the code already refused); `row-l1.md` rows A9 and A10 list the five names, consistent with `ingest.yml` and `tests/workflows.test.ts`.
+
+**Findings**
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-5b-1 | should (not a must under J117: no code path overlaps Blob calls today) | `pipeline/publish/adapters/blob.ts` `withoutSdkRetries` | The wrapper saves and restores a process-wide variable, so two overlapping calls interleave wrongly. My model: call A starts (previous unset), call B starts inside it (previous `'0'`); A ends and deletes the variable while B is still running, so B runs with the SDK default of 10 retries; B then restores `'0'` and leaves it set for good. The publisher, retention and the audit call Blob strictly one at a time (the only `Promise.all` in `pipeline/publish` is the local/ledger listing), so it is latent. Fix when convenient: a depth counter around one saved value, or serialise the calls. |
+| D14b-5b-2 | nit | the Redis and revalidate loopback tests | The http-loopback refusal was already in the code, so those two tests pin it but did not fail before the row. The builder should say so rather than list them as failing-before. |
+
+**Verdict: ACCEPTED.** No must under J117. D14b-5b-1 goes to the backlog.
+
+## Row D14b-5b (Lead acceptance, 2026-12-26)
+
+Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117). The real SDK against an undici MockAgent that always answers 503 made exactly 1 request with the setting and kept retrying without it; the variable is restored after a throw; the fallback CAS never moves the pointer backwards; `loadCore()` loads under `env -i node`; gates green but the known clock test. Shoulds in backlog 271; J169.

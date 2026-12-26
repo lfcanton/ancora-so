@@ -197,9 +197,14 @@ describe('the exit-code table', () => {
   });
 });
 
-describe('scripts/report.ts wiring', () => {
+describe('scripts/report.ts and scripts/publish.ts wiring (D14b-5-4)', () => {
   test('the report CLI passes LoadOptions.publication = true (backlog 266 d)', () => {
     const source = readFileSync(new URL('../../scripts/report.ts', import.meta.url), 'utf8');
     expect(source).toMatch(/generateReport\(client,\s*\{[\s\S]*?publication:\s*true[\s\S]*?\}\s*\)/);
+  });
+
+  test('the publish CLI turns the publisher retention steps on with options.retention = true (backlog 266 d)', () => {
+    const source = readFileSync(new URL('../../scripts/publish.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(/publishGeneration\(\{[\s\S]*?options:\s*\{\s*retention:\s*true\s*\},[\s\S]*?\}\)/);
   });
 });

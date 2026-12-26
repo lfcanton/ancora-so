@@ -120,6 +120,27 @@ describe('the EVAL fallback when scripting is unavailable (Upstash Free unproven
     expect(server.requests.map((request) => request.command[0])).toEqual(['EVAL', 'HMGET', 'HSET']);
   });
 
+  test('D14b-5-2: fallback path refuses a strictly newer Redis cut_us and never moves the pointer backwards (no HSET)', async () => {
+    const server = await fake({ scriptingUnavailable: 'ERR scripting is disabled for this database' });
+    server.setHash('snapshot:current', { cut_us: '1800000001000000', g: '5', json: '{"newer":true}' });
+    const redis = client(server);
+    // Proposed cut is OLDER, proposed g is HIGHER: the cut wins, so the answer is 0 and the stored pointer stays exactly as it was.
+    await expect(redis.evalCas('{"stale":true}', '1800000000000000', 9)).resolves.toEqual({ value: 0, path: 'fallback' });
+    expect(server.requests.map((request) => request.command[0])).toEqual(['EVAL', 'HMGET']);
+    expect(server.requests.some((request) => request.command[0] === 'HSET')).toBe(false);
+    expect(server.hashes.get('snapshot:current')).toEqual(new Map([['cut_us', '1800000001000000'], ['g', '5'], ['json', '{"newer":true}']]));
+    expect(redis.lastCasPath).toBe('fallback');
+  });
+
+  test('D14b-5-2: fallback path refuses an equal cut_us and equal g (no HSET)', async () => {
+    const server = await fake({ scriptingUnavailable: 'ERR scripting is disabled for this database' });
+    server.setHash('snapshot:current', { cut_us: '1800000000000000', g: '7', json: '{"old":true}' });
+    const redis = client(server);
+    await expect(redis.evalCas('{"same":true}', '1800000000000000', 7)).resolves.toEqual({ value: 0, path: 'fallback' });
+    expect(server.requests.map((request) => request.command[0])).toEqual(['EVAL', 'HMGET']);
+    expect(server.hashes.get('snapshot:current')?.get('json')).toBe('{"old":true}');
+  });
+
   test('an unrelated EVAL error does not fall back (no HMGET follows)', async () => {
     const server = await fake({ scriptingUnavailable: 'ERR script killed the server' });
     const redis = client(server);
@@ -156,6 +177,13 @@ describe('HTTP failures, no retries and the request timeout', () => {
     const server = await fake();
     server.queueError(200, 'ERR something');
     await expect(client(server).get('k')).rejects.toMatchObject({ kind: 'http' });
+    expect(server.requests).toHaveLength(1);
+  });
+
+  test.each([201, 202, 400, 500] as const)('D14b-5-5 c: HTTP %i carrying {result} is rejected, never accepted as a result', async (status) => {
+    const server = await fake();
+    server.queueReply(status, { result: 'OK' });
+    await expect(client(server).get('k')).rejects.toMatchObject({ name: 'RedisAdapterError', kind: 'http', message: 'redis returned an error' });
     expect(server.requests).toHaveLength(1);
   });
 
@@ -203,6 +231,23 @@ describe('configuration and credentials', () => {
       } catch (error) {
         expect((error as Error).message).not.toContain('tok');
       }
+    }
+  });
+
+  test('D14b-5-5 g: http is accepted only for loopback hosts (127.0.0.1, [::1], localhost) and refused for every other host', () => {
+    for (const url of ['http://127.0.0.1:8080', 'http://[::1]:8080', 'http://localhost:8080']) {
+      expect(() => createRedisAdapter({ url, token: TOKEN })).not.toThrow();
+    }
+    for (const url of [
+      'http://example.com',
+      'http://example.com:8080',
+      'http://127.0.0.1.evil.example:8080',
+      'http://localhost.evil.example:8080',
+      'http://[::ffff:127.0.0.1]:8080',
+      'http://10.0.0.1:8080',
+      'http://0.0.0.0:8080',
+    ]) {
+      expect(() => createRedisAdapter({ url, token: TOKEN }), url).toThrow(/https URL/);
     }
   });
 

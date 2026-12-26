@@ -267,6 +267,55 @@ describe('del and list', () => {
   });
 });
 
+describe('D14b-5-1 (backlog 269 a): the SDK never retries inside itself; every attempt reaches the publisher', () => {
+  test('every SDK call runs with VERCEL_BLOB_RETRIES=0 and restores the previous value (absent or set)', async () => {
+    const seen: (string | undefined)[] = [];
+    const record = async (value: unknown): Promise<never> => {
+      seen.push(process.env.VERCEL_BLOB_RETRIES);
+      if (value instanceof Error) throw value;
+      return value as never;
+    };
+    sdk.put.mockImplementation(async () => {
+      seen.push(process.env.VERCEL_BLOB_RETRIES);
+      return { url: `${ORIGIN}/${CORE_PATH}` };
+    });
+    sdk.del.mockImplementation(async () => record(undefined));
+    sdk.list.mockImplementation(async () => record({ blobs: [], hasMore: false }));
+    sdk.head.mockImplementation(async () => record({ size: 3 }));
+    const previous = process.env.VERCEL_BLOB_RETRIES;
+    delete process.env.VERCEL_BLOB_RETRIES;
+    try {
+      const blob = adapter();
+      await blob.put(CORE_PATH, BYTES, PUT_OPTIONS);
+      expect(seen.at(-1)).toBe('0');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      await blob.del(['x']);
+      expect(seen.at(-1)).toBe('0');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      await blob.list('s/v1/', null);
+      expect(seen.at(-1)).toBe('0');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      await blob.exists(CORE_PATH);
+      expect(seen.at(-1)).toBe('0');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+
+      process.env.VERCEL_BLOB_RETRIES = '7';
+      await blob.put(CORE_PATH, BYTES, PUT_OPTIONS);
+      expect(seen.at(-1)).toBe('0');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('7');
+
+      sdk.put.mockRejectedValueOnce(new BlobServiceNotAvailable());
+      await expect(blob.put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'transient' });
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('7');
+    } finally {
+      if (previous === undefined) delete process.env.VERCEL_BLOB_RETRIES;
+      else process.env.VERCEL_BLOB_RETRIES = previous;
+    }
+    expect(seen.length).toBe(5);
+    expect(seen.every((value) => value === '0')).toBe(true);
+  });
+});
+
 describe('AC-PUB-26: no adapter message carries the token', () => {
   test('every thrown message from every SDK failure path has no token, URL credentials or raw SDK text', async () => {
     const failures = [

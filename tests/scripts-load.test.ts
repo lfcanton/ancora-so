@@ -34,6 +34,30 @@ describe('scripts/*.ts entry points load with plain node', () => {
   }
 });
 
+describe('scripts/publish.ts loads the publisher and every adapter under plain node (D14b-5-3, backlog 247)', () => {
+  it('imports the module and runs its exported load check with an empty environment, past the argument guard, with no connection', () => {
+    const script = [
+      "const mod = await import('./scripts/publish.ts');",
+      'const core = await mod.loadCore();',
+      'const names = [',
+      "  'publishGeneration', 'createLedger', 'createBlobAdapter', 'createRedisAdapter', 'createRevalidateAdapter', 'buildGeneration', 'planPublication', 'readGeneration',",
+      '];',
+      "if (!names.every((name) => typeof core[name] === 'function')) { console.error('missing loaded function'); process.exit(2); }",
+      "console.log('publish core and adapters loaded');",
+    ].join(' ');
+    const result = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--input-type=module', '-e', script], {
+      cwd: root,
+      env: {} as NodeJS.ProcessEnv,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('publish core and adapters loaded');
+    expect(result.stderr).not.toMatch(/ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX|SyntaxError|ERR_MODULE_NOT_FOUND|ERR_UNKNOWN_FILE_EXTENSION|Cannot find module/);
+  }, 90_000);
+});
+
 describe('scripts/check-workflows.mjs loads and runs with plain node (row D17)', () => {
   it('exits 0 with an empty environment and reports the checked workflows', () => {
     const result = spawnSync(process.execPath, ['scripts/check-workflows.mjs'], {

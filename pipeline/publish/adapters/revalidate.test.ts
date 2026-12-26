@@ -87,6 +87,23 @@ describe('the revalidate POST', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(30);
   });
 
+  test('D14b-5-5 g: http is accepted only for loopback hosts (127.0.0.1, [::1], localhost) and refused for every other host', () => {
+    for (const url of ['http://127.0.0.1:8080/api/revalidate', 'http://[::1]:8080/api/revalidate', 'http://localhost:8080/api/revalidate']) {
+      expect(() => createRevalidateAdapter({ url, secret: SECRET })).not.toThrow();
+    }
+    for (const url of [
+      'http://example.com/api/revalidate',
+      'http://example.com:8080/api/revalidate',
+      'http://127.0.0.1.evil.example:8080/api/revalidate',
+      'http://localhost.evil.example:8080/api/revalidate',
+      'http://[::ffff:127.0.0.1]:8080/api/revalidate',
+      'http://10.0.0.1:8080/api/revalidate',
+      'http://0.0.0.0:8080/api/revalidate',
+    ]) {
+      expect(() => createRevalidateAdapter({ url, secret: SECRET }), url).toThrow(/https URL/);
+    }
+  });
+
   test('config errors never echo the secret or the URL and malformed URLs are refused', () => {
     for (const [url, secret, pattern] of [
       ['not a url', SECRET, /valid URL/],

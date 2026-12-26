@@ -20,6 +20,8 @@ export interface UpstashFake {
   setScriptingUnavailable(message: string | null): void;
   /** The next `count` HTTP calls answer this status and JSON error body. */
   queueError(status: number, error: string, count?: number): void;
+  /** The next `count` HTTP calls answer this status and an arbitrary JSON body (for example a non-200 `{result}`). */
+  queueReply(status: number, body: unknown, count?: number): void;
   /** The next `count` HTTP calls get no answer (the adapter's timeout must fire). */
   hangNext(count?: number): void;
   close(): Promise<void>;
@@ -30,7 +32,7 @@ export async function startUpstashFake(options: { readonly scriptingUnavailable?
   const hashes = new Map<string, Map<string, string>>();
   const strings = new Map<string, string>();
   let scriptingUnavailable: string | null = options.scriptingUnavailable ?? null;
-  const queued: { readonly status: number; readonly error: string }[] = [];
+  const queued: { readonly status: number; readonly body: unknown }[] = [];
   let hangs = 0;
 
   const hash = (key: string): Map<string, string> => {
@@ -123,7 +125,7 @@ export async function startUpstashFake(options: { readonly scriptingUnavailable?
       const forced = queued.shift();
       if (forced !== undefined) {
         res.writeHead(forced.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: forced.error }));
+        res.end(JSON.stringify(forced.body));
         return;
       }
       const answer = execute(command);
@@ -152,7 +154,10 @@ export async function startUpstashFake(options: { readonly scriptingUnavailable?
       scriptingUnavailable = message;
     },
     queueError(status, error, count = 1) {
-      for (let index = 0; index < count; index += 1) queued.push({ status, error });
+      for (let index = 0; index < count; index += 1) queued.push({ status, body: { error } });
+    },
+    queueReply(status, body, count = 1) {
+      for (let index = 0; index < count; index += 1) queued.push({ status, body });
     },
     hangNext(count = 1) {
       hangs += count;

@@ -266,7 +266,7 @@ function registerExtensionResolution(): void {
   });
 }
 
-async function loadCore() {
+export async function loadCore() {
   const inVitest =
     process.env.VITEST === 'true' ||
     typeof (globalThis as unknown as { __vitest_worker__?: unknown }).__vitest_worker__ !== 'undefined';
@@ -547,7 +547,15 @@ export async function publish(
     const revalidate = io.adapters?.revalidate?.({ url: revalidateUrl, secret: revalidateSecret, fetch: fetchImpl }) ?? core.createRevalidateAdapter({ url: revalidateUrl, secret: revalidateSecret, fetch: fetchImpl });
     const sleep = io.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const log = (event: string, fields: Readonly<Record<string, unknown>>): void => {
-      const line = loaded.redactText(JSON.stringify({ at: now().toISOString(), event, ...fields }));
+      // D14b-5-5 b: the publisher's own outcome line must show the CLI's exit code (4..11, not its internal 1).
+      let shown = fields;
+      if (event === 'outcome') {
+        const outcome = fields.outcome as PublishOutcome;
+        const reason = typeof fields.reason === 'string' ? fields.reason : null;
+        const baseExit = typeof fields.exit_code === 'number' ? fields.exit_code : 0;
+        shown = { ...fields, exit_code: exitCodeFor({ outcome, reason, exitCode: baseExit }) };
+      }
+      const line = loaded.redactText(JSON.stringify({ at: now().toISOString(), event, ...shown }));
       stderr.write(`${line}\n`);
     };
     const result = await core.publishGeneration({

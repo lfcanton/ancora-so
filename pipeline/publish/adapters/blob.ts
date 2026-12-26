@@ -89,6 +89,25 @@ function fail(op: string, kind: BlobFailureKind): never {
   throw new BlobPortError(kind, `blob ${op} ${kind}`);
 }
 
+/**
+ * D14b-5-1 (backlog 269 a): the installed SDK reads `VERCEL_BLOB_RETRIES` on every request and defaults to 10 internal retries on a network error, `service_unavailable`,
+ * `internal_server_error` or `unknown_error` (node_modules/@vercel/blob/dist/chunk-VIBDXTF6.js `getRetries`/`requestApi`). The SDK exposes no option to change it, so this wraps
+ * every SDK call with the variable set to `0` (restoring the caller's value after the call, since the process may share it). The publisher's own one retry is the only retry and every
+ * attempt reaches `blob_ops`.
+ */
+export const SDK_RETRIES_ENV = 'VERCEL_BLOB_RETRIES';
+
+async function withoutSdkRetries<T>(call: () => Promise<T>): Promise<T> {
+  const previous = process.env[SDK_RETRIES_ENV];
+  process.env[SDK_RETRIES_ENV] = '0';
+  try {
+    return await call();
+  } finally {
+    if (previous === undefined) delete process.env[SDK_RETRIES_ENV];
+    else process.env[SDK_RETRIES_ENV] = previous;
+  }
+}
+
 export function createBlobAdapter(options: BlobAdapterOptions): BlobPort & { exists(path: string): Promise<boolean> } {
   const { token, recordHead } = options;
   // Validate the token shape now (without echoing it): a malformed token fails before any network call.
@@ -100,7 +119,7 @@ export function createBlobAdapter(options: BlobAdapterOptions): BlobPort & { exi
     const id = recordHead === undefined ? null : await recordHead.begin(path);
     let ok = false;
     try {
-      const info = await head(path, sdkOptions);
+      const info = await withoutSdkRetries(() => head(path, sdkOptions));
       const size = typeof info?.size === 'number' && Number.isFinite(info.size) ? info.size : null;
       if (size === null) return { ok: false, kind: 'refused' };
       ok = true;
@@ -115,14 +134,16 @@ export function createBlobAdapter(options: BlobAdapterOptions): BlobPort & { exi
   return {
     async put(path: string, bytes: Uint8Array, putOptions: PutOptions): Promise<PutResult> {
       try {
-        const stored = await put(path, Buffer.from(bytes), {
-          access: putOptions.access,
-          addRandomSuffix: putOptions.addRandomSuffix,
-          allowOverwrite: putOptions.allowOverwrite,
-          contentType: putOptions.contentType,
-          cacheControlMaxAge: putOptions.cacheControlMaxAge,
-          ...sdkOptions,
-        });
+        const stored = await withoutSdkRetries(() =>
+          put(path, Buffer.from(bytes), {
+            access: putOptions.access,
+            addRandomSuffix: putOptions.addRandomSuffix,
+            allowOverwrite: putOptions.allowOverwrite,
+            contentType: putOptions.contentType,
+            cacheControlMaxAge: putOptions.cacheControlMaxAge,
+            ...sdkOptions,
+          }),
+        );
         if (typeof stored?.url !== 'string' || stored.url === '') fail('put', 'refused');
         return { status: 'created', url: stored.url };
       } catch (error) {
@@ -143,7 +164,7 @@ export function createBlobAdapter(options: BlobAdapterOptions): BlobPort & { exi
       for (let offset = 0; offset < paths.length; offset += 100) {
         const batch = paths.slice(offset, offset + 100);
         try {
-          await del(batch, sdkOptions);
+          await withoutSdkRetries(() => del(batch, sdkOptions));
         } catch (error) {
           return fail('del', classifyBlobError(error));
         }
@@ -152,7 +173,7 @@ export function createBlobAdapter(options: BlobAdapterOptions): BlobPort & { exi
 
     async list(prefix: string, cursor: string | null): Promise<ListPage> {
       try {
-        const page = await list({ prefix, ...(cursor === null ? {} : { cursor }), ...sdkOptions });
+        const page = await withoutSdkRetries(() => list({ prefix, ...(cursor === null ? {} : { cursor }), ...sdkOptions }));
         const blobs = Array.isArray(page?.blobs) ? page.blobs : null;
         if (blobs === null) fail('list', 'refused');
         const paths: string[] = [];

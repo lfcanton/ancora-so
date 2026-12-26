@@ -19,6 +19,7 @@ import { HOUR, LABEL, createSnapshotRig, type SnapshotRig } from '../snapshot/te
 import { createPublishRig, type PublishRig } from './testing/publishRig.ts';
 import { startUpstashFake, type UpstashFake } from './testing/upstash.ts';
 import { publish } from '../../scripts/publish.ts';
+import { report } from '../../scripts/report.ts';
 
 const BLOB_TOKEN = 'vercel_blob_rw_realcorpus_SUPERSECRETBLOBTOKEN0123456789';
 const REDIS_TOKEN = 'redis-SUPERSECRETTOKEN0123456789';
@@ -32,6 +33,7 @@ const sdk = vi.hoisted(() => ({
   lists: [] as { options: Record<string, unknown> }[],
   heads: [] as { path: string; options: Record<string, unknown> }[],
   failPut: null as null | { name: string; message: string },
+  transientFails: 0,
   refuseAsExisting: false,
 }));
 
@@ -42,6 +44,12 @@ vi.mock('@vercel/blob', async (importOriginal) => {
     put: vi.fn(async (pathname: string, body: unknown, options: Record<string, unknown>) => {
       const bytes = Buffer.from(body as Uint8Array);
       sdk.puts.push({ path: pathname, options: { ...options }, bytes: new Uint8Array(bytes) });
+      if (sdk.transientFails > 0) {
+        sdk.transientFails -= 1;
+        const error = new Error('service unavailable');
+        error.name = 'BlobServiceNotAvailable';
+        throw error;
+      }
       if (sdk.failPut !== null) {
         const error = new Error(sdk.failPut.message);
         error.name = sdk.failPut.name;
@@ -92,6 +100,7 @@ function resetSdk(): void {
   sdk.lists.length = 0;
   sdk.heads.length = 0;
   sdk.failPut = null;
+  sdk.transientFails = 0;
   sdk.refuseAsExisting = false;
 }
 
@@ -467,6 +476,10 @@ describe('publish CLI on a small database: CAS fallback, quota exit code and AC-
       expect(result.code).toBe(4);
       const summary = summaryOf(stdout);
       expect(summary).toMatchObject({ outcome: 'blob_quota', exit_code: 4, cas_path: null, blob_calls: { put: 1, del: 0, list: 0 } });
+      const outcomeLine = stderr.chunks
+        .map((chunk) => JSON.parse(chunk) as { event?: string; exit_code?: number; outcome?: string })
+        .find((line) => line.event === 'outcome');
+      expect(outcomeLine).toMatchObject({ outcome: 'blob_quota', exit_code: 4 });
       expect(sdk.puts).toHaveLength(1);
       expect(sdk.heads).toEqual([]);
       expect(sdk.files.size).toBe(0);
@@ -528,6 +541,99 @@ describe('publish CLI on a small database: CAS fallback, quota exit code and AC-
       await redis.close();
       await revalidate.close();
     }
+  }, 120_000);
+
+  test('D14b-5-1: a mocked SDK that fails twice then would succeed is called exactly the number of puts the publisher counted (one retry, no hidden retry)', async () => {
+    const dir = await scratch();
+    dirs.push(dir);
+    const redis = await startUpstashFake();
+    const revalidate = await startRevalidate();
+    try {
+      sdk.transientFails = 2; // the third SDK call would succeed; the publisher must make only two counted attempts
+      const stdout = sink();
+      const stderr = sink();
+      const result = await publish(
+        {
+          DATABASE_URL: rig.snap.db.url,
+          SNAPSHOT_DIR: dir,
+          BLOB_READ_WRITE_TOKEN: BLOB_TOKEN,
+          KV_REST_API_URL: redis.url,
+          KV_REST_API_TOKEN: REDIS_TOKEN,
+          REVALIDATE_SECRET,
+          SNAPSHOT_REVALIDATE_URL: revalidate.url,
+        },
+        [],
+        { stdout, stderr, now, sleep: async () => undefined },
+      );
+      expect(result.code, stderr.chunks.join('')).toBe(8);
+      const summary = summaryOf(stdout);
+      expect(summary).toMatchObject({ outcome: 'upload_failed', exit_code: 8, blob_calls: { put: 2, del: 0, list: 0 } });
+      expect(sdk.puts).toHaveLength(2); // exactly the publisher's two counted attempts; the third (would-succeed) call is never made
+      expect(sdk.transientFails).toBe(0);
+      const rows = (await rig.snap.session.query(`SELECT op, outcome FROM blob_ops ORDER BY id`)).rows;
+      expect(rows).toEqual([
+        { op: 'put', outcome: 'failed' },
+        { op: 'put', outcome: 'failed' },
+      ]);
+      const outcomeLine = stderr.chunks
+        .map((chunk) => JSON.parse(chunk) as { event?: string; exit_code?: number })
+        .find((line) => line.event === 'outcome');
+      expect(outcomeLine?.exit_code).toBe(8);
+    } finally {
+      await redis.close();
+      await revalidate.close();
+    }
+  }, 120_000);
+
+  test('D14b-5-5 a: an early-step ledger lock (snapshot_pointer held) ends busy with CLI exit code 9, not could-not-start exit 1, and writes the report keys', async () => {
+    const dir = await scratch();
+    dirs.push(dir);
+    const redis = await startUpstashFake();
+    const revalidate = await startRevalidate();
+    const holder = await rig.snap.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('LOCK TABLE snapshot_pointer IN ACCESS EXCLUSIVE MODE');
+      const stdout = sink();
+      const stderr = sink();
+      const result = await publish(
+        {
+          DATABASE_URL: rig.snap.db.url,
+          SNAPSHOT_DIR: dir,
+          BLOB_READ_WRITE_TOKEN: BLOB_TOKEN,
+          KV_REST_API_URL: redis.url,
+          KV_REST_API_TOKEN: REDIS_TOKEN,
+          REVALIDATE_SECRET,
+          SNAPSHOT_REVALIDATE_URL: revalidate.url,
+        },
+        [],
+        { stdout, stderr, now, sleep: async () => undefined },
+      );
+      expect(result.code, stderr.chunks.join('')).toBe(9);
+      const summary = summaryOf(stdout);
+      expect(summary).toMatchObject({ outcome: 'busy', reason: 'reconcile', exit_code: 9, g: null, cas_path: null });
+      expect(stderr.chunks.join('')).not.toMatch(/could not start/);
+      const outcomeLine = stderr.chunks
+        .map((chunk) => JSON.parse(chunk) as { event?: string; exit_code?: number; outcome?: string })
+        .find((line) => line.event === 'outcome');
+      expect(outcomeLine).toMatchObject({ outcome: 'busy', exit_code: 9 });
+      expect(JSON.parse(redis.strings.get('snapshot:attempt') as string)).toMatchObject({ outcome: 'busy', reason: 'reconcile' });
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      await redis.close();
+      await revalidate.close();
+    }
+  }, 120_000);
+
+  test('D14b-5-4: scripts/report.ts runs with publication: true and prints the publication section (pinned against removing the flag)', async () => {
+    const stdout = sink();
+    const stderr = sink();
+    const result = await report({ DATABASE_URL: rig.snap.db.url, REPORT_NOW: now().toISOString() }, ['--json'], { stdout, stderr });
+    expect(result.code, stderr.chunks.join('')).toBe(0);
+    const parsed = JSON.parse(stdout.chunks.join('')) as { publication?: { status?: string } };
+    expect(parsed.publication).toBeDefined();
+    expect(parsed.publication?.status).toBe('ok');
   }, 120_000);
 
   test('a failing revalidate route is logged and never fatal: outcome served, revalidated false, no secret printed', async () => {

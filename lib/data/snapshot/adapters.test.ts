@@ -100,6 +100,22 @@ describe('createDefaultSnapshotPorts environment', () => {
     }
   });
 
+  test('D14b-5-5 g: http is accepted only for loopback hosts and refused for every other host', () => {
+    for (const url of ['http://127.0.0.1:8080', 'http://[::1]:8080', 'http://localhost:8080']) {
+      expect(() => createRedisPointerPort({ url, token: TOKEN })).not.toThrow();
+    }
+    for (const url of [
+      'http://example.com',
+      'http://127.0.0.1.evil.example:8080',
+      'http://localhost.evil.example:8080',
+      'http://[::ffff:127.0.0.1]:8080',
+      'http://10.0.0.1:8080',
+      'http://0.0.0.0:8080',
+    ]) {
+      expect(() => createRedisPointerPort({ url, token: TOKEN }), url).toThrow(/https URL/);
+    }
+  });
+
   test('a pointer timeout rejects with the fixed error and no secret', async () => {
     const url = await serve(() => {
       // hangs until afterEach closeAllConnections
@@ -183,6 +199,55 @@ describe('the HTTP Blob read port', () => {
       expect(error.message).not.toContain(origin);
     }
     expect(hits).toEqual(['/redirect.gz', '/missing.gz', '/error.gz', '/large.gz']);
+  });
+
+  test('D14b-5-5 d: with no content-length the body is streamed with a running byte count and stopped at the cap (never read whole)', async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 8) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(4));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const response = new Response(stream, { status: 200 });
+    expect(response.headers.get('content-length')).toBeNull();
+    const port = createHttpBlobPort({
+      allowedOrigin: ORIGIN,
+      maxBytes: 10,
+      fetch: async () => response,
+    });
+    await expect(port.fetch(`${ORIGIN}/streamed.gz`)).rejects.toMatchObject({ name: 'BlobFetchError', kind: 'too_large' });
+    expect(cancelled).toBe(true);
+    expect(pulls).toBeLessThan(8); // the whole 32-byte body would take 8 pulls; the stream is cancelled as soon as 12 bytes cross the cap of 10
+  });
+
+  test('D14b-5-5 d: a streamed body without content-length under the cap is returned exactly', async () => {
+    const chunks = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5]), new Uint8Array([6])];
+    let index = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (index >= chunks.length) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(chunks[index]);
+        index += 1;
+      },
+    });
+    const port = createHttpBlobPort({
+      allowedOrigin: ORIGIN,
+      maxBytes: 6,
+      fetch: async () => new Response(stream, { status: 200 }),
+    });
+    await expect(port.fetch(`${ORIGIN}/small.gz`)).resolves.toEqual(new Uint8Array([1, 2, 3, 4, 5, 6]));
   });
 
   test('a body over the cap and a network failure are typed fixed errors', async () => {

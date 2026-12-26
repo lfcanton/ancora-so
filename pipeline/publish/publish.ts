@@ -273,7 +273,7 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
         log('prune_failed', { error: errorClass(error) });
       }
     }
-    log('outcome', { outcome, g, exit_code: exitCode, window_ops: windowOps });
+    if (outcome !== 'served') log('outcome', { outcome, g, exit_code: exitCode, window_ops: windowOps });
     return {
       outcome,
       exitCode,
@@ -369,159 +369,184 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
     return 'ok';
   }
 
-  const step0 = await stepReconcile();
-  await hook('reconcile');
-  if (step0 === 'redis_unavailable') return finish('redis_unavailable', { reason: 'reconcile' });
-  if (step0 === 'redis_ahead') return finish('redis_ahead', { reason: 'reconcile' });
-  if (options.reconcileOnly === true) return finish('reconciled');
-
-  // ---- step 1: build ---------------------------------------------------------------------------------------------------------------------
-
+  // Early ledger locks (step 0, build, pack, governor, intent, upload) are a typed `busy` outcome (CLI exit 9), not a crash: the wording "could not start" after work may have begun was misleading (D14b-5-5 a).
+  let stage: PublishStep | 'read' = 'reconcile';
+  const EARLY_STAGES: ReadonlySet<string> = new Set(['reconcile', 'build', 'read', 'pack', 'governor', 'intent', 'upload']);
   try {
-    const report = await buildGeneration({ db: deps.db, store: composite, clock, options: options.build, hooks: options.buildHooks, taxonomy: deps.taxonomy });
-    g = report.g;
-    cutAt = report.cutAt;
-    log('built', { g, members: report.postings, view_rows: report.viewRows });
-  } catch (error) {
-    if (error instanceof SnapshotError && error.code === 'policy_moved') {
-      log('policy_moved', { stage: 'build' });
-      return finish('policy_moved', { reason: 'build' });
-    }
-    throw error;
-  }
-  await hook('build');
-  parts = await readGeneration(composite, g, deps.taxonomy);
+    const step0 = await stepReconcile();
+    await hook('reconcile');
+    if (step0 === 'redis_unavailable') return finish('redis_unavailable', { reason: 'reconcile' });
+    if (step0 === 'redis_ahead') return finish('redis_ahead', { reason: 'reconcile' });
+    if (options.reconcileOnly === true) return finish('reconciled');
 
-  // ---- step 2: pack ----------------------------------------------------------------------------------------------------------------------
+    // ---- step 1: build ---------------------------------------------------------------------------------------------------------------------
+    stage = 'build';
 
-  try {
-    plan = planPublication({ ...parts, ledger: await ledger.readPackLedger(), urlOf: deps.urlOf, deletesDue: 0, taxonomy: deps.taxonomy, limits: options.limits });
-  } catch (error) {
-    if (error instanceof PublishError && error.code === 'core_too_large') {
-      log('core_too_large', { bytes_raw: Number(error.details.bytesRaw), bytes_gz: Number(error.details.bytesGz), limit: Number(error.details.limit) });
-      return finish('core_too_large');
-    }
-    throw error;
-  }
-  await hook('pack');
-
-  // ---- step 3: governor ------------------------------------------------------------------------------------------------------------------
-
-  const window = await ledger.blobWindow(now());
-  windowOps = window.advanced;
-  const latestFenced = await ledger.readLatestFenced();
-  const servedAgeMs = latestFenced === null ? null : now().getTime() - Date.parse(latestFenced.fencedAt ?? latestFenced.cutAt);
-  governor = decideGovernor({ window: window.advanced, planned: plan.planned.core + plan.planned.packs, servedAgeMs });
-  if (governor.alert) log('budget_alert', { window: governor.window, planned: governor.planned, degraded: governor.degraded });
-  await hook('governor');
-  if (governor.action === 'stop') return finish('budget_stop', { reason: 'hard_cap', exitCode: governor.exitCode });
-  if (governor.action === 'wait_cadence') return finish('budget_stop', { reason: 'cadence', exitCode: governor.exitCode });
-
-  // ---- step 4: intent in the ledger --------------------------------------------------------------------------------------------------------
-
-  const intent = await ledger.recordIntent({ plan, at: now() });
-  await hook('intent');
-
-  // ---- step 5: upload, packs first, then the core ----------------------------------------------------------------------------------------
-
-  /** One Blob call with its `blob_ops` row BEFORE it and the outcome after it (AC-PUB-12): a failed call counts. */
-  async function putFile(file: PackedFile): Promise<'created' | 'exists' | 'quota' | 'failed'> {
-    if (quotaStop) return 'quota'; // a quota answer stops every further Blob call of the run: no row, no call (AC-PUB-17)
-    for (let attempt = 0; attempt <= PUT_RETRIES; attempt += 1) {
-      const opId = await ledger.recordBlobOp({ at: now(), op: 'put', n: 1, path: file.path, g });
-      calls.put += 1;
-      try {
-        const result = await blob.put(file.path, file.gz, PUT_OPTIONS);
-        await ledger.finishBlobOp(opId, result.status === 'exists' ? 'exists' : 'ok');
-        return result.status;
-      } catch (error) {
-        if (!(error instanceof BlobPortError)) {
-          await ledger.finishBlobOp(opId, 'failed').catch(() => undefined);
-          throw new PublishFailure('blob', errorClass(error));
-        }
-        if (error.kind === 'exists') {
-          await ledger.finishBlobOp(opId, 'exists');
-          return 'exists';
-        }
-        if (error.kind === 'quota') {
-          await ledger.finishBlobOp(opId, 'quota');
-          quotaStop = true;
-          return 'quota';
-        }
-        await ledger.finishBlobOp(opId, 'failed');
-        log('put_failed', { path: file.path, kind: error.kind, attempt: attempt + 1 });
-        if (error.kind === 'transient' && attempt < PUT_RETRIES) {
-          await wait(PUT_RETRY_DELAY_MS);
-          continue;
-        }
-        return 'failed';
+    try {
+      const report = await buildGeneration({ db: deps.db, store: composite, clock, options: options.build, hooks: options.buildHooks, taxonomy: deps.taxonomy });
+      g = report.g;
+      cutAt = report.cutAt;
+      log('built', { g, members: report.postings, view_rows: report.viewRows });
+    } catch (error) {
+      if (error instanceof SnapshotError && error.code === 'policy_moved') {
+        log('policy_moved', { stage: 'build' });
+        return finish('policy_moved', { reason: 'build' });
       }
+      throw error;
     }
-    return 'failed';
-  }
+    await hook('build');
+    stage = 'read';
+    parts = await readGeneration(composite, g, deps.taxonomy);
 
-  const staged = new Set(intent.staged);
-  const files: PackedFile[] = [...plan.newPacks.filter((pack) => !pack.alreadyUploaded), plan.core].filter((file) => staged.has(file.path));
-  for (const file of files) {
-    const status = await putFile(file);
-    if (status === 'quota' || status === 'failed') {
-      await ledger.markAbandoned(plan.core.value.generation);
-      return finish(status === 'quota' ? 'blob_quota' : 'upload_failed', { reason: file.path === plan.core.path ? 'core' : 'pack' });
+    // ---- step 2: pack ----------------------------------------------------------------------------------------------------------------------
+    stage = 'pack';
+
+    try {
+      plan = planPublication({ ...parts, ledger: await ledger.readPackLedger(), urlOf: deps.urlOf, deletesDue: 0, taxonomy: deps.taxonomy, limits: options.limits });
+    } catch (error) {
+      if (error instanceof PublishError && error.code === 'core_too_large') {
+        log('core_too_large', { bytes_raw: Number(error.details.bytesRaw), bytes_gz: Number(error.details.bytesGz), limit: Number(error.details.limit) });
+        return finish('core_too_large');
+      }
+      throw error;
     }
-    (status === 'created' ? created : existed).push(file.path);
-    await ledger.markUploaded({ path: file.path, at: now(), bytes: file.bytesGz });
-  }
-  await hook('upload');
+    await hook('pack');
 
-  // ---- step 6: the fence -------------------------------------------------------------------------------------------------------------------
+    // ---- step 3: governor ------------------------------------------------------------------------------------------------------------------
+    stage = 'governor';
 
-  let fenced: Awaited<ReturnType<Ledger['fence']>>;
-  try {
-    fenced = await ledger.fence({ g, plan, at: now() });
+    const window = await ledger.blobWindow(now());
+    windowOps = window.advanced;
+    const latestFenced = await ledger.readLatestFenced();
+    const servedAgeMs = latestFenced === null ? null : now().getTime() - Date.parse(latestFenced.fencedAt ?? latestFenced.cutAt);
+    governor = decideGovernor({ window: window.advanced, planned: plan.planned.core + plan.planned.packs, servedAgeMs });
+    if (governor.alert) log('budget_alert', { window: governor.window, planned: governor.planned, degraded: governor.degraded });
+    await hook('governor');
+    if (governor.action === 'stop') return finish('budget_stop', { reason: 'hard_cap', exitCode: governor.exitCode });
+    if (governor.action === 'wait_cadence') return finish('budget_stop', { reason: 'cadence', exitCode: governor.exitCode });
+
+    // ---- step 4: intent in the ledger --------------------------------------------------------------------------------------------------------
+    stage = 'intent';
+
+    const intent = await ledger.recordIntent({ plan, at: now() });
+    await hook('intent');
+
+    // ---- step 5: upload, packs first, then the core ----------------------------------------------------------------------------------------
+    stage = 'upload';
+
+    /** One Blob call with its `blob_ops` row BEFORE it and the outcome after it (AC-PUB-12): a failed call counts. */
+    async function putFile(file: PackedFile): Promise<'created' | 'exists' | 'quota' | 'failed'> {
+      if (quotaStop) return 'quota'; // a quota answer stops every further Blob call of the run: no row, no call (AC-PUB-17)
+      for (let attempt = 0; attempt <= PUT_RETRIES; attempt += 1) {
+        const opId = await ledger.recordBlobOp({ at: now(), op: 'put', n: 1, path: file.path, g });
+        calls.put += 1;
+        try {
+          const result = await blob.put(file.path, file.gz, PUT_OPTIONS);
+          await ledger.finishBlobOp(opId, result.status === 'exists' ? 'exists' : 'ok');
+          return result.status;
+        } catch (error) {
+          if (!(error instanceof BlobPortError)) {
+            await ledger.finishBlobOp(opId, 'failed').catch(() => undefined);
+            throw new PublishFailure('blob', errorClass(error));
+          }
+          if (error.kind === 'exists') {
+            await ledger.finishBlobOp(opId, 'exists');
+            return 'exists';
+          }
+          if (error.kind === 'quota') {
+            await ledger.finishBlobOp(opId, 'quota');
+            quotaStop = true;
+            return 'quota';
+          }
+          await ledger.finishBlobOp(opId, 'failed');
+          log('put_failed', { path: file.path, kind: error.kind, attempt: attempt + 1 });
+          if (error.kind === 'transient' && attempt < PUT_RETRIES) {
+            await wait(PUT_RETRY_DELAY_MS);
+            continue;
+          }
+          return 'failed';
+        }
+      }
+      return 'failed';
+    }
+
+    const staged = new Set(intent.staged);
+    const files: PackedFile[] = [...plan.newPacks.filter((pack) => !pack.alreadyUploaded), plan.core].filter((file) => staged.has(file.path));
+    for (const file of files) {
+      const status = await putFile(file);
+      if (status === 'quota' || status === 'failed') {
+        await ledger.markAbandoned(plan.core.value.generation);
+        return finish(status === 'quota' ? 'blob_quota' : 'upload_failed', { reason: file.path === plan.core.path ? 'core' : 'pack' });
+      }
+      (status === 'created' ? created : existed).push(file.path);
+      await ledger.markUploaded({ path: file.path, at: now(), bytes: file.bytesGz });
+    }
+    await hook('upload');
+
+    // ---- step 6: the fence -------------------------------------------------------------------------------------------------------------------
+    stage = 'fence';
+
+    let fenced: Awaited<ReturnType<Ledger['fence']>>;
+    try {
+      fenced = await ledger.fence({ g, plan, at: now() });
+    } catch (error) {
+      // A lock that was not granted in time is a typed end of the run, not a crash (D14b-3-4): nothing was written, the generation stays `staged` and its files are swept later.
+      if (error instanceof LedgerError && error.code === 'busy') {
+        log('fence_busy', { g });
+        return finish('busy', { reason: 'fence' });
+      }
+      throw error;
+    }
+    await hook('fence');
+    if (fenced.outcome === 'policy_moved') {
+      log('abandoned', { g, reason: 'policy_moved', moved: fenced.reason });
+      return finish('abandoned', { reason: 'policy_moved' });
+    }
+    if (fenced.outcome === 'lost') {
+      log('abandoned', { g, reason: 'lost' });
+      return finish('abandoned', { reason: 'lost' });
+    }
+
+    // ---- step 7: the pointer -------------------------------------------------------------------------------------------------------------------
+    stage = 'pointer_intent';
+
+    const intentJson = canonicalJson({ g, cut_at: plan.pointer.cut_at, core_sha256: plan.core.sha256, at: isoOf(now()) });
+    const intentWrite = await redis('set', () => pointer.set(KEYS.intent, intentJson));
+    await hook('pointer_intent');
+    if (!intentWrite.ok) return finish('redis_unavailable', { reason: 'intent' });
+    const moved = await moveRedis({ g, pointer: plan.pointer });
+    await hook('cas');
+    if (!moved.ok) return finish('redis_unavailable', { reason: 'cas' });
+    if (moved.cas === 0 && !moved.current) {
+      log('cas_refused', { g });
+      return finish('abandoned', { reason: 'cas_refused' });
+    }
+    await markServed({ g });
+    await hook('served');
+
+    // ---- step 8: revalidate (not fatal) ---------------------------------------------------------------------------------------------------------
+
+    stage = 'revalidate';
+    revalidated = await revalidateOnce();
+    await hook('revalidate');
+
+    const served = await finish('served');
+    if (options.retention !== true) {
+      log('outcome', { outcome: served.outcome, g: served.g, exit_code: served.exitCode, window_ops: windowOps });
+      return served;
+    }
+
+    // ---- steps 10 and 11: the sweep and the audit (never fatal) ---------------------------------------------------------------------------------
+    const retention = await runRetention({ ledger, blob, pointer, now, log: deps.log === undefined ? undefined : log });
+    await hook('retention');
+    const final: PublishResult = { ...served, retention, exitCode: retention.audit?.outcome === 'incident' ? Math.max(served.exitCode, 1) : served.exitCode };
+    log('outcome', { outcome: final.outcome, g: final.g, exit_code: final.exitCode, window_ops: windowOps });
+    return final;
   } catch (error) {
-    // A lock that was not granted in time is a typed end of the run, not a crash (D14b-3-4): nothing was written, the generation stays `staged` and its files are swept later.
-    if (error instanceof LedgerError && error.code === 'busy') {
-      log('fence_busy', { g });
-      return finish('busy', { reason: 'fence' });
+    if (error instanceof LedgerError && error.code === 'busy' && EARLY_STAGES.has(stage)) {
+      log('lock_busy', { step: stage });
+      return finish('busy', { reason: stage });
     }
     throw error;
   }
-  await hook('fence');
-  if (fenced.outcome === 'policy_moved') {
-    log('abandoned', { g, reason: 'policy_moved', moved: fenced.reason });
-    return finish('abandoned', { reason: 'policy_moved' });
-  }
-  if (fenced.outcome === 'lost') {
-    log('abandoned', { g, reason: 'lost' });
-    return finish('abandoned', { reason: 'lost' });
-  }
-
-  // ---- step 7: the pointer -------------------------------------------------------------------------------------------------------------------
-
-  const intentJson = canonicalJson({ g, cut_at: plan.pointer.cut_at, core_sha256: plan.core.sha256, at: isoOf(now()) });
-  const intentWrite = await redis('set', () => pointer.set(KEYS.intent, intentJson));
-  await hook('pointer_intent');
-  if (!intentWrite.ok) return finish('redis_unavailable', { reason: 'intent' });
-  const moved = await moveRedis({ g, pointer: plan.pointer });
-  await hook('cas');
-  if (!moved.ok) return finish('redis_unavailable', { reason: 'cas' });
-  if (moved.cas === 0 && !moved.current) {
-    log('cas_refused', { g });
-    return finish('abandoned', { reason: 'cas_refused' });
-  }
-  await markServed({ g });
-  await hook('served');
-
-  // ---- step 8: revalidate (not fatal) ---------------------------------------------------------------------------------------------------------
-
-  revalidated = await revalidateOnce();
-  await hook('revalidate');
-
-  const served = await finish('served');
-  if (options.retention !== true) return served;
-
-  // ---- steps 10 and 11: the sweep and the audit (never fatal) ---------------------------------------------------------------------------------
-  const retention = await runRetention({ ledger, blob, pointer, now, log: deps.log === undefined ? undefined : log });
-  await hook('retention');
-  return { ...served, retention, exitCode: retention.audit?.outcome === 'incident' ? Math.max(served.exitCode, 1) : served.exitCode };
 }
