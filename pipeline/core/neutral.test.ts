@@ -774,11 +774,11 @@ describe('pipeline/classifier (D10a) is as narrow as the brief says', () => {
 const DATA_EXTENSION = /\.(json|xml|html?)$/i;
 
 /**
- * The ONE committed data file that is not recorded data (D26d, W-AC1): the curated Workday tenant list. It is hand-written configuration that
- * the adapter loads at import (`workday/tenants.ts` checks its shape), it lives beside the adapter that reads it, and it is listed here BY
+ * The committed data files that are not recorded data (D26d, W-AC1; D28b, J145): the curated Workday and BambooHR tenant lists. Each is hand-written configuration that
+ * the adapter loads at import (`workday/tenants.ts`, `bamboohr/tenants.ts` check its shape), it lives beside the adapter that reads it, and it is listed here BY
  * PATH: a second file, a copy under another adapter and a lookalike name are all still refused.
  */
-export const CURATED_DATA_FILES: readonly string[] = ['workday/tenants.json'];
+export const CURATED_DATA_FILES: readonly string[] = ['workday/tenants.json', 'bamboohr/tenants.json'];
 
 /** The data files (JSON, XML, HTML) of `files` (paths relative to `root`) that are NOT under a `fixtures` directory: the exemption covers recorded data only (and the one curated file above). */
 export function dataOutsideFixtures(root: string, files: readonly string[]): string[] {
@@ -794,7 +794,7 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
   const own = (dir: string) => sourceFilesOf(dir).map((file) => relative(dir, file).split('\\').join('/'));
 
   test('the scan covers the files of the row, with no allow-list for impurities', () => {
-    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'recruitee/adapter.ts', 'recruitee/index.ts', 'recruitee/notFound.ts', 'recruitee/parse.ts', 'recruitee/posting.ts', 'recruitee/testing/support.ts', 'personio/adapter.ts', 'personio/contentType.ts', 'personio/index.ts', 'personio/notFound.ts', 'personio/parse.ts', 'personio/posting.ts', 'personio/text.ts', 'personio/xml.ts', 'personio/testing/support.ts', 'workday/adapter.ts', 'workday/challenge.ts', 'workday/contentType.ts', 'workday/description.ts', 'workday/index.ts', 'workday/notFound.ts', 'workday/paging.ts', 'workday/parse.ts', 'workday/posting.ts', 'workday/relativeDate.ts', 'workday/robots.ts', 'workday/tenants.ts', 'workday/testing/support.ts', 'workable/adapter.ts', 'workable/index.ts', 'workable/notFound.ts', 'workable/parse.ts', 'workable/posting.ts', 'workable/text.ts', 'workable/testing/support.ts', 'teamtailor/adapter.ts', 'teamtailor/index.ts', 'teamtailor/notFound.ts', 'teamtailor/parse.ts', 'teamtailor/posting.ts', 'teamtailor/text.ts', 'teamtailor/xml.ts', 'teamtailor/testing/support.ts', 'pinpoint/adapter.ts', 'pinpoint/index.ts', 'pinpoint/notFound.ts', 'pinpoint/parse.ts', 'pinpoint/posting.ts', 'pinpoint/text.ts', 'pinpoint/testing/support.ts', 'index.ts']) {
+    for (const name of ['common/htmlText.ts', 'greenhouse/adapter.ts', 'greenhouse/parse.ts', 'greenhouse/posting.ts', 'greenhouse/notFound.ts', 'greenhouse/testing/support.ts', 'ashby/adapter.ts', 'ashby/index.ts', 'ashby/notFound.ts', 'ashby/parse.ts', 'ashby/posting.ts', 'ashby/testing/support.ts', 'recruitee/adapter.ts', 'recruitee/index.ts', 'recruitee/notFound.ts', 'recruitee/parse.ts', 'recruitee/posting.ts', 'recruitee/testing/support.ts', 'personio/adapter.ts', 'personio/contentType.ts', 'personio/index.ts', 'personio/notFound.ts', 'personio/parse.ts', 'personio/posting.ts', 'personio/text.ts', 'personio/xml.ts', 'personio/testing/support.ts', 'workday/adapter.ts', 'workday/challenge.ts', 'workday/contentType.ts', 'workday/description.ts', 'workday/index.ts', 'workday/notFound.ts', 'workday/paging.ts', 'workday/parse.ts', 'workday/posting.ts', 'workday/relativeDate.ts', 'workday/robots.ts', 'workday/tenants.ts', 'workday/testing/support.ts', 'workable/adapter.ts', 'workable/index.ts', 'workable/notFound.ts', 'workable/parse.ts', 'workable/posting.ts', 'workable/text.ts', 'workable/testing/support.ts', 'teamtailor/adapter.ts', 'teamtailor/index.ts', 'teamtailor/notFound.ts', 'teamtailor/parse.ts', 'teamtailor/posting.ts', 'teamtailor/text.ts', 'teamtailor/xml.ts', 'teamtailor/testing/support.ts', 'pinpoint/adapter.ts', 'pinpoint/index.ts', 'pinpoint/notFound.ts', 'pinpoint/parse.ts', 'pinpoint/posting.ts', 'pinpoint/text.ts', 'pinpoint/testing/support.ts', 'bamboohr/adapter.ts', 'bamboohr/index.ts', 'bamboohr/notFound.ts', 'bamboohr/parse.ts', 'bamboohr/posting.ts', 'bamboohr/tenants.ts', 'bamboohr/testing/support.ts', 'index.ts']) {
       expect(own(ADAPTERS)).toContain(name);
     }
     expect(sourceFilesOf(ADAPTERS).flatMap((file) => findImpurities(parse(file)))).toEqual([]);
@@ -824,12 +824,17 @@ describe('pipeline/adapters (D7b) is as narrow as the brief says', () => {
       join(root, 'personio/offices.xml'), // XML beside the adapter: refused
       join(root, 'personio/testing/page.HTML'), // HTML in a testing folder, any case: refused
       join(root, 'personio/my-fixtures/feed.xml'), // a name that merely contains the word: refused
-      join(root, 'workday/tenants.json'), // the ONE curated data file (D26d): allowed by path
+      join(root, 'workday/tenants.json'), // a curated data file (D26d): allowed by path
+      join(root, 'bamboohr/tenants.json'), // the other curated data file (D28b): allowed by path
       join(root, 'workday/tenants.copy.json'), // a lookalike: refused
+      join(root, 'bamboohr/tenants.copy.json'), // a lookalike: refused
       join(root, 'workday/testing/tenants.json'), // the same name in another folder: refused
+      join(root, 'bamboohr/testing/tenants.json'), // the same name in another folder: refused
       join(root, 'personio/tenants.json'), // the same name under another adapter: refused
+      join(root, 'workable/tenants.json'), // the same name under another adapter: refused
+      join(root, 'bamboohr/fixtures/real-list.json'), // recorded data under fixtures: fine
     ];
-    expect(dataOutsideFixtures(root, files)).toEqual(['greenhouse/department-map.json', 'common/data.JSON', 'greenhouse/testing/cases.json', 'greenhouse/my-fixtures/case.json', 'fixtures.json', 'personio/offices.xml', 'personio/testing/page.HTML', 'personio/my-fixtures/feed.xml', 'workday/tenants.copy.json', 'workday/testing/tenants.json', 'personio/tenants.json']);
+    expect(dataOutsideFixtures(root, files)).toEqual(['greenhouse/department-map.json', 'common/data.JSON', 'greenhouse/testing/cases.json', 'greenhouse/my-fixtures/case.json', 'fixtures.json', 'personio/offices.xml', 'personio/testing/page.HTML', 'personio/my-fixtures/feed.xml', 'workday/tenants.copy.json', 'bamboohr/tenants.copy.json', 'workday/testing/tenants.json', 'bamboohr/testing/tenants.json', 'personio/tenants.json', 'workable/tenants.json']);
   });
 
   test('no file of pipeline/adapters imports pg, vitest, the file system or a network module (the fixtures are read by the tests)', () => {

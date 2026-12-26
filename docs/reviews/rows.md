@@ -9192,3 +9192,53 @@ Short check by Sonnet 5.5 of the uncommitted D14b-5b diff (Flash builder), again
 ## Row D14b-5b (Lead acceptance, 2026-12-26)
 
 Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117). The real SDK against an undici MockAgent that always answers 503 made exactly 1 request with the setting and kept retrying without it; the variable is restored after a throw; the fallback CAS never moves the pointer backwards; `loadCore()` loads under `env -i node`; gates green but the known clock test. Shoulds in backlog 271; J169.
+
+## Row D28b (Checker, 2026-12-26)
+
+Full offline review of the uncommitted BambooHR adapter. I replayed the recorded responses with their headers through the real request guard and classifier, and used isolated local Postgres for commit and visibility checks.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint`, `npm run typecheck` | Both exit 0. Lint emitted zero warnings. |
+| `npm test -- --maxWorkers=2` | 317 files passed. 16,576 tests passed, one skipped. |
+| `npm run check:stories`, `npm run db:generate` | 50 of 50 components have stories. Drizzle found no schema changes. |
+| `JB_PGDATA=/tmp/jbchk-pg npm run test:db` (full) | 93 of 94 files passed. 1,996 tests passed, one skipped, one failed. `pipeline/sources/cli.db.test.ts:95` expected one visible Greenhouse posting and got zero. The same assertion failed on clean HEAD `249cebf` and on the focused row rerun. This is backlog 259(a). The three named flakes did not recur. |
+| Scratch Postgres probes and focused DB tests | The replay, seed, import and report checks passed, 86 tests across four files. The focused runner DB test passed. An initial scratch mutation run overlapped the full suite. I restored the scratch tree and reran the affected DB checks. |
+| Scratch guard mutations | Shipped tests caught 31 of 32 mutations. An independent mismatched response-URL test caught the remaining one. Mutations covered curation and host checks, robots, redirects, cookies, spacing, challenge, completeness, duplicate IDs, caps, presence and revisions, both 404 rules, status, date, place, work mode, employment, share URL, form and salary isolation, description truncation, registry, cost, neutrality and terms seed. |
+
+### Real-data results
+
+| ID | Raw and stored values |
+|---|---|
+| 56 | Enterprise Customer Success Manager (US), Customer Success. `McLean, United States` from `atsLocation`, parsed as city 4772354 / US. Posted 2026-10-22 UTC. Description 7,638 HTML characters to 5,016 text. Stamp `b1:3z:fa3608a5bd60c86d`. |
+| 59 | Financial Controller, Finance. `London, United Kingdom` from `location.addressCountry` and its city, parsed as city 2643743 / GB. Posted 2026-12-18 UTC. Description 5,966 HTML characters to 4,629 text. Stamp `b1:2z:dedd4e12a18dc058`. |
+
+- Both used the same-tenant share URL for apply and posting, mapped `Full Time` to `full_time`, and left work mode, salary, team and requisition unknown. The raw additional-location list was empty and normalization retained the single known place. Both titles survived `cleanTitle` unchanged. The two titles give no coverage of design roles. The form canary reached neither adapter output nor the stored posting and fetch rows checked by SQL.
+- Poll 1 requested the list and both details, validated and inserted two open rows. An identical poll requested the list alone and preserved content and revisions. Removing 56 made it missing on the first healthy miss and closed on the second. Restoring it caused one detail request and reopened it. A genuine empty `totalCount: 0` stayed suspect at hours 6 and 9 with no misses. At hour 12 the third agreeing observation applied the first misses. Hour 13 closed both.
+- The captured detail 404 skipped its posting and let the other detail finish. After a revision change, two such observations made the prior row missing and then closed. A detail 404 with `{}` failed as `details_failed`. A mismatched response URL failed the detail check. The captured 302 at list and detail, a detail 301 and a same-host 302 each stopped without a follow. The classifier used `unexpected_status` with the actual status. A list 404 was `not_found_unconfirmed`. Replaying redirects and that list 404 left the board active, with zero definitive 404s, and a later real 200 recovered it.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D28b-1 | must | `pipeline/adapters/bamboohr/adapter.ts:181`, `pipeline/core/classifyFetch.ts:306` | An unchanged list row renews presence even when its detail would say `Closed` or return BambooHR's captured missing-job 404. With a synthetic in-scope classification, the scratch replay kept the posting visible through every same-stamp poll and advanced the healthy receipt each time. Forcing a detail request then verified `Closed`, but a singleton board stayed visible for six more hours under the shared empty-drop rule. Both outcomes depend on a stale list retaining the job. The live duration of that divergence is unverified. |
+| D28b-2 | must | `pipeline/adapters/bamboohr/adapter.ts:181`, `pipeline/adapters/bamboohr/adapter.ts:189`, `pipeline/adapters/bamboohr/adapter.ts:211` | Skipped details consume the slice and leave no stored progress. With 76 listed jobs and the first 75 details answering `Closed`, three successive DB polls requested the same 75, stored zero rows and never tried the open 76th. This board cannot converge while the list persists. The case uses valid list and detail shapes. Large-board incidence is unverified. |
+| D28b-3 | must | `pipeline/adapters/bamboohr/adapter.ts:128`, `pipeline/etiquette/guardedFetch.ts:246`, `pipeline/etiquette/guardedFetch.ts:358` | Source etiquette is unenforced on two paths. A 503 without `Retry-After` or a transport failure makes three attempts at the same list URL. A detail 503 makes three attempts at its URL too. Those are the shared C2(l) defaults. The source review rule requires one attempt. On a cold robots cache, the production robots transport and shared limiter started robots and list 0 ms apart in the fake-clock replay. Both feed-to-feed gaps were 2,000 ms. The source brief requires two seconds between host requests. |
+| D28b-4 | should (grouped) | `pipeline/adapters/bamboohr/notFound.ts:30`, `pipeline/adapters/bamboohr/parse.ts:176`, `pipeline/runner/registry.ts:54`, `pipeline/seed/schema.ts:174` | A synthetic same-URL 404 containing only `{"type":"not_found"}` had enough authority to close an open row after two polls. Vendor and proxy behavior for that minimal shape is unverified. A synthetic ID of `..` produces a URL that the URL parser normalizes to `/detail`. The shipped tests missed removal of the final-response URL check. The seed validator also accepts an uncurated tenant such as `storyofams`. The adapter throws before robots or feed requests, leaving an unusable board row eligible for repeated planning. |
+
+### Checked and fine
+
+- Captured robots allowed both paths. A disallow prevented all feed calls. Challenges parked the host and never advanced its receipt. HTML pages, JSON-labelled HTML, XML, bare arrays, truncation, duplicate IDs and count mismatches never applied misses. The generic `unexpected_status` reason is safe under the review brief's redirect allowance. Board and posting 404 decisions remain separate.
+- Only a boolean `true` produced structured remote. Blank, malformed and more-than-one-day-future dates remained unknown. Tomorrow at UTC midnight was accepted. The one-object location preference avoids blending locations and can omit a country when the other object has only that field. Country-only fixtures from either object survived. The exact share-URL rule safely falls back to the canonical career URL. Employment type took precedence over the status label when present. Null salary and strict handling of missing descriptions match the available evidence.
+- A 300 KB description was cut to 100,000 characters, and the 2 MiB response cap rejected the next byte. A complete list at 1,000 was parsed and scheduled in slices. 1,001 failed before any detail request. The normal 76-open-job run saved 75 and then fetched only the last detail. The cost table prices 155 s for first poll or re-stamp and 13 s for repeats. Five changed details per repeat and real large-board performance are unmeasured.
+- The registry supplies `known`, only `avolution` is curated, and host and reserved-label preconditions hold. The terms seed is dated, idempotent and keeps summaries disabled. There is no migration or schema drift. All scratch Postgres servers stopped by their own recorded identity.
+
+### Verdict
+
+**BLOCKED** on D28b-1, D28b-2 and D28b-3. D28b-4 is the grouped should. The full database gate's sole failure also reproduced on clean HEAD.
+
+## Row D28b (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5, full check by Codex `gpt-6.2-sol` (Codex had quota again): verdict BLOCKED on three musts as written; the Lead triaged them under J117 and ACCEPTED the row with no fix round (J170). **D28b-1** (an unchanged list row renews presence even if its detail would say `Closed`): needs a list that keeps a job its own detail calls closed, which no real run has shown (the vendor list is the presence authority, as in Greenhouse's `unchanged`); should, backlog 272 a. **D28b-2** (skipped details consume the 75-detail slice and can starve an open job): needs 75 listed jobs whose details are all closed, synthetic; should, backlog 272 b. **D28b-3** (retries of 502/503/504 and a cold robots request starting with the first list request): both are the shared `guardedFetch` design of C2(l) for every adapter (the retry takes a fresh permit and keeps the gap; the robots request ignores a live gap by design); the 2 s feed-to-feed gap held in the replay; not a defect of this row; backlog 272 c for a shared-code decision. The grouped should D28b-4 and the Builder's own candidates went to backlog 272 d. All gates green but the known clock test (`cli.db.test.ts:95`, reproduced on clean HEAD, backlog 259 a) and, in the Builder's run, the known flake 238. J158 scoreboard: Flash rows only; this one was Sonnet.

@@ -136,6 +136,19 @@ const TEAMTAILOR_REPEAT_REQUESTS = TEAMTAILOR_REPEAT_PAGES + 1; // + the confirm
 const PINPOINT_FIRST_REQUESTS = SINGLE_REQUEST_FIRST;
 const PINPOINT_REPEAT_REQUESTS = SINGLE_REQUEST_REPEAT;
 
+/**
+ * BambooHR (`adapters/bamboohr/adapter.ts`, D28b): the list is ONE request and every owed detail is ONE request, in series, 2 s apart (`MIN_REQUEST_GAP_MS`: the same polite gap as Workday's, the host states no `Crawl-delay`), with the
+ * Workable-style cap of `MAX_DETAILS_PER_RUN` (75) per run (a pinned test ties these numbers to the adapter's). How the numbers were picked: at the 2 s gap each request costs 2 s, not the assumed 1 s of the other feeds, so
+ * the first poll, the WORST the adapter can do, is the robots.txt read + the list + 75 details = 77 requests at 2 s = 154 s plus the overhead; 75 is the largest round number whose details (150 s) plus the list fit what
+ * `MIN_USEFUL_SLICE_MS` (3 minutes) minus the 20 s polite-stop margin holds (floor(160 s / 2 s) = 80), so a never-fetched board is never cut by the slice end. Repeat poll: the list + about 5 new details (the Workable
+ * figure, UNMEASURED: no BambooHR history exists) = 6 requests. RE-STAMP (`restampPollMs`): the revision is a content stamp of the list item, so a mass change of the list (a rename, a re-categorised department) owes every
+ * posting a detail again and the run is still capped at 75: the same cost as the first poll. One host per company (`{company}.bamboohr.com`): `private`.
+ */
+export const BAMBOOHR_GAP_MS = 2 * SECOND;
+const BAMBOOHR_DETAILS_PER_RUN = 75;
+const BAMBOOHR_FIRST_REQUESTS = 1 + 1 + BAMBOOHR_DETAILS_PER_RUN;
+const BAMBOOHR_REPEAT_REQUESTS = 1 + 5;
+
 const feed = (requests: number): number => requests * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS;
 
 export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Object.freeze({
@@ -154,6 +167,12 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
   workable: { firstPollMs: feed(WORKABLE_FIRST_REQUESTS), repeatPollMs: feed(WORKABLE_REPEAT_REQUESTS), restampPollMs: feed(WORKABLE_FIRST_REQUESTS), hostModel: 'shared' },
   teamtailor: { firstPollMs: feed(TEAMTAILOR_FIRST_REQUESTS), repeatPollMs: feed(TEAMTAILOR_REPEAT_REQUESTS), hostModel: 'private' },
   pinpoint: { firstPollMs: feed(PINPOINT_FIRST_REQUESTS), repeatPollMs: feed(PINPOINT_REPEAT_REQUESTS), hostModel: 'private' },
+  bamboohr: {
+    firstPollMs: BAMBOOHR_FIRST_REQUESTS * BAMBOOHR_GAP_MS + PROCESSING_OVERHEAD_MS,
+    repeatPollMs: BAMBOOHR_REPEAT_REQUESTS * BAMBOOHR_GAP_MS + PROCESSING_OVERHEAD_MS,
+    restampPollMs: BAMBOOHR_FIRST_REQUESTS * BAMBOOHR_GAP_MS + PROCESSING_OVERHEAD_MS,
+    hostModel: 'private',
+  },
 });
 
 /** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */

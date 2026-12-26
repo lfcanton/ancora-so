@@ -12,8 +12,8 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The nine sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b), Pinpoint in S3j (§2.1e, J139, D28a). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint'] as const;
+/** The ten sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b), Pinpoint and BambooHR in S3j (§2.1e, J139, J145, D28a, D28b). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr'] as const;
 
 const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
 
@@ -54,12 +54,23 @@ export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: st
       'each tenant sets its own file, so the per-host robots gate decides every request. THE FEED HAS NO POSTING DATE (no posted, created or updated date anywhere): postedAt is always unknown, so a listing can only say when ancora first saw it, never "posted on". ' +
       'Employers may object: companies.blocked hides one company (fetching goes on), a board at tier gone is never fetched again; the whole source can be stopped with `npm run source -- disable pinpoint --reason "..."` (ats_terms.enabled); ats_terms.allow_summary only switches the summary text.',
   },
+  // BambooHR (S3j-2, J145 O3, row D28b): the second source whose terms verdict is MEDIUM risk. `enabled` stays true (the column default): the off switch is `npm run source -- disable bamboohr --reason "..."`.
+  bamboohr: {
+    termsCheckedAt: '2026-12-25T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false until the adapter row D28b is accepted. S3j Unclear, MEDIUM risk (docs/research.md §2.1e "BambooHR (S3j-2)"): the BambooHR Terms of Service (last updated 2026-09-18) §4.2 bar "any robot, spider, other automated device" used "to monitor or copy any content from the Service", ' +
+      'the documented API needs a customer key that "may not be used for any third-party integrations", and the public careers JSON (/careers/list, /careers/{id}/detail) is not documented by the vendor; whether a customer\'s public careers site is "the Service" is unverified. ' +
+      'J145 O3 (founder, 2026-12-25) lets BambooHR in on the J124 conditions and accepts the MEDIUM terms risk: a curated opt-in tenant list (pipeline/adapters/bamboohr/tenants.json, a human adds each tenant with evidence), the tenant\'s own robots.txt decides every request, ' +
+      'a challenged host reads "not checked" and never zero jobs, and a redirect (a wrong slug and a switched-off careers page look the same: 302 to www.bamboohr.com) is "not checked", never zero jobs and never proof the tenant is gone. ' +
+      'robots.txt of a tenant (avolution.bamboohr.com): User-Agent *, empty Disallow, no Crawl-delay; requests are one at a time, at least 2 s apart. ' +
+      'The whole source can be stopped and hidden at any time with `npm run source -- disable bamboohr --reason "..."` (ats_terms.enabled); ats_terms.allow_summary only switches the summary text.',
+  },
 };
 
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's, Teamtailor's and Pinpoint's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's, Teamtailor's, Pinpoint's and BambooHR's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));

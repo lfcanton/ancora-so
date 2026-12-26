@@ -13,13 +13,14 @@ import { createWorkdayAdapter, SITE_PATTERN as WORKDAY_SITE_PATTERN, TENANTS as 
 import { createWorkableAdapter, SLUG_PATTERN as WORKABLE_SLUG_PATTERN, WORKABLE_HOST, WORKABLE_SOURCE } from '../adapters/workable/index.ts';
 import { createTeamtailorAdapter, SLUG_PATTERN as TEAMTAILOR_SLUG_PATTERN, TEAMTAILOR_SOURCE, teamtailorHost } from '../adapters/teamtailor/index.ts';
 import { createPinpointAdapter, SLUG_PATTERN as PINPOINT_SLUG_PATTERN, PINPOINT_SOURCE, pinpointHost } from '../adapters/pinpoint/index.ts';
+import { BAMBOOHR_SOURCE, bamboohrHost, createBambooHrAdapter, SLUG_PATTERN as BAMBOOHR_SLUG_PATTERN } from '../adapters/bamboohr/index.ts';
 import type { AdapterEntry } from './types.ts';
 
 interface AdapterRow {
   readonly ats: string;
   readonly create: (deps: GuardDeps) => Adapter;
   /**
-   * Greenhouse, Workday and Workable fetch the list and then the detail of the postings that are new or changed (architecture §4.4); the others return everything in their (first) request, Teamtailor's in one request per page of 100.
+   * Greenhouse, Workday, Workable and BambooHR fetch the list and then the detail of the postings that are new or changed (architecture §4.4); the others return everything in their (first) request, Teamtailor's in one request per page of 100.
    * Workday MUST be `true` (D26d-8): without `known` every run would fetch the same first slice of details for ever and a big tenant would never converge (D26d-3).
    */
   readonly indexThenDetail: boolean;
@@ -48,9 +49,12 @@ export const ADAPTER_ROWS: readonly AdapterRow[] = Object.freeze([
   { ats: TEAMTAILOR_SOURCE, create: createTeamtailorAdapter, indexThenDetail: false, slugPattern: TEAMTAILOR_SLUG_PATTERN, hostsFor: (slug: string) => [teamtailorHost(slug)] },
   // D28a: ONE request returns the whole board with every description (the feed has no paging, no detail route and no change stamp), so NOT index-then-detail. The host is per company (`{company}.pinpointhq.com`), and the vendor's own labels (`www`, `developers` ...) are no slug.
   { ats: PINPOINT_SOURCE, create: createPinpointAdapter, indexThenDetail: false, slugPattern: PINPOINT_SLUG_PATTERN, hostsFor: (slug: string) => (PINPOINT_SLUG_PATTERN.test(slug) ? [pinpointHost(slug)] : []) },
+  // D28b: the list is one request, the detail one per new or changed posting (its revision is the content stamp of the list item); the first run converges over several runs like Workable's (`MAX_DETAILS_PER_RUN`).
+  // The host is per company (`{company}.bamboohr.com`); the adapter fetches only the curated tenants of `tenants.json` and throws for any other slug (W-AC1), and the vendor's own labels (`www`, `api` ...) are no slug.
+  { ats: BAMBOOHR_SOURCE, create: createBambooHrAdapter, indexThenDetail: true, slugPattern: BAMBOOHR_SLUG_PATTERN, hostsFor: (slug: string) => (BAMBOOHR_SLUG_PATTERN.test(slug) ? [bamboohrHost(slug)] : []) },
 ]);
 
-/** The nine adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
+/** The ten adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
 export function createAdapterRegistry(guard: GuardDeps): Record<string, AdapterEntry> {
   const registry: Record<string, AdapterEntry> = {};
   for (const row of ADAPTER_ROWS) registry[row.ats] = { adapter: row.create(guard), indexThenDetail: row.indexThenDetail };

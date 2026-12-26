@@ -373,6 +373,26 @@ describe('a Pinpoint board (D28a)', () => {
   });
 });
 
+describe('a BambooHR board (D28b)', () => {
+  const bamboohr = () => seedOf(company('Avolution', 'avolution.com', [board({ ats: 'bamboohr', slug: 'avolution', evidence: 'recorded sample docs/briefs/row-d28b-samples/list.sample.json' })]));
+
+  test('is accepted with its seeded ats_terms row, its host derived from the slug, and the summary carries the row\'s date and note', async () => {
+    const summary = await importSeed(client, bamboohr());
+    expect(summary.boards.created).toBe(1);
+    expect(summary.terms.find((line) => line.ats === 'bamboohr')).toMatchObject({ allowSummary: false, termsCheckedAt: '2026-12-25T00:00:00.000Z', notes: expect.stringContaining('D28b'), boardsInFile: 1, boardsCreated: 1 });
+    expect(await rows(`SELECT ats, host, slug, tier, next_due_at FROM boards WHERE ats = 'bamboohr'`)).toEqual([{ ats: 'bamboohr', host: 'avolution.bamboohr.com', slug: 'avolution', tier: 'candidate', next_due_at: null }]);
+  });
+
+  test('is refused by name when its terms row is gone, before anything is written', async () => {
+    await session.query(`DELETE FROM ats_terms WHERE ats = 'bamboohr'`);
+    const before = await fingerprint();
+    const error = await importSeed(client, bamboohr()).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SeedTermsError);
+    expect((error as SeedTermsError).missing).toEqual(['bamboohr']);
+    expect(await fingerprint()).toBe(before);
+  });
+});
+
 describe('a Teamtailor board (D26b)', () => {
   const teamtailor = () => seedOf(company('Bakken & Bæck', 'bakkenbaeck.com', [board({ ats: 'teamtailor', slug: 'bakkenbaeck', evidence: 'recorded sample docs/briefs/row-d26b-samples/list.sample.xml' })]));
 

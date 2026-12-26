@@ -5,11 +5,12 @@ import { MAX_DETAILS_PER_RUN, MIN_REQUEST_GAP_MS } from '../../adapters/workday/
 import { WORKDAY_MAX_PAGES, WORKDAY_MAX_RERUNS, WORKDAY_MAX_TOTAL, WORKDAY_PAGE_SIZE } from '../../adapters/workday/paging.ts';
 import { DEFAULT_ETIQUETTE } from '../../etiquette/policy.ts';
 import { shardOf } from '../../claim/shard.ts';
-import { ASSUMED_REQUEST_MS, DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, MIN_SHARDS_WHILE_OVERFLOW, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, PROCESSING_OVERHEAD_MS, SKIP_AHEAD_WINDOW, WORKDAY_GAP_MS } from './constants.ts';
+import { ASSUMED_REQUEST_MS, BAMBOOHR_GAP_MS, DEFAULT_COST_TABLE, DEFAULT_SHARD_COUNT, FALLBACK_COST, MAX_BOARD_COST_FRACTION, MAX_SHARDS, MIN_BOARD_COST_MS, MIN_SHARDS_WHILE_OVERFLOW, MIN_USEFUL_SLICE_MS, PERMITS_PER_HOST, PROCESSING_OVERHEAD_MS, SKIP_AHEAD_WINDOW, WORKDAY_GAP_MS } from './constants.ts';
 import { isIndexThenDetail } from '../testing/indexThenDetail.ts';
 import { DETAIL_TIME_MARGIN_MS } from '../../adapters/workday/slice.ts';
 import { MAX_PAGES as TEAMTAILOR_MAX_PAGES } from '../../adapters/teamtailor/adapter.ts';
 import { ASSUMED_DETAIL_REQUEST_MS as WORKABLE_DETAIL_MS, MAX_DETAILS_PER_RUN as WORKABLE_MAX_DETAILS } from '../../adapters/workable/adapter.ts';
+import { MAX_DETAILS_PER_RUN as BAMBOOHR_MAX_DETAILS, MIN_REQUEST_GAP_MS as BAMBOOHR_REQUEST_GAP_MS } from '../../adapters/bamboohr/adapter.ts';
 import { DETAIL_TIME_MARGIN_MS as GREENHOUSE_MARGIN_MS } from '../../adapters/greenhouse/adapter.ts';
 import { SLICE_GRACE_MS } from '../constants.ts';
 import { DEFAULT_COSTS, defaultCostOf, estimateBoardCost, NO_HISTORY, summariseDurations, type CostHistory } from './estimate.ts';
@@ -64,6 +65,19 @@ describe('the default table is derived, not guessed', () => {
     expect(worst).toBe(32_000);
     // far below what a wave may hold for one board, and below the first poll of a Workable board
     expect(worst).toBeLessThan(DEFAULT_COST_TABLE.workable.firstPollMs);
+  });
+
+  test('BambooHR prices its first poll at the adapter\'s own worst case (D28b): robots + list + 75 details at the adapter\'s 2 s gap; a re-stamp costs the same; a repeat is the list and about 5 details; one private host per company', () => {
+    expect(BAMBOOHR_MAX_DETAILS).toBe(75);
+    expect(BAMBOOHR_GAP_MS).toBe(BAMBOOHR_REQUEST_GAP_MS);
+    expect(BAMBOOHR_GAP_MS).toBe(2_000);
+    const worst = (1 + 1 + BAMBOOHR_MAX_DETAILS) * BAMBOOHR_REQUEST_GAP_MS + PROCESSING_OVERHEAD_MS;
+    expect(DEFAULT_COST_TABLE.bamboohr).toEqual({ firstPollMs: worst, repeatPollMs: (1 + 5) * BAMBOOHR_REQUEST_GAP_MS + PROCESSING_OVERHEAD_MS, restampPollMs: worst, hostModel: 'private' });
+    expect(worst).toBe(155_000);
+    expect(DEFAULT_COST_TABLE.bamboohr?.list).toBeUndefined(); // the list is ONE request: the minimum slice is MIN_USEFUL_SLICE_MS alone
+    // the cap is what the planner's minimum slice always holds, after the robots.txt read and the list: a never-fetched BambooHR board is never cut by the slice end
+    expect(Math.floor((MIN_USEFUL_SLICE_MS - DETAIL_TIME_MARGIN_MS - 2 * BAMBOOHR_REQUEST_GAP_MS) / BAMBOOHR_REQUEST_GAP_MS)).toBeGreaterThanOrEqual(BAMBOOHR_MAX_DETAILS);
+    expect(Math.floor((MIN_USEFUL_SLICE_MS - DETAIL_TIME_MARGIN_MS) / BAMBOOHR_REQUEST_GAP_MS)).toBe(80);
   });
 
   test('Pinpoint prices one request a poll (D28a): robots + the feed first, the feed alone after; the same numbers as the other single-request feeds; no re-stamp; one private host per company', () => {

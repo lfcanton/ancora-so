@@ -195,6 +195,7 @@ describe('ats, slug and host come from the adapters', () => {
     expect(byAts.get('workable')?.slugPattern).toBe(adapters.workable.SLUG_PATTERN);
     expect(byAts.get('teamtailor')?.slugPattern).toBe(adapters.teamtailor.SLUG_PATTERN);
     expect(byAts.get('pinpoint')?.slugPattern).toBe(adapters.pinpoint.SLUG_PATTERN);
+    expect(byAts.get('bamboohr')?.slugPattern).toBe(adapters.bamboohr.SLUG_PATTERN);
     expect(byAts.get('greenhouse')?.hostsFor('x')).toEqual([adapters.GREENHOUSE_HOST]);
     expect(byAts.get('lever')?.hostsFor('x')).toEqual(adapters.LEVER_HOSTS);
     expect(byAts.get('ashby')?.hostsFor('x')).toEqual([adapters.ASHBY_HOST]);
@@ -206,6 +207,9 @@ describe('ats, slug and host come from the adapters', () => {
     expect(byAts.get('pinpoint')?.hostsFor('workwithus')).toEqual([adapters.pinpointHost('workwithus')]);
     expect(byAts.get('pinpoint')?.hostsFor('workwithus')).toEqual(['workwithus.pinpointhq.com']);
     for (const reserved of ['www', 'developers', 'help', 'api', 'app', 'admin']) expect(byAts.get('pinpoint')?.hostsFor(reserved), reserved).toEqual([]); // the vendor's own hosts are no board
+    expect(byAts.get('bamboohr')?.hostsFor('avolution')).toEqual([adapters.bamboohrHost('avolution')]);
+    expect(byAts.get('bamboohr')?.hostsFor('avolution')).toEqual(['avolution.bamboohr.com']);
+    for (const reserved of ['www', 'api', 'app', 'documentation', 'help', 'marketplace']) expect(byAts.get('bamboohr')?.hostsFor(reserved), reserved).toEqual([]); // the vendor's own hosts are no board
     expect(byAts.get('workday')?.hostsFor('jobs-and-careers')).toEqual(adapters.WORKDAY_TENANTS.filter((tenant) => tenant.site === 'jobs-and-careers').map((tenant) => tenant.host));
   });
 
@@ -271,6 +275,25 @@ describe('ats, slug and host come from the adapters', () => {
     ['pinpoint', 'api', false],
     ['pinpoint', 'app', false],
     ['pinpoint', 'admin', false],
+    ['bamboohr', 'avolution', true],
+    ['bamboohr', 'a', true],
+    ['bamboohr', 'a-b-1', true],
+    ['bamboohr', 'wwwx', true],
+    ['bamboohr', 'a'.repeat(63), true],
+    ['bamboohr', 'a'.repeat(64), false],
+    ['bamboohr', 'Avolution', false],
+    ['bamboohr', '-avolution', false],
+    ['bamboohr', 'avolution-', false],
+    ['bamboohr', 'avo_lution', false],
+    ['bamboohr', 'avo.lution', false],
+    ['bamboohr', 'x@evil', false],
+    ['bamboohr', '', false],
+    ['bamboohr', 'www', false],
+    ['bamboohr', 'api', false],
+    ['bamboohr', 'app', false],
+    ['bamboohr', 'documentation', false],
+    ['bamboohr', 'help', false],
+    ['bamboohr', 'marketplace', false],
   ];
   test.each(slugs)('the %s slug %j is %s', (ats, slug, accepted) => {
     const extra: Json = ats === 'lever' ? { host: 'api.lever.co' } : ats === 'personio' ? { host: `${slug}.jobs.personio.de` } : {};
@@ -308,6 +331,13 @@ describe('ats, slug and host come from the adapters', () => {
     expect(codesOf(file(company({}, [board({ ats: 'pinpoint', slug: 'workwithus', host: 'workwithus.pinpointhq.com' })])))).toEqual([]);
     for (const host of ['other.pinpointhq.com', 'www.pinpointhq.com', 'pinpointhq.com', 'Workwithus.pinpointhq.com', 'workwithus.pinpointhq.com:443', 'careers.example.com', 'workwithus.pinpointhq.com.evil.example']) {
       expect(codesOf(file(company({}, [board({ ats: 'pinpoint', slug: 'workwithus', host })]))), host).toContain('bad_host');
+    }
+  });
+  test('a BambooHR board needs no host (the one host is derived from the slug) and refuses any other', () => {
+    expect(codesOf(file(company({}, [board({ ats: 'bamboohr', slug: 'avolution' })])))).toEqual([]);
+    expect(codesOf(file(company({}, [board({ ats: 'bamboohr', slug: 'avolution', host: 'avolution.bamboohr.com' })])))).toEqual([]);
+    for (const host of ['other.bamboohr.com', 'www.bamboohr.com', 'bamboohr.com', 'Avolution.bamboohr.com', 'avolution.bamboohr.com:443', 'careers.example.com', 'avolution.bamboohr.com.evil.example']) {
+      expect(codesOf(file(company({}, [board({ ats: 'bamboohr', slug: 'avolution', host })]))), host).toContain('bad_host');
     }
   });
   test('a host that is not the adapter\'s is refused, however it is spelled', () => {

@@ -1,0 +1,24 @@
+HTTP/2 404 
+content-type: text/html; charset=utf-8
+content-length: 3265
+date: Sat, 26 Dec 2026 09:05:58 GMT
+server: envoy
+x-powered-by: Express
+x-trace-id: 18114e6ef2ac
+access-control-allow-origin: *
+access-control-allow-methods: GET, OPTIONS
+access-control-allow-headers: Origin, X-Requested-With, Content-Type, Accept
+cache-control: public, max-age=300
+x-robots-tag: noindex
+etag: W/"cc1-lqj+FDOZlWqRY/v4l2fIOwNK0fs"
+x-envoy-upstream-service-time: 195
+x-cache: Error from cloudfront
+via: 1.1 f640364d7be020197429cb899e094c00.cloudfront.net (CloudFront)
+x-amz-cf-pop: MAD53-P7
+alt-svc: h3=":443"; ma=86400
+x-amz-cf-id: GBFObvKscNnqxbeliSBkFRqvndksl8X91mc6KBVfATar7BQuVPL-aA==
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+permissions-policy: geolocation=(), microphone=(self), camera=(self)
+

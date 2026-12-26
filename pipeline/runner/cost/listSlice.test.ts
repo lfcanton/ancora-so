@@ -24,9 +24,9 @@ describe('the list phase is the adapter\'s own, in data', () => {
     expect(SLICE_LIST_MARGIN_MS).toBe(DETAIL_TIME_MARGIN_MS);
   });
 
-  test('only Workday has a list phase: Greenhouse (one index request), Workable, Lever and the rest have none', () => {
+  test('only Workday has a list phase: Greenhouse (one index request), Workable, BambooHR (one list request), Lever and the rest have none', () => {
     for (const [ats, row] of Object.entries(DEFAULT_COST_TABLE)) expect(row.list !== undefined, ats).toBe(ats === 'workday');
-    for (const ats of ['greenhouse', 'workable', 'lever', 'ashby', 'recruitee', 'personio', 'teamtailor', 'pinpoint', 'nobody']) expect(estimateListMs(ats, 727)).toBeNull();
+    for (const ats of ['greenhouse', 'workable', 'lever', 'ashby', 'recruitee', 'personio', 'teamtailor', 'pinpoint', 'bamboohr', 'nobody']) expect(estimateListMs(ats, 727)).toBeNull();
   });
 });
 

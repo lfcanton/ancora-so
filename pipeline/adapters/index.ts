@@ -25,3 +25,6 @@ export * as teamtailor from './teamtailor/index.ts';
 // Pinpoint (D28a): the names that are its own, plus the whole module as a namespace (its `parseFeed`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { createPinpointAdapter, MAX_POSTINGS as PINPOINT_MAX_POSTINGS, PINPOINT_DOMAIN, PINPOINT_MAX_RESPONSE_BYTES, PINPOINT_SOURCE, pinpointHost } from './pinpoint/index.ts';
 export * as pinpoint from './pinpoint/index.ts';
+// BambooHR (D28b): the names that are its own, plus the whole module as a namespace (its `parseList`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { BAMBOOHR_DOMAIN, BAMBOOHR_MAX_RESPONSE_BYTES, BAMBOOHR_SOURCE, MAX_DETAILS_PER_RUN as BAMBOOHR_MAX_DETAILS_PER_RUN, MAX_POSTINGS as BAMBOOHR_MAX_POSTINGS, MIN_REQUEST_GAP_MS as BAMBOOHR_MIN_REQUEST_GAP_MS, TENANTS as BAMBOOHR_TENANTS, bamboohrHost, createBambooHrAdapter } from './bamboohr/index.ts';
+export * as bamboohr from './bamboohr/index.ts';

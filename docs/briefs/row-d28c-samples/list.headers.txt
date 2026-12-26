@@ -1,0 +1,22 @@
+HTTP/2 200 
+content-type: application/json; charset=utf-8
+content-length: 17705
+date: Sat, 26 Dec 2026 09:05:55 GMT
+server: envoy
+x-powered-by: Express
+x-trace-id: a3d96c69e811
+access-control-allow-origin: *
+access-control-allow-methods: GET, OPTIONS
+access-control-allow-headers: Origin, X-Requested-With, Content-Type, Accept
+x-envoy-upstream-service-time: 7
+etag: W/"4529-6FOToN/wVljldzOjnW6h7SCBeTU"
+x-cache: Miss from cloudfront
+via: 1.1 b7d7e01d74104e53595b47b0786852c8.cloudfront.net (CloudFront)
+x-amz-cf-pop: MAD53-P7
+alt-svc: h3=":443"; ma=86400
+x-amz-cf-id: o9lsaegROb6WzHfGh85agG1aAkfhkkgEu_LR2JtsZ0f4Da6lHuWWNA==
+referrer-policy: strict-origin-when-cross-origin
+x-content-type-options: nosniff
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+permissions-policy: geolocation=(), microphone=(self), camera=(self)
+
