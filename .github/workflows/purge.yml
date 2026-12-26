@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   purge:
-    if: "github.repository == 'lfcanton/ancora'"
+    if: "github.repository == 'lfcanton/ancora-so'"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

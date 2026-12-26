@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   plan:
-    if: "github.repository == 'lfcanton/ancora'"
+    if: "github.repository == 'lfcanton/ancora-so'"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -71,7 +71,7 @@ jobs:
           NODE
 
   ingest:
-    if: "github.repository == 'lfcanton/ancora'"
+    if: "github.repository == 'lfcanton/ancora-so'"
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -111,7 +111,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
-    if: "${{ !cancelled() && needs.plan.result == 'success' && github.repository == 'lfcanton/ancora' }}"
+    if: "${{ !cancelled() && needs.plan.result == 'success' && github.repository == 'lfcanton/ancora-so' }}"
     needs: [plan, ingest]
     runs-on: ubuntu-latest
     timeout-minutes: 20

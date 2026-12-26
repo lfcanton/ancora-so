@@ -22,6 +22,8 @@ import {
   ingestWindowCollisions,
   parseCron,
   parseWorkflowNames,
+  REPO_GUARD,
+  REPO_NAME,
 } from '../scripts/check-workflows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -271,9 +273,23 @@ describe('public-repo safety rules (item 3), each with a mutation that fails', (
   });
 
   it('requires the repository guard on every job of a secret-bearing workflow', () => {
-    expect(mutate('purge.yml', "    if: \"github.repository == 'lfcanton/ancora'\"\n", '')).toEqual(
-      expect.arrayContaining([expect.stringMatching(/must be guarded by if: github\.repository == 'lfcanton\/ancora'/)]),
+    expect(mutate('purge.yml', `    if: "${REPO_GUARD}"\n`, '')).toEqual(
+      expect.arrayContaining([`purge.yml: job purge must be guarded by if: ${REPO_GUARD}`]),
     );
+  });
+
+  it('rejects the old repository name and a guard that an || can bypass', () => {
+    const oldGuard = REPO_GUARD.replace(REPO_NAME, 'lfcanton/ancora');
+    expect(oldGuard).not.toBe(REPO_GUARD);
+    expect(mutate('purge.yml', REPO_GUARD, oldGuard)).toEqual(
+      expect.arrayContaining([`purge.yml: job purge must be guarded by if: ${REPO_GUARD}`]),
+    );
+    expect(mutate('purge.yml', `    if: "${REPO_GUARD}"\n`, `    if: "${REPO_GUARD} || true"\n`)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/purge\.yml: job purge if: must not use \|\|/)]),
+    );
+    expect(
+      mutate('ingest.yml', `github.repository == '${REPO_NAME}' }}`, `github.repository == '${REPO_NAME}' || false }}`),
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/ingest\.yml: job publish if: must not use \|\|/)]));
   });
 
   it('requires every job to run on ubuntu-latest', () => {
@@ -338,8 +354,8 @@ describe('GitHub context availability table (D17-1)', () => {
     for (const name of all) {
       const errors = mutate(
         'purge.yml',
-        '    if: "github.repository == \'lfcanton/ancora\'"\n',
-        '    if: "${{ github.repository == \'lfcanton/ancora\' && ' + name + '.probe }}"\n',
+        `    if: "${REPO_GUARD}"\n`,
+        `    if: "\${{ ${REPO_GUARD} && ${name}.probe }}"\n`,
       );
       const hasContextError = errors.some((error) => error.includes(`context "${name}" is not available in a job-level if`));
       expect(hasContextError, `job-level if ${name}`).toBe(!CONTEXT_TABLE.jobIf.includes(name));
@@ -523,7 +539,7 @@ describe('ingest.yml matrix wiring and publish exit-code mapping', () => {
     const when = String(publish.if ?? '');
     expect(when).toContain('!cancelled()');
     expect(when).toContain("needs.plan.result == 'success'");
-    expect(when).toContain("github.repository == 'lfcanton/ancora'");
+    expect(when).toContain(REPO_GUARD);
     expect(mutate('ingest.yml', '!cancelled() && ', '')).toEqual(
       expect.arrayContaining([expect.stringMatching(/publish job if must include !cancelled\(\)/)]),
     );
@@ -684,5 +700,46 @@ describe('ci.yml keeps its hardened shape and runs the workflow check', () => {
     expect(Object.keys(parsed.on as Record<string, unknown>).sort()).toEqual(['pull_request', 'push']);
     expect(parsed.jobs.check['timeout-minutes']).toBe(30);
     expect(parsed.permissions).toEqual({ contents: 'read' });
+  });
+
+  it('guards against private paths and ids by class, allowing only the GitHub runner home', () => {
+    const guardStep = step('ci.yml', 'check', (candidate) => candidate.name === 'Guard against private paths and ids');
+    const run = guardStep.run ?? '';
+    const match = /git grep -nIE '([^']+)'/.exec(run);
+    expect(match, 'ci.yml must keep the git grep guard step').not.toBeNull();
+    const pattern = (match as RegExpExecArray)[1];
+    for (const excluded of [
+      ':!docs/repo-cleanup.md',
+      ':!docs/briefs/row-cl1a.md',
+      ':!docs/briefs/check-row-cl1a.md',
+      ':!docs/reviews/rows.md',
+      ':!pipeline/classifier/rules.versioning.test.ts',
+      ':!.github/workflows/ci.yml',
+    ]) {
+      expect(run).toContain(excluded);
+    }
+
+    const guard = new RegExp(pattern);
+    const matched: [string, string][] = [
+      ['macOS home path', ['', 'Users', 'someone', 'work', 'file.ts'].join('/')],
+      ['Linux home path', ['', 'home', 'someone', 'work', 'file.ts'].join('/')],
+      ['UUID-looking provider id', 'codex_' + '00000000-0000-4000-8000-00000000b002'],
+      ['mcp id', 'mcp:' + '00000000-0000-4000-8000-00000000a001'],
+      ['runner-like home name', '/Users/' + 'runner2/work'],
+    ];
+    for (const [label, value] of matched) {
+      expect(guard.test(value), `${label} must match the CI guard`).toBe(true);
+    }
+
+    const allowed: [string, string][] = [
+      ['normal path', 'src/app/page.tsx'],
+      ['GitHub macOS runner home', '/Users/runner/'],
+      ['GitHub Linux runner home', '/home/runner/'],
+      ['GitHub runner work path', '/Users/runner/work/repo/repo'],
+      ['a generic UUID (used in test data and migration metadata)', '644fb99e-9fbc-4a8c-9f6a-2a3334808ad5'],
+    ];
+    for (const [label, value] of allowed) {
+      expect(guard.test(value), `${label} must not match the CI guard`).toBe(false);
+    }
   });
 });

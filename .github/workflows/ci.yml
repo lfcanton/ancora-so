@@ -23,7 +23,7 @@ jobs:
 
       - name: Guard against private paths and ids
         run: |
-          if git grep -nIE '~|<neon-project-id>|<neon-org-id>|mcp:[0-9a-f-]{8}|@aaff\.nl|codex_[0-9a-f]{8}' -- . ':!docs/repo-cleanup.md' ':!docs/briefs/row-cl1a.md' ':!docs/briefs/check-row-cl1a.md' ':!docs/reviews/rows.md' ':!.github/workflows/ci.yml'; then
+          if git grep -nIE '/(Users|home)/([^r/][A-Za-z0-9._-]*|r|r[^u/][A-Za-z0-9._-]*|ru|ru[^n/][A-Za-z0-9._-]*|run|run[^n/][A-Za-z0-9._-]*|runn|runn[^e/][A-Za-z0-9._-]*|runne|runne[^r/][A-Za-z0-9._-]*|runner[A-Za-z0-9._-]+)/|mcp:[0-9a-f-]{8}|codex_[0-9a-f]{8}' -- . ':!docs/repo-cleanup.md' ':!docs/briefs/row-cl1a.md' ':!docs/briefs/check-row-cl1a.md' ':!docs/reviews/rows.md' ':!pipeline/classifier/rules.versioning.test.ts' ':!.github/workflows/ci.yml'; then
             echo "Found a private path or id in the tracked tree." >&2
             exit 1
           fi

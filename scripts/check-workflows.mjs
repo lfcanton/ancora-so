@@ -10,7 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
-export const REPO_GUARD = "github.repository == 'lfcanton/ancora'";
+// The public repository name lives here once: workflows guard on REPO_GUARD and the tests import it.
+export const REPO_NAME = 'lfcanton/ancora-so';
+export const REPO_GUARD = `github.repository == '${REPO_NAME}'`;
 export const SCHEDULED_FILES = ['ingest.yml', 'purge.yml', 'report.yml'];
 export const REQUIRED_FILES = ['ci.yml', 'ingest.yml', 'purge.yml', 'report.yml'];
 export const EXPECTED_SECRETS = ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'REVALIDATE_SECRET'];
@@ -475,6 +477,7 @@ export function checkWorkflowSet(workflows, context = {}) {
       if (usesSecrets) {
         const guard = normalizeIf(job.if);
         if (!guard.includes(REPO_GUARD)) fail(`job ${jobName} must be guarded by if: ${REPO_GUARD}`);
+        if (guard.includes('||')) fail(`job ${jobName} if: must not use || (it can bypass the repository guard)`);
       }
       for (const contextName of contextNamesIn(job.if, { rawIf: true })) {
         if (!CONTEXT_TABLE.jobIf.includes(contextName)) {
