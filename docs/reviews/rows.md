@@ -9820,3 +9820,35 @@ Built by Flash, check by Sonnet 5.5: BLOCKED on one must (two description fragme
 ## Row L1-ACT (Lead acceptance, 2026-12-26)
 
 Built by Sonnet 5.5, full check by Codex `gpt-6.2-sol`: BLOCKED on four musts (the stored waiver could differ from the validated one, the CLI echoed caller input and the waiver reason, TLS and scheme were checked on a URL the driver reads differently, `status` could misreport a waiver) and one grouped should; ONE fix round by the same builder; re-check by Opus 5.5 (Codex hit its usage limit): ACCEPTED, no musts (J117, J188). Amendment `cg` written. Shoulds in backlog 281. Full `npm test` (17,512) and the full `test:db` (the only failure the known flake 238) pass. A waived staging activation is now possible ONLY through `npm run --silent rollout` with `ALLOW_STAGING_ACTIVATION=1` and `--staging-waiver`; the L5 checklist must verify `rollout status` shows no waiver before a public launch.
+
+## Row PUB-FIX1 (Checker, 2026-12-26)
+
+Built by Flash, short check by Claude Sonnet 5.5 (read-only on code). Spec: `docs/briefs/row-pub-fix1.md`. No network, no `.env*`, no Neon.
+
+| Probe | Result |
+|---|---|
+| Diff scope | Only `pipeline/publish/adapters/blob.ts` (code) plus three test files: `blob.test.ts`, `lib/data/snapshot/adapters.test.ts`, `publishCli.db.test.ts`. Nothing outside `pipeline/publish`, `lib/data/snapshot` tests and `scripts/publish.ts` (untouched). |
+| Token validation | `blobStoreIdFromToken` unchanged. Only `blobPublicOriginFromToken` adds `.toLowerCase()` on the store id; `blobUrlOf` follows. |
+| Upload path | `createBlobAdapter` passes `{ token }` to every SDK call and uses the origin only for the shape check at construction; the `put` result URL is returned and never compared with the derived URL. No dependence on the uppercase store id. |
+| Other case-sensitive comparisons | None found. `parseBlobOrigin` (`lib/data/snapshot/adapters.ts`) requires `value === parsed.origin`: it accepts the lowercase origin and refuses an uppercase one, so the operator must set `SNAPSHOT_BLOB_ORIGIN` lowercase (see should). `blobFetch.ts` compares `parsed.origin` with the allowed origin; `scripts/publish.ts` `dryUrlOf` and the live path both use `blobPublicOriginFromToken`/`blobUrlOf`; `pack.ts` only calls `urlOf`. |
+| New tests fail without the fix | Scratch copy outside the repo with the HEAD `blob.ts`: 7 tests in `blob.test.ts` fail (the 6 new table cases plus the existing `blobUrlOf derives the same public origin…`, whose `ORIGIN` constant was uppercase and pinned the defect, now lowercase: a correction, not a weakening). The `parseBlobOrigin` pin test passes on HEAD too (it documents behaviour, not the fix). |
+| `npm run lint` | Exit 0, no warnings |
+| `npm run typecheck` | Exit 0 |
+| `npx vitest run pipeline/publish lib/data scripts tests --maxWorkers=2` | 33 files, 633 tests passed |
+| `npm run test:db -- pipeline/publish` | 12 files, 224 passed, 1 skipped |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| PUB-FIX1-1 | should | `publishCli.db.test.ts` | The new `--dry` mixed-case test (uppercase `REALCORPUS` token) passes with the fix, but I did not prove it fails on HEAD code (the scratch DB run produced no output). The failure on HEAD is covered by the 6 unit cases, which do fail. |
+| PUB-FIX1-2 | should | Operations | `SNAPSHOT_BLOB_ORIGIN` for the web deployment must be the lowercase origin; an uppercase value copied from the token makes the reader fail closed. Say so in the live-publish runbook. |
+| PUB-FIX1-3 | should | Unproven | A real Blob upload and the SDK's returned URL case are still unverified until the staging run. |
+
+### Verdict
+
+**ACCEPTED.** No must. Three should items go to the backlog (no new round). All processes I started have ended.
+
+## Row PUB-FIX1 (Lead acceptance, 2026-12-26)
+
+Found by the first real `publish --dry` on Neon (L1-7): the store id inside the real `BLOB_READ_WRITE_TOKEN` has upper-case letters and the published pack URLs must be canonical lower case (C1 URL rule), so every real publish would have stopped with "the core does not parse"; the tests missed it because their fake tokens were lower case. Built by Flash, short check by Sonnet 5.5: ACCEPTED, no musts (J117, J189). `blobPublicOriginFromToken` now lower-cases the store id. Shoulds in backlog 282.

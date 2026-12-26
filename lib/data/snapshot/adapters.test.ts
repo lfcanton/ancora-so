@@ -48,6 +48,12 @@ describe('createDefaultSnapshotPorts environment', () => {
     }
   });
 
+  test('row PUB-FIX1: the allow-list accepts the lowercase canonical Vercel Blob origin and refuses a non-canonical uppercase host', () => {
+    const canonical = 'https://realstoreabc123.public.blob.vercel-storage.com';
+    expect(parseBlobOrigin(canonical)).toBe(canonical);
+    expect(parseBlobOrigin('https://RealStoreAbC123.public.blob.vercel-storage.com')).toBeNull();
+  });
+
   test('real ports build from the env and the pointer uses HGET snapshot:current json and INCR blobget:{day}', async () => {
     const requests: { command: string[]; auth: string | undefined }[] = [];
     const url = await serve((req, res) => {

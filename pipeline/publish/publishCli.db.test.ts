@@ -21,7 +21,7 @@ import { startUpstashFake, type UpstashFake } from './testing/upstash.ts';
 import { publish } from '../../scripts/publish.ts';
 import { report } from '../../scripts/report.ts';
 
-const BLOB_TOKEN = 'vercel_blob_rw_realcorpus_SUPERSECRETBLOBTOKEN0123456789';
+const BLOB_TOKEN = 'vercel_blob_rw_RealCorpus_SUPERSECRETBLOBTOKEN0123456789';
 const REDIS_TOKEN = 'redis-SUPERSECRETTOKEN0123456789';
 const REVALIDATE_SECRET = 'revalidate-SUPERSECRET0123456789';
 const STORE_ORIGIN = 'https://realcorpus.public.blob.vercel-storage.com';
@@ -262,6 +262,37 @@ describe('publish CLI on the REAL corpus against loopback fakes', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  }, 120_000);
+
+  test('row PUB-FIX1: --dry with an uppercase store id token builds a core that parses (C1 canonical URL rule) and writes nothing', async () => {
+    const summaryDir = await scratch();
+    dirs.push(summaryDir);
+    const stdout = sink();
+    const stderr = sink();
+    const blobToken = 'vercel_blob_rw_REALCORPUS_SUPERSECRETBLOBTOKEN0123456789';
+    const result = await publish(
+      {
+        DATABASE_URL: snap.db.url,
+        SNAPSHOT_DIR: summaryDir,
+        BLOB_READ_WRITE_TOKEN: blobToken,
+      },
+      ['--dry'],
+      { stdout, stderr, now: () => new Date(T0) },
+    );
+    expect(result.code, stderr.chunks.join('')).toBe(0);
+    expect(stderr.chunks).toEqual([]);
+    const summary = summaryOf(stdout);
+    expect(summary).toMatchObject({
+      outcome: 'dry_run',
+      reason: null,
+      exit_code: 0,
+      dry: true,
+      planned: { core: 1, packs: 1, deletes: 0, total: 2 },
+      packs: 1,
+      cas_path: null,
+    });
+    expect(summary.core_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(stdout.chunks.join('')).not.toContain(blobToken);
   }, 120_000);
 
   test('published, second run, then a later sweep: 4 fenced generations bring g1 out of the last-3 protection; labels and tokens stay out of stdout/stderr', async () => {

@@ -28,6 +28,7 @@ import {
   BlobStoreSuspendedError,
   BlobUnknownError,
 } from '@vercel/blob';
+import { assetUrlSchema } from '../../../lib/data/schema.ts';
 import { BlobPortError, PUT_OPTIONS } from '../ports.ts';
 import {
   blobPublicOriginFromToken,
@@ -40,7 +41,7 @@ import {
 } from './blob.ts';
 
 const TOKEN = 'vercel_blob_rw_TESTSTORE0123456789_SUPERSECRETTOKEN987654321';
-const ORIGIN = 'https://TESTSTORE0123456789.public.blob.vercel-storage.com';
+const ORIGIN = 'https://teststore0123456789.public.blob.vercel-storage.com';
 const HASH = 'a'.repeat(64);
 const CORE_PATH = `s/v1/core/${HASH}.json.gz`;
 const BYTES = new Uint8Array([31, 139, 8, 0, 1, 2, 3]);
@@ -103,6 +104,30 @@ describe('AC-PUB-24: the put options are exactly the design\'s and no multipart'
       expect(message).toMatch(/malformed/);
       expect(message).not.toContain('secret');
     }
+  });
+
+  test.each([
+    ['lowercase store id', 'vercel_blob_rw_teststore0123456789_secret0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['mixed-case store id', 'vercel_blob_rw_TeStStOrE0123456789_secret0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['upper-case store id', 'vercel_blob_rw_TESTSTORE0123456789_SECRET0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['mixed-case letters and digits', 'vercel_blob_rw_RealStoreAbC123_secret', 'https://realstoreabc123.public.blob.vercel-storage.com'],
+  ])('row PUB-FIX1: %s derives the lowercase canonical origin', (_name, token, origin) => {
+    const derived = blobPublicOriginFromToken(token);
+    expect(derived).toBe(origin);
+    expect(derived).toBe(new URL(derived).origin);
+    expect(derived).toBe(derived.toLowerCase());
+  });
+
+  test.each([
+    ['lowercase store id', 'vercel_blob_rw_teststore0123456789_secret0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['mixed-case store id', 'vercel_blob_rw_TeStStOrE0123456789_secret0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['upper-case store id', 'vercel_blob_rw_TESTSTORE0123456789_SECRET0123456789', 'https://teststore0123456789.public.blob.vercel-storage.com'],
+    ['mixed-case letters and digits', 'vercel_blob_rw_RealStoreAbC123_secret', 'https://realstoreabc123.public.blob.vercel-storage.com'],
+  ])('row PUB-FIX1: %s blobUrlOf passes the C1 canonical URL rule', (_name, token, origin) => {
+    const url = blobUrlOf(token)(CORE_PATH);
+    expect(url).toBe(`${origin}/${CORE_PATH}`);
+    expect(assetUrlSchema.safeParse(url).success).toBe(true);
+    expect(new URL(url).href).toBe(url);
   });
 });
 

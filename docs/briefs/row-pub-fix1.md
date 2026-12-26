@@ -1,0 +1,18 @@
+You are the Builder for ancora (repo folder: job-board). Repo: .. Work only inside this repo. This is **row PUB-FIX1: a defect the first live publish found** (L1-7, J178). A short Checker follows. NO network request, never read `.env*`, `.vercel/`, `.neon`, `.pgdata`; never Neon. Do not commit, do not push.
+
+## The defect
+`npm run publish -- --dry` against the real database stops with `the core does not parse`. Cause (found by the Lead with a scratch copy that printed the zod issues): `details.packs.0.url: a url must be canonical`. `pipeline/publish/adapters/blob.ts` `blobPublicOriginFromToken(token)` builds `https://<storeId>.public.blob.vercel-storage.com` with the store id exactly as it appears in `BLOB_READ_WRITE_TOKEN` (`vercel_blob_rw_<storeId>_<secret>`), and the REAL token's store id has UPPERCASE letters, while the C1 schema's URL rule (`lib/data/schema.ts` ~line 616: `url.href !== value`) requires the canonical lowercase host. The Vercel Blob SDK's `constructBlobUrl` lowercases the store id for a public store. So every real publish (dry or live) would fail, and the tests missed it because their fake tokens have lowercase store ids. The store id is not a secret but treat the real token as one: never print it.
+
+## What to do
+1. In `pipeline/publish/adapters/blob.ts`: make the origin (and therefore `blobUrlOf`) lowercase the store id (keep the validation of the token shape and the store-id charset as it is, accept upper and lower case letters and digits in the token, return a lowercase origin). Check every other place that derives a Blob origin or URL from the token or from `SNAPSHOT_BLOB_ORIGIN` (`git grep -n "blobPublicOriginFromToken\|blobStoreIdFromToken\|blobUrlOf\|SNAPSHOT_BLOB_ORIGIN"` in `pipeline/`, `lib/`, `scripts/`): the web reader's allow-list parser (`lib/data/snapshot/adapters.ts`) must accept the lowercase canonical origin; `scripts/publish.ts` `dryUrlOf` and the live path must agree.
+2. **Tests that fail first** (write them before the fix, say how you saw them fail): a table of tokens with mixed-case and upper-case store ids: the origin is lowercase and equal to what `new URL(origin).origin` gives; `blobUrlOf(token)(path)` passes the C1 URL rule (use the schema's own url validator, or build a one-pack core and run `createCoreBlobSchema(...).safeParse`); the dry plan of `scripts/publish.ts` with a mixed-case token produces a core that parses (add a test near the existing dry-run tests). Keep every existing test green; do not weaken any.
+3. Do not touch anything else. If another place in the publisher has the same class of bug (a value that `URL` canonicalises differently), report it, do not fix it.
+
+## Rules
+Shared Mac: no browser; Vitest `--maxWorkers=2`, `nice -n 10`; Postgres only through `npm run test:db`; commands over 2 minutes run in the background with `t3_background_wait` (ToolSearch `select:mcp__t3-code__t3_background_wait`); do not end your turn while a process you started is alive. Edit only `pipeline/publish/`, `lib/data/snapshot/` (only if needed), `scripts/publish.ts` (only if needed) and their tests.
+
+## Report
+Files changed (one line each), the tests and how you saw them fail first, every other place with the same class of bug, what is unproven (a real Blob upload).
+
+## Done means, with real output
+`npm run lint` (0 warnings), `npm run typecheck`, `npx vitest run pipeline/publish lib/data scripts tests --maxWorkers=2`, then the FULL `npm test -- --maxWorkers=2`, `npm run test:db -- pipeline/publish` (or the full `npm run test:db` if the filter does not work), `git status` listing exactly your files.

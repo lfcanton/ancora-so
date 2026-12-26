@@ -32,11 +32,12 @@ export function blobStoreIdFromToken(token: string): string {
   return storeId;
 }
 
+/** The canonical (lowercase) public origin of the store: host names are case-insensitive and the C1 URL rule requires the canonical lowercase form. */
 export function blobPublicOriginFromToken(token: string): string {
-  return `https://${blobStoreIdFromToken(token)}.public.blob.vercel-storage.com`;
+  return `https://${blobStoreIdFromToken(token).toLowerCase()}.public.blob.vercel-storage.com`;
 }
 
-/** The absolute URL of a published path, derived from the store id in the token exactly as the SDK's `constructBlobUrl` does for a public store. */
+/** The absolute URL of a published path: the canonical lowercase public-store origin plus the path (C1 requires `url.href === value`). */
 export function blobUrlOf(token: string): (path: string) => string {
   const origin = blobPublicOriginFromToken(token);
   return (path: string): string => `${origin}/${path}`;
