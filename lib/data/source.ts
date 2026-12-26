@@ -1,4 +1,5 @@
 import { FIXTURE_NOW } from './fixture';
+import { isFixtureSource, snapshotSourceMode } from './snapshot/adapters';
 import type {
   CompanyBlob,
   DetailBlob,
@@ -11,7 +12,8 @@ import type {
 
 /**
  * Everything a pinned generation exposes to the data layer. The fixture
- * module implements this shape today; W10 swaps it for the Blob reader.
+ * module implements this shape; the snapshot reader builds it from a
+ * verified `CoreBlob` plus the lazily loaded detail packs.
  */
 export interface SnapshotSource {
   manifest: Manifest;
@@ -23,8 +25,13 @@ export interface SnapshotSource {
   health: HealthRecord;
 }
 
-/** True while the default snapshot source is the bundled fixture; W10 flips this with the live reader. */
-export const SOURCE_IS_FIXTURE = true;
+/**
+ * True while the default snapshot source is the bundled fixture. Derived from
+ * `SNAPSHOT_SOURCE` (default fixture; `live` asks for the published snapshot)
+ * so W10 flips the source with one env setting.
+ */
+export const SOURCE_IS_FIXTURE: boolean =
+  snapshotSourceMode() === 'fixture';
 
 const FIXTURE_BASE_MS = Date.parse(FIXTURE_NOW);
 
@@ -43,9 +50,9 @@ function elapsedSinceProcessStartMs(): number {
  * since the server process started (`process.uptime()`), one anchor shared by
  * every route bundle, so the page and /api/roles never disagree. The sample
  * ages like a live snapshot and never empties because of the calendar. With a
- * real source (W10) it returns the wall clock.
+ * live source (`SNAPSHOT_SOURCE=live`) it returns the wall clock.
  */
 export function requestNow(): Date {
-  if (!SOURCE_IS_FIXTURE) return new Date();
+  if (!isFixtureSource()) return new Date();
   return new Date(FIXTURE_BASE_MS + elapsedSinceProcessStartMs());
 }

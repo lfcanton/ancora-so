@@ -12,6 +12,8 @@
  */
 import { NextResponse } from 'next/server';
 import { getJob, requestNow } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
+import { jobDetailIds } from '@/lib/data/snapshot/request';
 import {
   closedCacheControl,
   decodeJobPathSegment,
@@ -58,7 +60,14 @@ export async function GET(
     });
   }
   const nowIso = requestNow().toISOString();
-  const result = getJob(parsed.id, { now: nowIso });
+  const opened = await getRequestSnapshot();
+  let result;
+  if (!opened.ok) {
+    result = { status: 'error' as const, message: opened.error.message };
+  } else {
+    await opened.ensureDetails(jobDetailIds(opened.source, parsed.id));
+    result = getJob(parsed.id, { now: nowIso, source: opened.source });
+  }
   const requestUrl = new URL(request.url);
   const canonicalSegment = encodeURIComponent(decodedIds);
   if (result.status !== 'closed') {

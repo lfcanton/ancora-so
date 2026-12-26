@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { getJob, requestNow, type ReadOptions } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
+import { jobDetailIds } from '@/lib/data/snapshot/request';
 import {
   canonicalJobPath,
   jobMetaDescription,
@@ -72,4 +74,30 @@ export function jobMetadata({
       url: canonical,
     },
   };
+}
+
+/**
+ * Request-time job metadata loader (row W10a): opens the pinned snapshot and
+ * makes the job's details ready before the synchronous `getJob`. A core or
+ * pack failure yields the unavailable noindex metadata, never partial facts.
+ */
+export async function jobMetadataForRequest({
+  idslug,
+}: {
+  idslug: string;
+}): Promise<Metadata> {
+  const parsed = parseJobIdSlug(idslug);
+  if (!parsed) {
+    return { title: `Not found · ${PRODUCT_NAME}`, robots: { index: false } };
+  }
+  const now = requestNow().toISOString();
+  const opened = await getRequestSnapshot();
+  if (!opened.ok) {
+    return {
+      title: `Role unavailable · ${PRODUCT_NAME}`,
+      robots: { index: false },
+    };
+  }
+  await opened.ensureDetails(jobDetailIds(opened.source, parsed.id));
+  return jobMetadata({ idslug, now, source: opened.source });
 }

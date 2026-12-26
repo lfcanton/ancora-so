@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { getJob, requestNow } from './lib/data';
+import { jobDetailIds, openRequestSnapshot } from './lib/data/snapshot/request';
+import { isFixtureSource } from './lib/data/snapshot/adapters';
 import { searchParamsToFilters } from './lib/filters';
 import { jobPageStatus } from './lib/job-page/status';
 import { decodeJobPathSegment, parseJobIdSlug } from './lib/job-page/slug';
@@ -55,7 +57,24 @@ function hiddenNotFound(): NextResponse {
  * - The internal render/rewrite markers carry a per-process secret and any
  *   inbound copy is stripped, so a forged header has no effect (W4b-1).
  */
-export function proxy(request: NextRequest) {
+function rewriteClosedJob(
+  request: NextRequest,
+  raw: string,
+  headers: Headers,
+): NextResponse {
+  const decoded = decodeJobPathSegment(raw);
+  const destination = new URL(
+    `/job-closed/${encodeURIComponent(decoded ?? raw)}`,
+    request.url,
+  );
+  destination.search = request.nextUrl.search;
+  headers.set(CLOSED_REWRITE_HEADER, internalSecret());
+  return NextResponse.rewrite(destination, {
+    request: { headers },
+  });
+}
+
+export function proxy(request: NextRequest): NextResponse {
   const { pathname } = request.nextUrl;
   const rawPath = (() => {
     try {
@@ -99,20 +118,33 @@ export function proxy(request: NextRequest) {
     const raw = pathname.slice('/jobs/'.length);
     const parsed = parseJobIdSlug(raw);
     if (parsed) {
-      const result = getJob(parsed.id, {
-        now: requestNow().toISOString(),
-      });
-      if (jobPageStatus(result) === 'closed') {
-        const decoded = decodeJobPathSegment(raw);
-        const destination = new URL(
-          `/job-closed/${encodeURIComponent(decoded ?? raw)}`,
-          request.url,
-        );
-        destination.search = request.nextUrl.search;
-        headers.set(CLOSED_REWRITE_HEADER, internalSecret());
-        return NextResponse.rewrite(destination, {
-          request: { headers },
+      if (isFixtureSource()) {
+        const result = getJob(parsed.id, {
+          now: requestNow().toISOString(),
         });
+        if (jobPageStatus(result) === 'closed') {
+          return rewriteClosedJob(request, raw, headers);
+        }
+      } else {
+        // Live source: the proxy runs outside the render request's React
+        // cache, so it opens its own snapshot for the closed-job rewrite
+        // only; the page re-renders and verifies the closed marker itself.
+        // Next awaits an async proxy return; the fixture path stays
+        // synchronous for existing callers and tests.
+        return (async () => {
+          const opened = await openRequestSnapshot();
+          if (opened.ok) {
+            await opened.ensureDetails(jobDetailIds(opened.source, parsed.id));
+            const result = getJob(parsed.id, {
+              now: requestNow().toISOString(),
+              source: opened.source,
+            });
+            if (jobPageStatus(result) === 'closed') {
+              return rewriteClosedJob(request, raw, headers);
+            }
+          }
+          return passThrough();
+        })() as unknown as NextResponse;
       }
     }
     return passThrough();

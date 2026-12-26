@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import RolesPage from './(roles)/RolesPage';
-import { rolesMetadata } from './(roles)/metadata';
+import { rolesMetadataForRequest } from './(roles)/metadata';
 import type { RolesSearchParams } from './(roles)/routeState';
 
 // Never cached or prerendered: the page renders request-time data and must
@@ -12,7 +12,7 @@ export async function generateMetadata({
 }: {
   searchParams: Promise<RolesSearchParams>;
 }): Promise<Metadata> {
-  return rolesMetadata({
+  return rolesMetadataForRequest({
     searchParams: await searchParams,
     pathname: '/',
     regionBucket: null,
@@ -24,11 +24,9 @@ export default async function Page({
 }: {
   searchParams: Promise<RolesSearchParams>;
 }) {
-  return (
-    <RolesPage
-      searchParams={await searchParams}
-      pathname="/"
-      regionBucket={null}
-    />
-  );
+  return await RolesPage({
+    searchParams: await searchParams,
+    pathname: '/',
+    regionBucket: null,
+  });
 }

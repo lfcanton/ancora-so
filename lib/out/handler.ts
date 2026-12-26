@@ -130,6 +130,11 @@ function factsPathFor(
   return canonicalJobPath(id, title);
 }
 
+/** Generic 503 used when the pinned snapshot or a detail pack cannot load. */
+export function outUnavailableResponse(): Response {
+  return textResponse(503, 'Service Unavailable', {});
+}
+
 export function handleOutRequest(
   request: Request,
   id: string,

@@ -13,6 +13,8 @@
  * echoes input and never carries a raw IP.
  */
 import { getJob, requestNow } from '../data';
+import { isFixtureSource } from '../data/snapshot/adapters';
+import { openRequestSnapshot } from '../data/snapshot/request';
 import { recordSeamRejection } from '../e2e/seam';
 import { isKnownBot } from '../metrics';
 import {
@@ -42,15 +44,32 @@ export interface ReportClosedDeps {
   clientIp?: (request: Request) => string;
 }
 
-function defaultDeps(): Required<ReportClosedDeps> {
+function defaultDeps(): Required<Omit<ReportClosedDeps, 'getJob'>> {
   return {
     now: requestNow,
-    getJob,
     sink: getRecheckSink(),
     isBot: isKnownBot,
     hashIp,
     clientIp: clientIpFromRequest,
   };
+}
+
+/** Live mode opens the pinned request snapshot; fixture mode keeps the fixture source. */
+async function readJobForReport(
+  id: string,
+  now: Date,
+  override?: typeof getJob,
+) {
+  if (override !== undefined) return override(id, { now });
+  if (isFixtureSource()) return getJob(id, { now });
+  const opened = await openRequestSnapshot();
+  if (!opened.ok) {
+    return {
+      status: 'error' as const,
+      message: opened.error.message,
+    };
+  }
+  return getJob(id, { now, source: opened.source });
 }
 
 export async function handleReportClosedRequest(
@@ -59,7 +78,7 @@ export async function handleReportClosedRequest(
 ): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowedResponse();
   try {
-    const deps: Required<ReportClosedDeps> = {
+    const deps: Required<Omit<ReportClosedDeps, 'getJob'>> & Pick<ReportClosedDeps, 'getJob'> = {
       ...defaultDeps(),
       ...overrides,
     };
@@ -92,7 +111,7 @@ export async function handleReportClosedRequest(
       return statusResponse(200, 'ignored');
     }
 
-    const job = deps.getJob(id, { now });
+    const job = await readJobForReport(id, now, overrides?.getJob);
     if (job.status === 'closed' || job.status === 'notFound') {
       recordSeamRejection('recheck');
       return statusResponse(200, 'ignored');

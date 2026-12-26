@@ -1,5 +1,6 @@
 import preview from '../../../.storybook/preview';
 import { Button } from '../../primitives/Button';
+import { EmptyState } from '../../primitives/EmptyState';
 import { Line } from '../../primitives/Line';
 import {
   REMOTE_ONLY_ROWS,
@@ -178,6 +179,32 @@ export const Error = meta.story({
     <div className={PADDED_SHELL}>
       <div className={WIDE}>
         <RolesList status="error" onRetry={() => {}} now={SAMPLE_NOW} />
+      </div>
+    </div>
+  ),
+});
+
+export const DelayedUnavailableNoList = meta.story({
+  render: () => (
+    <div className={PADDED_SHELL}>
+      <div className={WIDE}>
+        <RolesList
+          status="empty"
+          count={null}
+          now={SAMPLE_NOW}
+          delayedBanner={
+            <Line tone="notice">
+              Data delayed, last update Dec 20, 05:00 UTC
+            </Line>
+          }
+          emptyState={
+            <EmptyState
+              icon="rotate-cw"
+              title="Roles can't be confirmed right now"
+              description="Data delayed, last update Dec 20, 05:00 UTC."
+            />
+          }
+        />
       </div>
     </div>
   ),

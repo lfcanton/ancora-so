@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { requestNow } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
 import CompaniesPageClient from './CompaniesPageClient';
-import { loadCompaniesView } from './load';
+import { loadCompaniesView, unavailableCompaniesView } from './load';
 import { companiesMetadata } from './metadata';
 
 // Never cached or prerendered: the page renders request-time data and must
@@ -13,7 +14,8 @@ interface CompaniesPageProps {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  return companiesMetadata();
+  const opened = await getRequestSnapshot();
+  return companiesMetadata({ unavailable: !opened.ok });
 }
 
 export default async function Page({ searchParams }: CompaniesPageProps) {
@@ -22,7 +24,10 @@ export default async function Page({ searchParams }: CompaniesPageProps) {
     ? params.company[0]
     : params.company;
   const now = requestNow().toISOString();
-  const view = loadCompaniesView({ now });
+  const opened = await getRequestSnapshot();
+  const view = opened.ok
+    ? loadCompaniesView({ now, source: opened.source })
+    : unavailableCompaniesView(now);
   return (
     <CompaniesPageClient
       initialView={view}

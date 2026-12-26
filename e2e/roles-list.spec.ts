@@ -398,6 +398,7 @@ const AXE_STORIES = [
   'product-roleslist--empty',
   'product-roleslist--error',
   'product-roleslist--data-delayed',
+  'product-roleslist--delayed-unavailable-no-list',
   'product-roleslist--dark',
   'product-jobrow--default',
   'product-jobrow--unknowns',
@@ -410,6 +411,9 @@ const AXE_STORIES = [
 test('RolesList, JobRow and Fuse have 0 axe serious or critical violations at 1280 and 390', async ({
   page,
 }) => {
+  // W10a-3: 19 stories x 2 widths alone takes about 29 s; under shared load
+  // the default 30 s timeout tripped, so give it a 3x margin.
+  test.setTimeout(90_000);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const id of AXE_STORIES) {

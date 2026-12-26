@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import RolesPage from '../../(roles)/RolesPage';
-import { rolesMetadata } from '../../(roles)/metadata';
+import { rolesMetadataForRequest } from '../../(roles)/metadata';
 import type { RolesSearchParams } from '../../(roles)/routeState';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { regionFromBucketSlug } from '@/lib/region';
@@ -29,7 +29,7 @@ export async function generateMetadata({
   const internalRewrite = Boolean(
     (await headers()).get('x-jb-region-bucket'),
   );
-  return rolesMetadata({
+  return rolesMetadataForRequest({
     searchParams: await searchParams,
     pathname: '/',
     regionBucket: bucket,
@@ -43,11 +43,9 @@ export default async function Page({
 }: BucketPageProps) {
   const { bucket } = await params;
   if (!regionFromBucketSlug(bucket)) notFound();
-  return (
-    <RolesPage
-      searchParams={await searchParams}
-      pathname="/"
-      regionBucket={bucket}
-    />
-  );
+  return await RolesPage({
+    searchParams: await searchParams,
+    pathname: '/',
+    regionBucket: bucket,
+  });
 }

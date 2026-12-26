@@ -8,14 +8,19 @@ export const COMPANIES_DESCRIPTION =
   'Every company we follow, where its roles come from and when we last read them.';
 export const COMPANIES_CANONICAL = '/companies';
 
-export function companiesMetadata(): Metadata {
+export function companiesMetadata(
+  options: { unavailable?: boolean } = {},
+): Metadata {
   const canonical = absoluteUrl(COMPANIES_CANONICAL);
   return {
     title: COMPANIES_TITLE,
     description: COMPANIES_DESCRIPTION,
     // Absolute origin from lib/site.ts (W9, backlog 100).
     alternates: { canonical },
-    robots: { index: true, follow: true },
+    // Same rule as Roles: an outage page (core could not load) is noindex.
+    robots: options.unavailable
+      ? { index: false }
+      : { index: true, follow: true },
     openGraph: {
       title: COMPANIES_TITLE,
       description: COMPANIES_DESCRIPTION,

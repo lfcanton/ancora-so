@@ -50,6 +50,11 @@ function isoNow(now: TimeInput): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
 }
 
+/** Fail-closed Companies view when the snapshot core cannot load (no stale numbers). */
+export function unavailableCompaniesView(now: TimeInput): CompaniesView {
+  return { status: 'unavailable', companies: [], serverNow: isoNow(now) };
+}
+
 function rolesByCompanyFromRows(
   rows: readonly ResultRowWithReceipt[],
 ): Map<string, CoverageRoleInput[]> {

@@ -11,6 +11,7 @@ import { allRolesFilters, type FilterFacets, type FilterState } from '../filters
 import type { Scope } from '../scope';
 import { TAXONOMY, type Taxonomy } from '../taxonomy';
 import { FIXTURE_SOURCE } from './fixture';
+import { isFixtureSource } from './snapshot/adapters';
 import { isVerifiedAhead } from '../freshness';
 import {
   activeRowsAt,
@@ -200,6 +201,15 @@ function nowMillis(
   return ms;
 }
 
+function defaultReadSource(): SnapshotSource {
+  // In live mode every caller must pass the per-request pinned source; never
+  // silently fall back to the fictional fixture (principle 1, fail closed).
+  if (!isFixtureSource()) {
+    throw new Error('live snapshot source requires a pinned snapshot per request');
+  }
+  return FIXTURE_SOURCE;
+}
+
 /**
  * Resolve the pinned source and taxonomy and fail closed when the manifest's
  * taxonomy revision differs from the active taxonomy (C1 GC-3).
@@ -208,7 +218,7 @@ function readContext(options: {
   taxonomy?: Taxonomy;
   source?: SnapshotSource;
 } | undefined): { source: SnapshotSource; taxonomy: Taxonomy; revisionMismatch: Error | null } {
-  const source = options?.source ?? FIXTURE_SOURCE;
+  const source = options?.source ?? defaultReadSource();
   const taxonomy = options?.taxonomy ?? TAXONOMY;
   const mismatch =
     source.manifest.taxonomy_revision !== taxonomy.revision
@@ -275,34 +285,26 @@ function memberReceipt(
   };
 }
 
-interface ActiveRow {
-  row: ResultRowWithReceipt;
-  detail: DetailBlob | undefined;
-}
-
 function activeRowsWithReceipts(
   source: SnapshotSource,
   nowMs: number,
-): ActiveRow[] {
+): ResultRowWithReceipt[] {
   const active = activeRowsAt(
     source.results.rows,
     source.results.receipts_index.members,
     source.receipts,
     nowMs,
   );
-  const rows: ActiveRow[] = [];
+  const rows: ResultRowWithReceipt[] = [];
   for (const row of active) {
     const receipt = memberReceipt(row.id, source);
     if (!receipt) continue;
     rows.push({
-      row: {
-        ...row,
-        board_id: receipt.board_id,
-        verified_at: receipt.verified_at,
-        expires_at: receipt.expires_at,
-        checked_age_minutes: ageMinutes(receipt.verified_at, nowMs),
-      },
-      detail: source.details[row.id],
+      ...row,
+      board_id: receipt.board_id,
+      verified_at: receipt.verified_at,
+      expires_at: receipt.expires_at,
+      checked_age_minutes: ageMinutes(receipt.verified_at, nowMs),
     });
   }
   return rows;
@@ -322,7 +324,7 @@ export function getResults(
     if (nowMs === null) return errorResult(new Error('Invalid now'));
     if (revisionMismatch) return errorResult(revisionMismatch);
     const active = activeRowsWithReceipts(source, nowMs);
-    const activeRows = active.map((item) => item.row);
+    const activeRows = active;
     const configured = configuredRoleCatalog(taxonomy);
     const catalog = {
       ...catalogForRows(catalogFromFacets(source.results.facets), activeRows),
@@ -330,8 +332,8 @@ export function getResults(
       roles: configured.roles,
     };
     const freshnessById: Record<string, number> = {};
-    for (const item of active) {
-      freshnessById[item.row.id] = Date.parse(item.row.expires_at);
+    for (const row of active) {
+      freshnessById[row.id] = Date.parse(row.expires_at);
     }
     const selection = selectRows(
       activeRows,
@@ -341,21 +343,19 @@ export function getResults(
       catalog,
       { scope: query.scope, taxonomy, freshnessById },
     );
-    const enrichedById = new Map(
-      active.map((item) => [item.row.id, item.row]),
-    );
+    const enrichedById = new Map(active.map((row) => [row.id, row]));
     const rows = selection.rows
       .map((row) => enrichedById.get(row.id))
       .filter((row): row is ResultRowWithReceipt => row !== undefined);
     // Cache bound covers every active member in the generation, even ones the
     // filter or search excluded (facets still count them).
     let earliest: string | null = null;
-    for (const item of active) {
+    for (const row of active) {
       if (
         earliest === null ||
-        Date.parse(item.row.expires_at) < Date.parse(earliest)
+        Date.parse(row.expires_at) < Date.parse(earliest)
       ) {
-        earliest = item.row.expires_at;
+        earliest = row.expires_at;
       }
     }
     return {
@@ -379,7 +379,7 @@ function similarRolesFor(
   nowMs: number,
 ): ResultRowWithReceipt[] {
   const active = activeRowsWithReceipts(source, nowMs);
-  const byId = new Map(active.map((item) => [item.row.id, item.row]));
+  const byId = new Map(active.map((row) => [row.id, row]));
   return tombstone.similar_ids
     .map((id) => byId.get(id))
     .filter((row): row is ResultRowWithReceipt => row !== undefined);
@@ -535,8 +535,7 @@ export function getCompanies(options: {
       string,
       Map<string, ResultRowWithReceipt>
     >();
-    for (const item of active) {
-      const row = item.row;
+    for (const row of active) {
       if (!matchesEffectiveScope(row, effective, taxonomy)) continue;
       let cards = cardRowsByCompany.get(row.company_id);
       if (!cards) {

@@ -6,10 +6,15 @@
  * same route and view model.
  */
 import { requestNow } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
 import { beaconCountsEvents } from '@/lib/metrics';
 import { loadRolesView } from '@/lib/roles-page/empty';
-import type { LoadOptions } from '@/lib/roles-page/load';
+import {
+  loadUnavailableView,
+  type LoadOptions,
+} from '@/lib/roles-page/load';
 import type { RolesViewModel } from '@/lib/roles-page/view';
+import { TAXONOMY } from '@/lib/taxonomy';
 import RolesPageClient from './RolesPageClient';
 import {
   resolveRolesPage,
@@ -26,7 +31,14 @@ export interface RolesPageProps {
   source?: LoadOptions['source'];
 }
 
-export function RolesPage({
+/**
+ * Async server renderer for `/` and `/r/[bucket]` (row W10a): opens the
+ * request's pinned snapshot once (shared with metadata through React cache).
+ * When the core cannot load and a pointer was read (AC-RD-9, J165), it renders
+ * the delayed state with no rows and blank totals; only no pointer at all
+ * renders the generic unavailable state.
+ */
+export async function RolesPage({
   searchParams,
   pathname = '/',
   regionBucket = null,
@@ -35,11 +47,27 @@ export function RolesPage({
 }: RolesPageProps) {
   const resolved = resolveRolesPage({ searchParams, pathname, regionBucket });
   const serverNow = now ?? requestNow().toISOString();
-  const initialView: RolesViewModel = loadRolesView(resolved.state, {
-    now: serverNow,
-    regionBucket: resolved.regionFromLocation,
-    ...(source !== undefined ? { source } : {}),
-  });
+  const opened = source !== undefined ? null : await getRequestSnapshot();
+  let initialView: RolesViewModel;
+  if (source !== undefined) {
+    initialView = loadRolesView(resolved.state, {
+      now: serverNow,
+      regionBucket: resolved.regionFromLocation,
+      source,
+    });
+  } else if (opened !== null && opened.ok) {
+    initialView = loadRolesView(resolved.state, {
+      now: serverNow,
+      regionBucket: resolved.regionFromLocation,
+      source: opened.source,
+    });
+  } else {
+    initialView = loadUnavailableView({
+      now: serverNow,
+      cutAt: opened !== null ? opened.cutAt : null,
+      taxonomy: TAXONOMY,
+    });
+  }
   const countsEvents = beaconCountsEvents();
 
   return (

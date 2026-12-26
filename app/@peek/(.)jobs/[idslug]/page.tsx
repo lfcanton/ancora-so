@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { getJob, requestNow } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
+import { jobDetailIds } from '@/lib/data/snapshot/request';
 import {
   canonicalJobRedirect,
   parseJobIdSlug,
@@ -8,7 +10,7 @@ import {
   toJobFacts,
   unavailableTimestamp,
 } from '@/lib/job-page';
-import { jobMetadata } from '../../../jobs/[idslug]/metadata';
+import { jobMetadataForRequest } from '../../../jobs/[idslug]/metadata';
 import PeekRouteClient, { type PeekRouteUnavailable } from './PeekRouteClient';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +24,7 @@ export async function generateMetadata({
   params,
 }: Pick<PeekPageProps, 'params'>): Promise<Metadata> {
   const { idslug } = await params;
-  return jobMetadata({ idslug });
+  return jobMetadataForRequest({ idslug });
 }
 
 export default async function PeekPage({
@@ -34,7 +36,14 @@ export default async function PeekPage({
   if (!parsed) notFound();
 
   const now = requestNow().toISOString();
-  const result = getJob(parsed.id, { now });
+  const opened = await getRequestSnapshot();
+  let result;
+  if (!opened.ok) {
+    result = { status: 'error' as const, message: opened.error.message };
+  } else {
+    await opened.ensureDetails(jobDetailIds(opened.source, parsed.id));
+    result = getJob(parsed.id, { now, source: opened.source });
+  }
   if (result.status === 'notFound') {
     notFound();
   }

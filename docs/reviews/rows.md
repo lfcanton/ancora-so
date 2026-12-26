@@ -8789,3 +8789,111 @@ Short re-check after the one fix round (`docs/briefs/fix-row-d14b-4.md`). Read-o
 ## Row D14b-4 (Lead acceptance, 2026-12-26)
 
 Built by Sonnet 5.5 (Part A fixes of the D14b-3 check, the 0016 orphan CHECK, sweep, audit, retention, weekly report lines, soak). Full check by Opus 5.5 (`docs/briefs/check-row-d14b-4.md`): BLOCKED on one must (D14b-4-1); ONE fix round (`docs/briefs/fix-row-d14b-4.md`); re-check by the same Opus thread (`docs/briefs/recheck-row-d14b-4.md`): ACCEPTED with no must. Gates: lint, typecheck, 15,742 unit tests, `db:generate` no drift, full `test:db` green but the known clock test; `scale.db.test.ts` passed. A 30-hour flaky outage and a 3-day Redis outage give 0 sweep violations at every step; 31-day soak counts 412 advanced ops (765 with deletes counted) against the 900 limit. Shoulds in backlog 266; J164.
+
+## Row W10a (Checker, 2026-12-26)
+
+Full check by Sonnet 5.5 (a different family from the Flash Builder), brief `docs/briefs/check-row-w10a.md`. Read-only on code, no network except my own loopback servers (random free ports, stopped by PID), no `.env.local`, no Neon. My scratch work (probes, mutation copy, real-corpus build on my own local Postgres via `scripts/test-db.mjs`) lived in the session scratchpad and in one short-path temp copy (a unix-socket path limit), now deleted. The repo is unchanged by me except this section.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `npm run typecheck` | exit 0, 0 warnings / exit 0 |
+| `npm test -- --maxWorkers=2` | 299 files, 15,800 passed, 1 skipped (222 s) |
+| `npm run check:stories` / `npm run build-storybook` | 50 of 50 have a story / exit 0 |
+| `npm run e2e` (one run, through the slot wrapper) | 344 passed, **1 failed**: `roles-list.spec.ts:411` (axe loop over 19 stories × 2 widths, 30 s test timeout) at load 8 to 9. Alone it passes in 29.2 s (see W10a-3). The new `live` project test passed |
+| `npm run test:db` (FULL, 491 s) | 92 of 93 files, 1,983 of 1,985 tests, 1 skipped. Only the known `pipeline/sources/cli.db.test.ts:95` failed |
+| My probes (in-process, on a real packed publication) | fixture sealed and rolling: all blobs, `getResults`, `getJob` ×34, `resolveOut` ×34, `getCompanies` equal the fixture source; fault matrix, memo, Redis, expiry on a controlled clock, ten parallel cold requests |
+| My probes (a real `next start` with `SNAPSHOT_SOURCE=live`, the repo's own preload, my own loopback Blob and pointer server, 14 scenarios) | see Real-data results |
+| Mutations on a scratch copy outside the repo (25) | 18 killed, 7 survived (W10a-9) |
+
+### Real-data results
+
+- **Publications.** (a) the fixture dataset through `planPublication` (sealed: 1 pack; rolling: 0 packs); (b) the real D10c corpus (about 940 normalised postings, swept with the real rules, 25 published) built on my own local Postgres through the publisher rig, then packed and served. Both were re-packed with every timestamp shifted so that the cut is 10 minutes old, because the wall clock is 2026-12-26 and the fixture's own cut (2026-12-20) is long expired.
+- **Reader against the fixture source.** `results`, `receipts`, `companies`, `tombstones`, `health`, `details` (all 34), `known_ids`, generation, `cut_at`, taxonomy: equal field by field, for sealed and rolling. `getResults` equal; `getJob` and `resolveOut` equal for all 34 ids; `getCompanies` equal.
+- **Reader against the real corpus.** Opens, core 2,447 bytes gzip, 25 rows, 25 of 25 `getJob` ok, 25 of 25 `resolveOut` ok with https targets, no `apply_url` in results rows, 3 companies, a second request fetches nothing.
+- **Real server, healthy** (fixture, shifted): `/api/roles` ready with 30 rows; job page 200 `index, follow` with one `/out/` link; closed page 410 `noindex`; `/out/p1?loc=0` 302 to the apply URL, `no-store`; `/companies` 200; sitemap 200. Real corpus: same, `/out/1` 302 to the Greenhouse URL. The Blob and apply URLs never appear in any page body or RSC payload (`blob.ancora.test`, `apply_url`, the careers host: 0 hits).
+- **BUT the Roles page itself (`/`) is the error state on a healthy server (W10a-1).**
+- **Faults on the real server** (status, robots):
+
+| Scenario | `/` (Roles) | `/jobs/p1` | `/out/p1` | `/companies` |
+|---|---|---|---|---|
+| core 404, truncated, wrong hash, over 4 MB, 302, pointer 500, pointer http, wrong origin, garbage | 200, `noindex`, "We couldn't load roles" (no list, no count) | 200, `noindex`, "We can't confirm…" | 503 | 200, **`index, follow`**, "Companies could not load" (W10a-4) |
+| pack 404, truncated, wrong hash | list (via the API: 30 rows) | 200 `noindex`, unavailable | 503 | ok |
+| cut 9 h old, everything expired | API `empty`, `delayed:true`, 0 rows | unavailable, `noindex` | 302 to the facts page (uncached) | ok |
+| cut 9 h old and core 404 | API `unavailable`, `delayed:true`; page shows no "Data delayed" (W10a-1) | unavailable | 503 | ok |
+
+- **Warm server.** Ten parallel cold requests fetched the core once (loopback log: 1 core, 1 pointer). Expiry between two requests on the same instance: `p18` was open with an Apply link, then 85 s later (the member's `expires_at` passed, same instance, no new core fetch) the same URL was unavailable, `noindex`, no Apply, and `/out/p18` redirected to the facts page. Redis down after a warm start (pointer 500), inside and after the 30 s memo: the last good pointer kept serving roles, job and `/out`.
+- **Controlled clock.** Memo: a new generation is not seen at +29 s and is seen at +31 s. Expiry: 30 rows, 29 after the earliest expiry, 0 after the last, one core fetch. Redis down with a last good pointer: ok; without one: `pointer_unreadable`; with the fail-closed switch: unavailable. `countFetch` throwing: request ok.
+- **Faults in the reader (kind returned).** Pointer: wrong origin (sibling subdomain, `:8443`) `origin_not_allowed`; http, credentials, userinfo trick, malformed, extra key `pointer_invalid`; bad taxonomy `taxonomy_mismatch`; absent `pointer_missing`. Core: 404 `blob_missing`; redirect `redirect_not_allowed`; truncated, empty, garbage `gzip_invalid`; over 4,000,000 bytes `too_large`; 100 MiB gzip bomb (102 kB) `too_large`; valid gzip of other bytes `hash_mismatch`; two gzip members `hash_mismatch`. Pack: 404 `blob_missing`, garbage `gzip_invalid`, wrong hash `hash_mismatch`, each with `ensureDetails` false, `getJob` unavailable and `resolveOut` unavailable.
+- **Network log.** The e2e `live` test saw 34 browser requests, 0 external, 0 to a Blob or loopback address; the server fetched pointer, core and pack. (Its publication is expired, so it never shows a row: W10a-1.)
+
+### Findings
+
+| # | Severity | Where | Finding |
+|---|---|---|---|
+| W10a-1 | **must** | `app/page.tsx:2`, `app/r/[bucket]/page.tsx:4`, `app/(roles)/RolesPage.tsx:34,111` | **The Roles pages never use the pinned live reader.** Both routes `import RolesPageServer from './(roles)/RolesPage'`, which is the DEFAULT export, the old synchronous `RolesPage` (`export default RolesPage`, line 111). The real async `RolesPageServer` is a named export that no route imports. With `SNAPSHOT_SOURCE=live` the sync page calls `loadRolesView` with no `source`, `defaultReadSource()` throws, and the page renders `initialView.status:"error"` ("We couldn't load roles", 0 rows, `robots` not `noindex`) **on a healthy publication** (`/api/roles` for the same server says `ready`, 30 rows). Reproduced on a real `next start` (HTML of `/`: 78,790 bytes, status error; fixture mode: 253,391 bytes) and in-process (`default(...).props.initialView.status = error`, `RolesPageServer(...) = ready, 30 rows`; `app/page.tsx` renders `type === default export`: true). Consequences: the main page cannot show a list in live mode; AC-RD-7 and AC-RD-9 at the page level are unreachable (a failed core with a 9-hour-old cut shows the generic error, no "Data delayed"; only the metadata is `noindex`); the page never opens its pinned snapshot, so its generation is not the one of the metadata. Why nothing caught it: `tests/live-web.test.tsx:25` imports the NAMED export; `e2e/live-source.spec.ts:~68` only asserts `[data-roles-list]` is visible and has no `error` class, and its publication has the fixture's cut (2026-12-20), so every member is expired and no row can ever show. Fix: import `{ RolesPageServer }` (or make the default export the async one); a test that renders `app/page.tsx` and `app/r/[bucket]/page.tsx` themselves; the e2e should serve a publication relative to now and assert rows and that "We couldn't load roles" is absent. Re-run axe on the delayed and unavailable states once they are reachable. |
+| W10a-2 | **must** (low odds, cheap fix) | `app/(roles)/metadata.ts:84`, `app/jobs/[idslug]/page.tsx:40` and `metadata.ts:90`, `proxy.ts:135`, `lib/data/snapshot/request.ts:121` | **One request is not pinned to one generation.** `generateMetadata`, the page and the proxy each call `openRequestSnapshot()`; they agree only because the 30 s pointer memo is shared. Probe: pointer republished, reader at +29.99 s, `generateMetadata` open gets generation 1, the page open 20 ms later gets generation 2 (the memo lapsed between them). So title, `robots` or a 410 rewrite can come from one generation and the body from the next, once per publish for any request that straddles the memo boundary. The rule lists this as a must. Fix: pin once per request (a per-request `cache()` around `openRequestSnapshot`, and let the proxy decision be re-checked by the page). |
+| W10a-3 | **must** (load-sensitive, trivial fix) | `e2e/roles-list.spec.ts:411`, story `RolesList.stories.tsx` (new `DelayedUnavailableNoList`) | The full `npm run e2e` is red: the axe loop (19 stories × 2 widths, 38 loads, default 30 s test timeout) timed out at load 8 to 9. Alone it passes in 29.2 s, so the Builder's extra story (2 more loads) took the margin from about 2.3 s to 0.8 s. Fix: `test.setTimeout(90_000)` on that test, or split it by width. |
+| W10a-4 | should | `app/companies/metadata.ts:14`, `app/companies/page.tsx:26` | When the core cannot load, `/companies` answers 200 with "Companies could not load" but `robots: index, follow` (the metadata ignores the view status). An outage would let a crawler index the error page. Roles, job and closed pages are `noindex` in the same case. Make the unavailable view `noindex`. |
+| W10a-5 | should (reading for the Lead) | `app/(roles)/RolesPageClient.tsx:446` | Once W10a-1 is fixed, a core failure whose pointer cut is under 6 h or unknown shows the generic "We couldn't load roles" (no list, no count, `noindex`), not the delayed state the design table names (§4.8 "Roles renders the delayed state with 'Data delayed' and no list"). The delayed state appears only when the cut is over 6 h. Decide which reading stands; either way no list and no zero count. |
+| W10a-6 | should | `lib/data/snapshot/reader.ts:158-160` | `cores` and `packs` keep every generation's parsed core for the life of the instance (7 generations in probe: 7 cores retained). One core is about 1.7 MB raw at 3,000 members and a new generation comes about hourly, so a long-lived Node instance grows without bound. Keep the current one (and the previous while requests are in flight). |
+| W10a-7 | should | `reader.ts:339-355`, `:400-402` | No negative cache: a failing core is dropped from the map and re-fetched, with its own `INCR blobget`, on EVERY request (20 requests: 20 Blob fetches, 20 INCRs; the real server's log showed 13 core fetches for 9 page loads). In a Blob outage this multiplies Blob and Redis traffic exactly when both are scarce. Remember a failure for a few seconds. |
+| W10a-8 | should (grouped, synthetic or test quality) | see list | (a) a pointer key that vanishes (`read()` returns null) serves the last good pointer like a Redis failure (`reader.ts:300-314`, probe: ok): the brief says Redis failure; confirm. (b) A pack that carries an id which the core's index maps to another position overwrites that detail in the request's record (`reader.ts:266-268`); only a bad publisher produces it. (c) The test seams `__ancoraSnapshotTestReaderV1__` and `__ancoraSnapshotTestPortsV1__` are honoured in production with no `VERCEL_ENV` guard like `JB_E2E`'s. (d) Mutation survivors: raw-cap checks are two layers and each alone survives (M7, M7b; both removed is killed); `countFetch` moved after the `try` (so failed fetches are not counted) survives (M10); the pack-missing-an-indexed-member check survives (M19); the zod https check and the core taxonomy check and the second origin check are redundant layers (M17, M20, M33). The block "mutation list" in `reader.test.ts:782-810` does not run mutations, it only documents them. (e) `e2e/live-fixture-server.ts` has no idle exit: if the worker dies before `afterAll`, the loopback server stays up; the port file has a fixed name in the tmp dir. |
+
+### Playwright config (`playwright.config.ts`)
+
+- **Existing projects unchanged.** The diff adds the `live` project, a port constant, a tmp port-file path and one entry, `live-source.spec.ts`, to `chromium`'s `testIgnore`. `journeys` (3101), the dev server (3100), Storybook (6007), workers 2 and retries are untouched. The full run kept the 343 other tests green.
+- **Load on the shared Mac.** One more `next start` (about 130 to 150 MB RSS, about 0 % CPU while idle) starts for every Playwright run, even one that never touches `live`; the one live test adds a short `tsx` loopback server and 34 requests. It runs inside the same wrapper slot with `--workers=2`. I measured no change in the run time (6.9 min). Acceptable.
+- **Ports.** 3102 is hard-coded with `reuseExistingServer: false`, so a busy 3102 fails the whole run (the same property 3101 already has); it was free before and after my run. The fixture server binds `127.0.0.1` on port 0 (a free port), so it cannot collide.
+- **Stopped by captured PID.** Playwright tears down its own `webServer` processes; the spec stops its fixture server by `child.pid` (SIGTERM, SIGKILL after 3 s) and removes the port file. After the run no process or listener was left on 3100 to 3102. Gap: W10a-8 e.
+- **Seam.** `NODE_OPTIONS=--require=…` reaches the whole process tree started by `npm run start` (npm and next); it only sets a `globalThis` key, harmless. The preload uses `redirect: 'manual'`, loopback only, no credentials.
+- **Weak assertion.** The `live` test cannot show rows (expired publication) and does not test the Roles page (W10a-1).
+
+### Checked and fine
+
+- Fixture path: `SNAPSHOT_SOURCE` default is fixture; `SOURCE_IS_FIXTURE` true by default; the 15,800 unit tests and 343 other e2e tests are green; an unset env and a typo (`liv`) behave as designed (typo goes live and fails closed).
+- Reader: hash over the DECOMPRESSED bytes (M1, M2 killed); zod once; generation and `cut_at` equal to the pointer's (M3, M3b killed); exact-origin allow-list, https only, no credentials, canonical URL (M4, M5 killed); size caps before and after gunzip (M6, M7c killed; a 100 MiB bomb is `too_large` in 5 ms); redirect never followed; `countFetch` once per fetch, its failure never fails a request (M11 killed); ten parallel cold requests fetch once; lazy packs only for the asked ids (M9 killed); missing pack: job unavailable, `/out` 503 (M16, M25 killed), never partial data; Redis readings both ways with the constant (M12 killed); memo 30 s (M13, M14 killed); expiry per member per request, also on a warm instance on the real server, never stale-while-revalidate (M18 killed); `noindex` for the unavailable Roles metadata (M21 killed).
+- AC-RD-8: no `ActiveRow.detail` (grep and test); AC-RD-12: no browser request to a Blob URL, no Blob URL and no `apply_url` in any page, RSC payload or API body.
+- No `next/*` and no network client in `lib/` or `components/`; nothing in `pipeline/`; lint has no hard-coded colour or size; the new visual state has a story and passes axe (no serious or critical).
+- Closed pages (410) and the proxy's async closed check work against the live source; the sitemap falls back to static paths when the core fails.
+
+### Verdict: BLOCKED
+
+Three musts under J117: **W10a-1** (the Roles routes import the sync page, so the main page is the error state on a healthy live source and the delayed and unavailable states cannot show), **W10a-2** (one request can read two generations), **W10a-3** (the full e2e is red on a timeout the new story made likelier). W10a-1 is the real defect and the reason the reader's good work is not visible: after it, the page should be re-probed on a real server (rows, delayed, unavailable, axe on both states). W10a-4 to W10a-8 go to the backlog.
+
+### Re-check (2026-12-26, after the one fix round)
+
+Read-only on code, no network except my own loopback servers (random free ports, stopped by PID). Probes ran on a real `next start` with `SNAPSHOT_SOURCE=live`, the repo's preload, and publications from the real packer with FRESH timestamps (cut 10 minutes old). The mutation ran in a scratch clone (deleted).
+
+| Command | Result |
+|---|---|
+| `npm run lint` / `typecheck` | exit 0, 0 warnings / exit 0 |
+| `npm test -- --maxWorkers=2` | 300 files, 15,804 passed, 1 skipped |
+| `npm run check:stories` / `build-storybook` | 50 of 50 / exit 0 |
+| `npm run e2e` (one run) | 345 passed, 0 failed (6.5 min), including `roles-list.spec.ts:411` and the `live` test |
+| `npm run test:db` (FULL) | 92 of 93 files, 1,983 of 1,985 tests, 1 skipped; only the known `pipeline/sources/cli.db.test.ts:95` failed |
+
+**(1) W10a-1 is gone.** `RolesPage` (the default export, `app/(roles)/RolesPage.tsx`) is now the async renderer; the only importers are `app/page.tsx`, `app/r/[bucket]/page.tsx` (both `await RolesPage(...)`), `app/page.test.tsx` and `tests/live-web.test.tsx`; no synchronous page remains. Healthy fresh publication: `/` (bucket all) 30 rows, `/` rewritten to `europe` (header `x-vercel-ip-country: DE`) 27 rows, to `north-america` (US) 4 rows, `/api/roles` 30 rows; no "Data delayed" on a healthy page. The e2e now asserts at least 5 row links, the title text, and the absence of the error and delayed texts, on a publication stamped 5 minutes ago. **Mutation:** I made the page ignore `opened.source` in a clone and ran the `live` project: it FAILS at `live-source.spec.ts:72` (no row link). Good.
+
+**(2) W10a-2 holds.** `app/requestSnapshot.ts` wraps `openRequestSnapshot` in `React.cache`; metadata, page, `/api/roles`, `/out`, `/job-closed`, the peek and the sitemap use it. Probe: a loopback pointer that alternates between a healthy publication and one whose core is missing, 12 concurrent clients for 100 s (16,099 requests, 4 pointer switches): 0 responses where the metadata (`robots`) disagreed with the body (rows), and both generations were served, so nothing sticks across requests. `/api/roles` polled every second for 75 s alternated ready, unavailable, ready at the memo boundaries (`React.cache` outside a render does not memoize across requests). The proxy opens its own snapshot only for the closed-job rewrite. It cannot show a closed or expired job as open: the page applies expiry with its own request clock and snapshot, the `/job-closed` route re-verifies and redirects when the job is not closed (W4b-5), and a stale "not closed" answer at worst renders the closed page with 200 instead of 410.
+
+**(3) W10a-3.** `test.setTimeout(90_000)` is inside that one test only (`e2e/roles-list.spec.ts:~414`); it passed in the full run.
+
+**(4) J165 and W10a-4, real server, fresh pointer:**
+
+| Scenario | `/` | `/api/roles` | job | `/out` | `/companies` |
+|---|---|---|---|---|---|
+| core 404 (cut 10 min) | 200 `noindex`, "Data delayed, last update …" from the pointer's `cut_at`, "Roles can't be confirmed right now", no rows, no count | `unavailable`, `delayed:true`, `cutAt` set | unavailable, `noindex` | 503 | `noindex` |
+| core wrong hash | same | same | same | 503 | `noindex` |
+| core 404, cut 9 h old | same, with the old time | same | same | 503 | `noindex` |
+| pointer 500, no pointer ever | 200 `noindex`, generic "We couldn't load roles", no list | `unavailable`, `delayed:false`, `cutAt` null | unavailable | 503 | `noindex` |
+| pack 404 | rows | ready 30 | unavailable `noindex` | 503 | indexable |
+
+**(5) No new hole found.** No delayed banner on a healthy page; no cross-request snapshot sharing (above); the old synchronous path is gone; `/out` and the job page stay 503 and unavailable; apply and Blob URLs still absent from page bodies. Two observations, not musts: (a) a core that LOADS but whose members are all expired with a cut over 6 h old renders the existing delayed-empty state with the header count "0" and an indexable page (the W3 AC-F7 behaviour, not part of this row; backlog); (b) W10a-6 to W10a-8 stay in the backlog as agreed.
+
+**Verdict: ACCEPTED.** W10a-1, W10a-2, W10a-3, W10a-4 and W10a-5 are fixed and verified on a real server; no must remains under J117.
+
+## Row W10a (Lead acceptance, 2026-12-26)
+
+Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-w10a.md`): BLOCKED on three musts; ONE fix round (`docs/briefs/fix-row-w10a.md`); re-check by the same Sonnet thread (`docs/briefs/recheck-row-w10a.md`): ACCEPTED with no must. Gates: lint, typecheck, 15,804 unit tests, `check:stories`, `build-storybook`, e2e 345 passed, `test:db` green but the known clock test. The Checker ran a real `next start` against a fresh publication: 30 rows on `/`, 27 and 4 behind the region rewrite, 16,099 requests with 0 metadata/body disagreements. Shoulds in backlog 267; J165.

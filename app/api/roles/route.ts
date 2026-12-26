@@ -11,8 +11,9 @@ import {
 import { TAXONOMY } from '@/lib/taxonomy';
 import { requestNow } from '@/lib/data';
 import { createRolesState } from '@/lib/roles-page/controller';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
 import { loadRolesView } from '@/lib/roles-page/empty';
-import { regionFromBucket } from '@/lib/roles-page/load';
+import { loadUnavailableView, regionFromBucket } from '@/lib/roles-page/load';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,10 +148,18 @@ export async function GET(request: Request): Promise<Response> {
     regionFromLocation: bucketRegion ?? undefined,
   });
   const serverNow = requestNow().toISOString();
-  const view = loadRolesView(state, {
-    now: serverNow,
-    regionBucket: bucketRegion,
-    taxonomy: TAXONOMY,
-  });
+  const opened = await getRequestSnapshot();
+  const view = opened.ok
+    ? loadRolesView(state, {
+        now: serverNow,
+        regionBucket: bucketRegion,
+        taxonomy: TAXONOMY,
+        source: opened.source,
+      })
+    : loadUnavailableView({
+        now: serverNow,
+        cutAt: opened.cutAt,
+        taxonomy: TAXONOMY,
+      });
   return jsonResponse(view, 200);
 }

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { getJob, requestNow } from '@/lib/data';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
+import { jobDetailIds } from '@/lib/data/snapshot/request';
 import {
   allRolesHrefForField,
   canonicalJobPath,
@@ -10,7 +12,7 @@ import {
   toJobFacts,
 } from '@/lib/job-page';
 import JobPageClient from './JobPageClient';
-import { jobMetadata } from './metadata';
+import { jobMetadataForRequest } from './metadata';
 import { renderNonOpen } from './renderNonOpen';
 import type { SearchQueryInput } from '@/lib/job-page/slug';
 
@@ -27,7 +29,7 @@ export async function generateMetadata({
   params,
 }: Pick<JobPageProps, 'params'>): Promise<Metadata> {
   const { idslug } = await params;
-  return jobMetadata({ idslug });
+  return jobMetadataForRequest({ idslug });
 }
 
 export default async function Page({ params, searchParams }: JobPageProps) {
@@ -36,7 +38,15 @@ export default async function Page({ params, searchParams }: JobPageProps) {
   if (!parsed) notFound();
 
   const now = requestNow().toISOString();
-  const result = getJob(parsed.id, { now });
+  const opened = await getRequestSnapshot();
+  if (!opened.ok) {
+    return renderNonOpen(
+      { status: 'error', message: opened.error.message },
+      { now },
+    );
+  }
+  await opened.ensureDetails(jobDetailIds(opened.source, parsed.id));
+  const result = getJob(parsed.id, { now, source: opened.source });
   if (result.status !== 'ok') return renderNonOpen(result, { now });
 
   const { job } = result.data;

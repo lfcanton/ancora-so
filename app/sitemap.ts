@@ -1,5 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { getResults, requestNow, type ReadOptions } from '@/lib/data';
+import { isFixtureSource } from '@/lib/data/snapshot/adapters';
+import { getRequestSnapshot } from '@/app/requestSnapshot';
 import { canonicalJobPath } from '@/lib/job-page/slug';
 import { absoluteUrl } from '@/lib/site';
 
@@ -76,5 +78,12 @@ export function buildSitemap(
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return buildSitemap({ now: requestNow().toISOString() });
+  const now = requestNow().toISOString();
+  if (isFixtureSource()) return buildSitemap({ now });
+  // Next awaits an async sitemap return; the fixture path stays synchronous.
+  return getRequestSnapshot().then((opened) =>
+    opened.ok
+      ? buildSitemap({ now, source: opened.source })
+      : STATIC_PATHS.map((path) => ({ url: absoluteUrl(path) })),
+  ) as unknown as MetadataRoute.Sitemap;
 }

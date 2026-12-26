@@ -64,6 +64,33 @@ function isoNow(now: Parameters<typeof toMillis>[0]): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
 }
 
+/**
+ * The unavailable/delayed state for a request whose snapshot core could not
+ * load (AC-RD-9, J165). Whenever a pointer was read (fresh or old) the state
+ * is the DELAYED state, labelled from the pointer's `cut_at`, with no rows and
+ * blank totals (the UI hides the list and shows no zero count); only when no
+ * pointer was ever read is it the generic unavailable state. Metadata marks
+ * it noindex.
+ */
+export function loadUnavailableView(options: {
+  now: Parameters<typeof toMillis>[0];
+  cutAt?: string | null;
+  taxonomy?: Taxonomy;
+}): RolesViewModel {
+  const taxonomy = options.taxonomy ?? TAXONOMY;
+  const serverNow = isoNow(options.now);
+  const cutAt =
+    typeof options.cutAt === 'string' && Number.isFinite(Date.parse(options.cutAt))
+      ? options.cutAt
+      : null;
+  return {
+    ...baseView('unavailable', taxonomy, serverNow),
+    // J165: a read pointer pins the delayed state regardless of the cut age.
+    delayed: cutAt !== null,
+    cutAt,
+  };
+}
+
 function baseView(
   status: RolesViewStatus,
   taxonomy: Taxonomy,

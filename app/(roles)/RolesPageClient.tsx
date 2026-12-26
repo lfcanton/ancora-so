@@ -437,22 +437,36 @@ export function RolesPageClient({
   const loading = pending && (loadingVisible || pendingAfterError);
   const copy = useMemo(() => scopeCopy(state.scope), [state.scope]);
   const effectiveRegion = effectiveRegionFor(state, regionBucket);
+  // A delayed core failure (AC-RD-9): the pointer is known and its cut time
+  // is over 6 h old, so render the delayed state with no list and no zero
+  // count (blank totals are hidden). A fresh unavailable snapshot keeps the
+  // existing error state with blank totals.
+  const delayedUnavailable =
+    !failed &&
+    currentView.status === 'unavailable' &&
+    currentView.delayed;
   const isErrorState =
     failed ||
     currentView.status === 'error' ||
+    (currentView.status === 'unavailable' && !delayedUnavailable);
+  const blankNumbers =
+    pending ||
+    failed ||
+    currentView.status === 'error' ||
     currentView.status === 'unavailable';
-  const blankNumbers = pending || isErrorState;
   const shown = pendingNumbers(view, blankNumbers);
   const filterStatus: FilterStatus = pending
     ? 'loading'
-    : isErrorState
+    : failed ||
+        currentView.status === 'error' ||
+        currentView.status === 'unavailable'
       ? 'failed'
       : 'ready';
   const listStatus: 'ready' | 'empty' | 'error' | 'loading' = loading
     ? 'loading'
     : isErrorState
       ? 'error'
-      : currentView.status === 'empty'
+      : currentView.status === 'empty' || delayedUnavailable
         ? 'empty'
         : 'ready';
 
@@ -717,6 +731,12 @@ export function RolesPageClient({
     const label = hydrated
       ? cutAtViewerLabel(view.cutAt)
       : cutAtFallbackLabel(view.cutAt);
+    if (view.status === 'unavailable' && view.delayed) {
+      announce(
+        `${ROLES_DELAYED_EMPTY_TITLE}. ${delayedNotice(label)}.`,
+      );
+      return;
+    }
     if (view.status === 'error' || view.status === 'unavailable') {
       announce(ROLES_LIVE_ERROR);
       return;

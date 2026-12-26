@@ -32,22 +32,26 @@ vi.mock('next/link', () => ({
   ),
 }));
 
+async function renderRoles(
+  props: Parameters<typeof RolesPage>[0],
+): Promise<string> {
+  return renderToStaticMarkup(await RolesPage(props));
+}
+
 describe('roles page server renderer', () => {
-  test('resolves the bucket default region and renders the full list in SSR HTML with no relative checked age', () => {
-    const html = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{}}
-        pathname="/"
-        regionBucket="europe"
-        now={FIXTURE_NOW}
-      />,
-    );
+  test('resolves the bucket default region and renders the full list in SSR HTML with no relative checked age', async () => {
+    const html = await renderRoles({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: 'europe',
+      now: FIXTURE_NOW,
+    });
     expect(html).toContain('data-region-bucket="Europe"');
     expect(html).toContain('Senior Product Designer');
     expect(html).not.toMatch(/(?:checked\s+)?\d+\s+(?:min|h|d)\s+ago/i);
   });
 
-  test('SSR delayed prints the neutral UTC cut time and keeps the rows', () => {
+  test('SSR delayed prints the neutral UTC cut time and keeps the rows', async () => {
     const cutAt = new Date(
       Date.parse(FIXTURE_NOW) - 7 * 60 * 60 * 1000,
     ).toISOString();
@@ -55,22 +59,20 @@ describe('roles page server renderer', () => {
       ...FIXTURE_SOURCE,
       manifest: { ...FIXTURE_SOURCE.manifest, cut_at: cutAt },
     };
-    const html = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{}}
-        pathname="/"
-        regionBucket="europe"
-        now={FIXTURE_NOW}
-        source={delayedSource}
-      />,
-    );
+    const html = await renderRoles({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: 'europe',
+      now: FIXTURE_NOW,
+      source: delayedSource,
+    });
     expect(html).toContain('data-roles-delayed=""');
     expect(html).toContain('Data delayed, last update Dec 20, 05:00 UTC');
     expect(html).not.toMatch(/\b\d+\s+(?:min|h|d)\s+ago\b/);
     expect(html).toContain('data-row-link=""');
   });
 
-  test('SSR delayed-empty uses its own state, never the no-match line', () => {
+  test('SSR delayed-empty uses its own state, never the no-match line', async () => {
     const cutAt = new Date(
       Date.parse(FIXTURE_NOW) - 7 * 60 * 60 * 1000,
     ).toISOString();
@@ -81,15 +83,13 @@ describe('roles page server renderer', () => {
     const later = new Date(
       Date.parse(FIXTURE_NOW) + 24 * 60 * 60 * 1000,
     ).toISOString();
-    const html = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{}}
-        pathname="/"
-        regionBucket="europe"
-        now={later}
-        source={delayedSource}
-      />,
-    );
+    const html = await renderRoles({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: 'europe',
+      now: later,
+      source: delayedSource,
+    });
     const htmlText = html.replace(/&#x27;/g, "'");
     expect(htmlText).toContain(ROLES_DELAYED_EMPTY_TITLE);
     expect(htmlText).toContain('Data delayed, last update Dec 20, 05:00 UTC.');
@@ -98,20 +98,18 @@ describe('roles page server renderer', () => {
     expect(html).not.toContain('data-row-link');
   });
 
-  test('SSR error from loadResults renders the error state with no partial list', () => {
+  test('SSR error from loadResults renders the error state with no partial list', async () => {
     const brokenSource: SnapshotSource = {
       ...FIXTURE_SOURCE,
       manifest: { ...FIXTURE_SOURCE.manifest, taxonomy_revision: 'broken' },
     };
-    const html = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{}}
-        pathname="/"
-        regionBucket="europe"
-        now={FIXTURE_NOW}
-        source={brokenSource}
-      />,
-    );
+    const html = await renderRoles({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: 'europe',
+      now: FIXTURE_NOW,
+      source: brokenSource,
+    });
     expect(html.replace(/&#x27;/g, "'")).toContain(ROLES_ERROR_TITLE);
     expect(html).toContain('Try again');
     expect(html).not.toContain('data-row-link');
@@ -119,7 +117,7 @@ describe('roles page server renderer', () => {
     expect(html).not.toContain('No roles match');
   });
 
-  test('SSR drops a row whose expires_at has passed at request time', () => {
+  test('SSR drops a row whose expires_at has passed at request time', async () => {
     const baseMs = Date.parse(FIXTURE_NOW);
     const active = FIXTURE_SOURCE.results.rows
       .map((row) => ({
@@ -132,23 +130,19 @@ describe('roles page server renderer', () => {
       .sort((a, b) => a.expiresAt - b.expiresAt);
     const first = active[0];
     const href = `href="${first.row.href}"`;
-    const before = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{ q: first.row.title }}
-        pathname="/"
-        regionBucket="europe"
-        now={FIXTURE_NOW}
-      />,
-    );
+    const before = await renderRoles({
+      searchParams: { q: first.row.title },
+      pathname: '/',
+      regionBucket: 'europe',
+      now: FIXTURE_NOW,
+    });
     expect(before).toContain(href);
-    const after = renderToStaticMarkup(
-      <RolesPage
-        searchParams={{ q: first.row.title }}
-        pathname="/"
-        regionBucket="europe"
-        now={new Date(first.expiresAt + 1000).toISOString()}
-      />,
-    );
+    const after = await renderRoles({
+      searchParams: { q: first.row.title },
+      pathname: '/',
+      regionBucket: 'europe',
+      now: new Date(first.expiresAt + 1000).toISOString(),
+    });
     expect(after).not.toContain(href);
   });
 
