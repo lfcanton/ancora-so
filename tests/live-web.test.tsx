@@ -118,6 +118,13 @@ function fixtureReceipt(id: string): { verified_at: string; expires_at: string }
   );
 }
 
+function rolesListHeading(html: string): string {
+  const headings = [
+    ...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g),
+  ].map((match) => match[1].replace(/<[^>]+>/g, ''));
+  return headings.find((heading) => heading.startsWith('Roles')) ?? '';
+}
+
 function jobSlug(id: string): string {
   const row = FIXTURE_SOURCE.results.rows.find((item) => item.id === id);
   if (!row) throw new Error(`no fixture row ${id}`);
@@ -455,6 +462,116 @@ describe('row W10a: live source through the whole web matrix', () => {
       regionBucket: null,
     });
     expect(meta.robots).toBeUndefined();
+  });
+
+  test('AC-RD-7/AC-RD-11 pointer older than 6 h with a loadable core: banner, list still shown, expiry still applied', async () => {
+    const oldCut = new Date(
+      Date.parse(FIXTURE_NOW) - 7 * 60 * 60 * 1000,
+    ).toISOString();
+    const laterNow = new Date(
+      Date.parse(FIXTURE_NOW) + 60 * 60 * 1000,
+    ).toISOString();
+    const oldPublication = buildFixtureLivePublication({ cutAt: oldCut });
+    const live = installLive({ publication: oldPublication, clockIso: laterNow });
+    vi.setSystemTime(new Date(laterNow));
+
+    const opened = await openRequestSnapshot();
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+    const before = getResults(
+      {},
+      { now: FIXTURE_NOW, source: opened.source },
+    );
+    const expected = getResults(
+      {},
+      { now: laterNow, source: opened.source },
+    );
+    expect(before.status).toBe('ok');
+    expect(expected.status).toBe('ok');
+    if (before.status !== 'ok' || expected.status !== 'ok') return;
+    const beforeIds = before.data.rows.map((row) => row.id);
+    const expectedIds = expected.data.rows.map((row) => row.id);
+    expect(expectedIds.length).toBeGreaterThan(0);
+    expect(expectedIds.length).toBeLessThan(beforeIds.length);
+    const droppedIds = beforeIds.filter((id) => !expectedIds.includes(id));
+    expect(droppedIds.length).toBeGreaterThan(0);
+    expect(droppedIds).toContain('p5');
+
+    const html = await renderRoles(laterNow);
+    expect(html).toContain('data-roles-delayed');
+    expect(html).toContain('Data delayed, last update');
+    expect(html).toContain('data-row-link');
+    for (const id of droppedIds) {
+      const row = FIXTURE_SOURCE.results.rows.find((item) => item.id === id);
+      expect(row, id).toBeDefined();
+      expect(html, id).not.toContain(`href="${row!.href}"`);
+    }
+    for (const id of expectedIds) {
+      const row = FIXTURE_SOURCE.results.rows.find((item) => item.id === id);
+      expect(row, id).toBeDefined();
+      expect(html, id).toContain(`href="${row!.href}"`);
+    }
+    expect(rolesListHeading(html)).toMatch(
+      new RegExp(`^Roles\\s*${expectedIds.length}$`),
+    );
+    expect(
+      live.blobs.fetches.filter(
+        (call) => call.url === oldPublication.pointer.core.url,
+      ),
+    ).toHaveLength(1);
+    const meta = await rolesMetadataForRequest({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: null,
+    });
+    expect(meta.robots).toBeUndefined();
+  });
+
+  test('AC-RD-7/AC-RD-9 expired-everything core: delayed empty state that says why, no list, no zero count, noindex', async () => {
+    const laterNow = new Date(
+      Date.parse(FIXTURE_NOW) + 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const live = installLive({ clockIso: laterNow });
+    vi.setSystemTime(new Date(laterNow));
+
+    const opened = await openRequestSnapshot();
+    expect(opened.ok).toBe(true);
+    if (opened.ok) {
+      const results = getResults(
+        {},
+        { now: laterNow, source: opened.source },
+      );
+      expect(results.status).toBe('ok');
+      if (results.status === 'ok') expect(results.data.rows).toEqual([]);
+    }
+
+    const html = await renderRoles(laterNow);
+    expect(html).toContain(ROLES_DELAYED_EMPTY_TITLE);
+    expect(html).toContain('Data delayed, last update');
+    expect(html).not.toContain(ROLES_ERROR_TITLE);
+    expect(html).not.toContain('No roles match');
+    expect(html).not.toContain('Widest filter to drop');
+    expect(html).not.toContain('data-row-link');
+    expect(html).not.toMatch(/0 roles/i);
+    expect(rolesListHeading(html)).toBe('Roles');
+    expect(rolesListHeading(html)).not.toMatch(/\d/);
+
+    const api = await rolesGet(new Request('http://localhost/api/roles'));
+    expect(api.status).toBe(200);
+    const body = await api.json();
+    expect(body.status).toBe('empty');
+    expect(body.delayed).toBe(true);
+    expect(body.rows).toEqual([]);
+
+    const meta = await rolesMetadataForRequest({
+      searchParams: {},
+      pathname: '/',
+      regionBucket: null,
+    });
+    expect(meta.robots).toEqual({ index: false });
+    expect(
+      live.blobs.fetches.filter((call) => call.url === CORE_URL).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   test('AC-RD-3 a missing detail pack makes the job page unavailable and /out answer 503 while roles still loads', async () => {

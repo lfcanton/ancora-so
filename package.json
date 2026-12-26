@@ -27,6 +27,7 @@
     "board": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/board.ts",
     "seed:boards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/import-seed.ts",
     "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report.ts",
+    "publish": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/publish.ts",
     "freshness": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/freshness.ts",
     "plan:shards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/plan-shards.ts",
     "gold:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/gold-check.ts",
@@ -39,6 +40,7 @@
   "dependencies": {
     "@fontsource/inter": "5.3.2",
     "@fontsource/montserrat": "5.3.1",
+    "@vercel/blob": "2.9.0",
     "drizzle-orm": "0.45.4",
     "lucide-react": "1.94.0",
     "next": "16.5.3",

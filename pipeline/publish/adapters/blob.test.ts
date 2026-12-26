@@ -1,0 +1,318 @@
+// Row D14b-5: the `@vercel/blob` adapter over a mocked SDK (AC-PUB-24, AC-PUB-26, backlog 265 e). The real SDK cannot be called in this row: every behaviour here is a table
+// against the mocked functions, and real SDK/API behaviour stays unproven until staging.
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+
+const sdk = vi.hoisted(() => ({
+  put: vi.fn(),
+  del: vi.fn(),
+  list: vi.fn(),
+  head: vi.fn(),
+}));
+
+vi.mock('@vercel/blob', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vercel/blob')>();
+  return { ...actual, put: sdk.put, del: sdk.del, list: sdk.list, head: sdk.head };
+});
+
+import {
+  BlobAccessError,
+  BlobContentTypeNotAllowedError,
+  BlobFileTooLargeError,
+  BlobNotFoundError,
+  BlobPathnameMismatchError,
+  BlobPreconditionFailedError,
+  BlobRequestAbortedError,
+  BlobServiceNotAvailable,
+  BlobServiceRateLimited,
+  BlobStoreNotFoundError,
+  BlobStoreSuspendedError,
+  BlobUnknownError,
+} from '@vercel/blob';
+import { BlobPortError, PUT_OPTIONS } from '../ports.ts';
+import {
+  blobPublicOriginFromToken,
+  blobStoreIdFromToken,
+  blobUrlOf,
+  classifyBlobError,
+  createBlobAdapter,
+  type BlobAdapterOptions,
+} from './blob.ts';
+
+const TOKEN = 'vercel_blob_rw_TESTSTORE0123456789_SUPERSECRETTOKEN987654321';
+const ORIGIN = 'https://TESTSTORE0123456789.public.blob.vercel-storage.com';
+const HASH = 'a'.repeat(64);
+const CORE_PATH = `s/v1/core/${HASH}.json.gz`;
+const BYTES = new Uint8Array([31, 139, 8, 0, 1, 2, 3]);
+
+beforeEach(() => {
+  sdk.put.mockReset();
+  sdk.del.mockReset();
+  sdk.list.mockReset();
+  sdk.head.mockReset();
+});
+
+function adapter(options: Partial<BlobAdapterOptions> = {}) {
+  return createBlobAdapter({ token: TOKEN, ...options });
+}
+
+function sdkError(error: Error, message?: string): Error {
+  if (message !== undefined) error.message = message;
+  return error;
+}
+
+describe('AC-PUB-24: the put options are exactly the design\'s and no multipart', () => {
+  test('put sends public, no random suffix, no overwrite, application/gzip, one year cache, token, and nothing else', async () => {
+    sdk.put.mockResolvedValue({ url: `${ORIGIN}/${CORE_PATH}`, pathname: CORE_PATH });
+    const result = await adapter().put(CORE_PATH, BYTES, PUT_OPTIONS);
+    expect(result).toEqual({ status: 'created', url: `${ORIGIN}/${CORE_PATH}` });
+    expect(sdk.put).toHaveBeenCalledTimes(1);
+    const [pathArg, bodyArg, optionsArg] = sdk.put.mock.calls[0] as [string, Buffer, Record<string, unknown>];
+    expect(pathArg).toBe(CORE_PATH);
+    expect(Buffer.from(bodyArg)).toEqual(Buffer.from(BYTES));
+    expect(optionsArg).toEqual({
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: false,
+      contentType: 'application/gzip',
+      cacheControlMaxAge: 31_536_000,
+      token: TOKEN,
+    });
+    expect(Object.keys(optionsArg).sort()).toEqual(['access', 'addRandomSuffix', 'allowOverwrite', 'cacheControlMaxAge', 'contentType', 'token']);
+    expect('multipart' in optionsArg).toBe(false);
+    expect(sdk.put.mock.calls[0]?.[2]).not.toHaveProperty('multipart');
+  });
+
+  test('the options passed from PUT_OPTIONS are forwarded exactly (no defaults from the SDK)', async () => {
+    sdk.put.mockResolvedValue({ url: `${ORIGIN}/${CORE_PATH}` });
+    await adapter().put(CORE_PATH, BYTES, { ...PUT_OPTIONS });
+    expect(sdk.put.mock.calls[0]?.[2]).toMatchObject(PUT_OPTIONS);
+  });
+
+  test('blobUrlOf derives the same public origin the SDK uses from the token store id', () => {
+    expect(blobStoreIdFromToken(TOKEN)).toBe('TESTSTORE0123456789');
+    expect(blobPublicOriginFromToken(TOKEN)).toBe(ORIGIN);
+    expect(blobUrlOf(TOKEN)(CORE_PATH)).toBe(`${ORIGIN}/${CORE_PATH}`);
+    for (const bad of ['', 'not-a-token', 'vercel_blob_rw__secret', 'vercel_blob_test']) {
+      let message = '';
+      try {
+        blobStoreIdFromToken(bad);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/malformed/);
+      expect(message).not.toContain('secret');
+    }
+  });
+});
+
+describe('SDK error mapping (never exists from an unrecognised error)', () => {
+  const cases: { readonly name: string; readonly error: () => Error; readonly kind: 'quota' | 'transient' | 'refused' }[] = [
+    { name: 'BlobStoreSuspendedError (store over the limit)', error: () => new BlobStoreSuspendedError(), kind: 'quota' },
+    { name: 'BlobServiceNotAvailable', error: () => new BlobServiceNotAvailable(), kind: 'transient' },
+    { name: 'BlobServiceRateLimited', error: () => new BlobServiceRateLimited(30), kind: 'transient' },
+    { name: 'BlobRequestAbortedError', error: () => new BlobRequestAbortedError(), kind: 'transient' },
+    { name: 'network TypeError', error: () => new TypeError('fetch failed'), kind: 'transient' },
+    { name: 'BlobUnknownError', error: () => new BlobUnknownError(), kind: 'refused' },
+    { name: 'BlobAccessError', error: () => new BlobAccessError(), kind: 'refused' },
+    { name: 'BlobContentTypeNotAllowedError', error: () => new BlobContentTypeNotAllowedError('text/plain'), kind: 'refused' },
+    { name: 'BlobFileTooLargeError', error: () => new BlobFileTooLargeError('too big'), kind: 'refused' },
+    { name: 'BlobPathnameMismatchError', error: () => new BlobPathnameMismatchError('x'), kind: 'refused' },
+    { name: 'BlobStoreNotFoundError', error: () => new BlobStoreNotFoundError(), kind: 'refused' },
+    { name: 'BlobPreconditionFailedError', error: () => new BlobPreconditionFailedError(), kind: 'refused' },
+    { name: 'BlobNotFoundError', error: () => new BlobNotFoundError(), kind: 'refused' },
+    { name: 'a plain Error', error: () => new Error('boom'), kind: 'refused' },
+  ];
+
+  test.each(cases)('put with $name -> $kind', async ({ error, kind }) => {
+    sdk.put.mockRejectedValue(error());
+    await expect(adapter().put('plain/file.json', BYTES, PUT_OPTIONS)).rejects.toMatchObject({ name: 'BlobPortError', kind });
+    expect(sdk.head).not.toHaveBeenCalled();
+    expect(classifyBlobError(error())).toBe(kind);
+  });
+
+  test.each(cases)('del with $name -> $kind', async ({ error, kind }) => {
+    sdk.del.mockRejectedValue(error());
+    await expect(adapter().del(['plain/file.json'])).rejects.toMatchObject({ name: 'BlobPortError', kind });
+  });
+
+  test.each(cases)('list with $name -> $kind', async ({ error, kind }) => {
+    sdk.list.mockRejectedValue(error());
+    await expect(adapter().list('s/v1/', null)).rejects.toMatchObject({ name: 'BlobPortError', kind });
+  });
+
+  test('a thrown non-Error value is refused, never exists', async () => {
+    sdk.put.mockRejectedValue('a string');
+    await expect(adapter().put('plain/file.json', BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'refused' });
+  });
+});
+
+describe('backlog 265 e: a refused put of a content-addressed path is confirmed with head (expected size only)', () => {
+  test('refused put + head of the expected size -> BlobPortError exists; head is recorded before and finished after', async () => {
+    const order: string[] = [];
+    const recorder = {
+      async begin(path: string): Promise<number> {
+        order.push(`begin:${path}`);
+        return 41;
+      },
+      async end(id: number, outcome: 'ok' | 'failed'): Promise<void> {
+        order.push(`end:${id}:${outcome}`);
+      },
+    };
+    sdk.put.mockRejectedValue(new BlobUnknownError());
+    sdk.head.mockImplementation(async (path: string) => {
+      order.push(`head:${path}`);
+      return { pathname: path, size: BYTES.byteLength };
+    });
+    await expect(adapter({ recordHead: recorder }).put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'exists' });
+    expect(sdk.head).toHaveBeenCalledTimes(1);
+    expect(sdk.head).toHaveBeenCalledWith(CORE_PATH, { token: TOKEN });
+    expect(order).toEqual([`begin:${CORE_PATH}`, `head:${CORE_PATH}`, 'end:41:ok']);
+  });
+
+  test('refused put + head of a different size -> refused, never exists', async () => {
+    sdk.put.mockRejectedValue(new Error('refused by the service'));
+    sdk.head.mockResolvedValue({ size: BYTES.byteLength + 1 });
+    await expect(adapter().put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'refused' });
+    expect(sdk.head).toHaveBeenCalledTimes(1);
+  });
+
+  test('refused put + head says missing -> refused; the head row is finished failed', async () => {
+    const finish: [number, string][] = [];
+    const recorder = {
+      async begin(): Promise<number> {
+        return 9;
+      },
+      async end(id: number, outcome: 'ok' | 'failed'): Promise<void> {
+        finish.push([id, outcome]);
+      },
+    };
+    sdk.put.mockRejectedValue(new Error('refused'));
+    sdk.head.mockRejectedValue(new BlobNotFoundError());
+    await expect(adapter({ recordHead: recorder }).put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'refused' });
+    expect(finish).toEqual([[9, 'failed']]);
+  });
+
+  test('refused put + head quota -> quota; head transient -> transient', async () => {
+    sdk.put.mockRejectedValue(new Error('refused'));
+    sdk.head.mockRejectedValueOnce(new BlobStoreSuspendedError());
+    await expect(adapter().put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'quota' });
+    sdk.head.mockRejectedValueOnce(new BlobServiceNotAvailable());
+    await expect(adapter().put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'transient' });
+  });
+
+  test('a quota or transient put error is never confirmed with head (quota stops every Blob call)', async () => {
+    sdk.put.mockRejectedValueOnce(new BlobStoreSuspendedError());
+    await expect(adapter().put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'quota' });
+    sdk.put.mockRejectedValueOnce(new BlobServiceNotAvailable());
+    await expect(adapter().put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'transient' });
+    expect(sdk.head).not.toHaveBeenCalled();
+  });
+
+  test('a refused put of a non-content-addressed path never calls head', async () => {
+    sdk.put.mockRejectedValue(new BlobUnknownError());
+    await expect(adapter().put('g1/manifest.candidate.json', BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'refused' });
+    expect(sdk.head).not.toHaveBeenCalled();
+  });
+
+  test('the optional exists seam answers true/false from one head', async () => {
+    sdk.head.mockResolvedValueOnce({ size: 3 });
+    await expect(adapter().exists(CORE_PATH)).resolves.toBe(true);
+    sdk.head.mockRejectedValueOnce(new BlobNotFoundError());
+    await expect(adapter().exists(CORE_PATH)).resolves.toBe(false);
+    sdk.head.mockRejectedValueOnce(new BlobStoreSuspendedError());
+    await expect(adapter().exists(CORE_PATH)).rejects.toMatchObject({ kind: 'quota' });
+  });
+});
+
+describe('del and list', () => {
+  test('del batches in calls of at most 100 URLs', async () => {
+    sdk.del.mockResolvedValue(undefined);
+    const paths = Array.from({ length: 250 }, (_, index) => `s/v1/pack/${String(index).padStart(64, '0')}.json.gz`);
+    await adapter().del(paths);
+    expect(sdk.del).toHaveBeenCalledTimes(3);
+    expect((sdk.del.mock.calls[0]?.[0] as string[]).length).toBe(100);
+    expect((sdk.del.mock.calls[1]?.[0] as string[]).length).toBe(100);
+    expect((sdk.del.mock.calls[2]?.[0] as string[]).length).toBe(50);
+    expect(sdk.del.mock.calls.every((call) => call[1] !== null && typeof call[1] === 'object')).toBe(true);
+    expect((sdk.del.mock.calls[0]?.[1] as Record<string, unknown>).token).toBe(TOKEN);
+  });
+
+  test('del with no paths makes no SDK call', async () => {
+    await adapter().del([]);
+    expect(sdk.del).not.toHaveBeenCalled();
+  });
+
+  test('list sends the prefix and cursor, omits cursor when null, and maps paths, sizes and the next cursor', async () => {
+    sdk.list.mockResolvedValueOnce({
+      hasMore: true,
+      cursor: 'next-page',
+      blobs: [
+        { pathname: 's/v1/core/one.json.gz', size: 10 },
+        { pathname: 's/v1/pack/two.json.gz', size: 20 },
+      ],
+    });
+    const first = await adapter().list('s/v1/', null);
+    expect(sdk.list).toHaveBeenCalledWith({ prefix: 's/v1/', token: TOKEN });
+    expect(first).toEqual({ paths: ['s/v1/core/one.json.gz', 's/v1/pack/two.json.gz'], sizes: { 's/v1/core/one.json.gz': 10, 's/v1/pack/two.json.gz': 20 }, cursor: 'next-page' });
+
+    sdk.list.mockResolvedValueOnce({ hasMore: false, cursor: null, blobs: [] });
+    const second = await adapter().list('s/v1/', 'next-page');
+    expect(sdk.list).toHaveBeenLastCalledWith({ prefix: 's/v1/', cursor: 'next-page', token: TOKEN });
+    expect(second).toEqual({ paths: [], sizes: {}, cursor: null });
+  });
+
+  test('list with hasMore and no cursor is refused', async () => {
+    sdk.list.mockResolvedValue({ hasMore: true, cursor: null, blobs: [] });
+    await expect(adapter().list('s/v1/', null)).rejects.toMatchObject({ kind: 'refused' });
+  });
+});
+
+describe('AC-PUB-26: no adapter message carries the token', () => {
+  test('every thrown message from every SDK failure path has no token, URL credentials or raw SDK text', async () => {
+    const failures = [
+      () => sdkError(new BlobStoreSuspendedError(), `suspended ${TOKEN}`),
+      () => sdkError(new BlobServiceNotAvailable(), `unavailable ${TOKEN}`),
+      () => sdkError(new BlobServiceRateLimited(1), `limited ${TOKEN}`),
+      () => sdkError(new BlobRequestAbortedError(), `aborted ${TOKEN}`),
+      () => sdkError(new TypeError('fetch failed'), `network ${TOKEN}`),
+      () => sdkError(new BlobUnknownError(), `unknown ${TOKEN}`),
+      () => sdkError(new Error(`raw error ${TOKEN}`), `raw ${TOKEN}`),
+    ];
+    const messages: string[] = [];
+    for (const failure of failures) {
+      sdk.put.mockRejectedValueOnce(failure());
+      sdk.del.mockRejectedValueOnce(failure());
+      sdk.list.mockRejectedValueOnce(failure());
+      sdk.head.mockRejectedValueOnce(failure());
+      const blob = adapter();
+      for (const call of [
+        () => blob.put('plain/file.json', BYTES, PUT_OPTIONS),
+        () => blob.put(CORE_PATH, BYTES, PUT_OPTIONS),
+        () => blob.del(['x']),
+        () => blob.list('s/v1/', null),
+        () => blob.exists(CORE_PATH),
+      ]) {
+        try {
+          await call();
+        } catch (error) {
+          expect(error).toBeInstanceOf(Error);
+          const thrown = error as Error;
+          messages.push(`${thrown.name}: ${thrown.message}\n${thrown.stack ?? ''}\n${JSON.stringify(thrown)}`);
+        }
+      }
+    }
+    expect(messages.length).toBeGreaterThan(10);
+    for (const message of messages) {
+      expect(message).not.toContain(TOKEN);
+      expect(message).not.toContain('SUPERSECRETTOKEN');
+      expect(message).not.toContain('raw error');
+      expect(message).not.toContain('user:pw');
+      expect(message).not.toContain('https://');
+    }
+  });
+
+  test('BlobPortError produced by the adapter is only the fixed message for its kind', async () => {
+    sdk.put.mockRejectedValue(new Error(`secret ${TOKEN}`));
+    await expect(adapter().put('plain/file.json', BYTES, PUT_OPTIONS)).rejects.toThrow(new BlobPortError('refused', 'blob put refused'));
+  });
+});

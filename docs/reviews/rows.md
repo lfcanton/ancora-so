@@ -8991,3 +8991,90 @@ No must under J117. W10b-1 and W10b-2 go to the backlog as shoulds; W10b-3 is a 
 ## Row W10b (Lead acceptance, 2026-12-26)
 
 Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-w10b.md`) on a real `next start`: ACCEPTED with no musts (J117), no fix round. Gates: lint, typecheck, 15,834 unit tests, stories, e2e 345 passed, `test:db` green but the known clock test. 32 authentication attempts, 1,024/1,025-byte bodies, memo drop and the in-flight race proven on the real server; 17 of 18 mutations killed. Shoulds in backlog 268; J166.
+
+## Row D14b-5 (Checker, 2026-12-26)
+
+Fresh full check by Sonnet 5.5 of the Flash build (`docs/briefs/check-row-d14b-5.md`). Everything below was run by me. No real Blob, Upstash, Neon or other host was called: a scratch Postgres of my own (own PID, own data directory outside the repo, stopped at the end), my own loopback fake of the Upstash REST protocol, my own stub of the Blob SDK (a resolve hook that swaps `@vercel/blob` for a file-backed fake, real error classes kept), my own revalidate and Blob-origin loopback servers. Code was not edited.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, no warning printed |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 307 files, 15,968 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 have a story |
+| `npm run db:generate` | "No schema changes" (no drift) |
+| `npm run test:db` (full) | 93 of 94 files pass, 1,989 tests pass; the one failure is the known `pipeline/sources/cli.db.test.ts:95` clock test |
+| Real CLI, plain `node` child process, 939 real D10c postings (25 visible) | table below |
+| Real `next start` (copy of the repo outside it, `SNAPSHOT_SOURCE=live`) | below |
+| 24 mutations on a scratch copy (19 fast suite, 5 db suite, plus one retry) | below |
+| `package-lock.json` diff against `HEAD` | below |
+
+### Real-data results (CLI as a plain-node child, scratch DB loaded with the real corpus, own Upstash and Blob fakes)
+
+| Scenario | Exit | What I read |
+|---|---|---|
+| `--dry` (with all env set) | 0 | One JSON line, `dry_run`, g 1, planned core 1 + pack 1, window 0, governor `publish`. After it: sequence still `last_value 1, is_called false`, 0 generations, 0 blobs, 0 refs, 0 details, **0 `snapshot_sidecars`**, 0 `blob_ops`; zero Redis requests, zero SDK calls; only local files in `SNAPSHOT_DIR` |
+| First publish | 0 | `served`, g 1, `cas_path: eval`, 2 puts (pack, core), the EVAL script byte-equal to `casScript.ts` (my fake compares it), revalidated, retention ran (sweep and audit `ok`), 25 members |
+| Second run at once | 0 | g 2, only a new core uploaded (1 put), sweep `done_today`, audit `not_due` |
+| After a new posting (26 visible) | 0 | g 3, one core, no pack (the new detail goes in the core), 26 members |
+| After 25 h of ledger time (I moved `blob_ops`, blobs and generations back 25 h, and the Redis sweep marker) | 0 | g 5, sweep ran: 2 candidates, one `del` call of 2 paths, files gone from the store; `del` got the token and pathnames |
+| Redis answers `ERR unknown command 'EVAL'` | 0 | `served`, **`cas_path: fallback`** in the summary; Redis saw EVAL, HMGET, HSET; the next run did the same and moved the pointer forward |
+| Redis holds a pointer from the future (g 99), fallback mode | 7 | `redis_ahead`; the pointer in Redis was not touched |
+| Blob puts answer quota | 4 | `blob_quota`, one put tried, then nothing else; `blob_ops` has one `put quota` |
+| Refused put on an existing path, head confirms the size | 0 | `served`; ledger shows `head ok`, `put exists` |
+| Refused put, head says another size | 8 | `upload_failed`, `put_failed kind refused`, nothing accepted |
+| Refused put, head itself fails | 8 | `upload_failed` |
+| Revalidate server down | 0 | `revalidated: false`, stderr `revalidate_failed RevalidateAdapterError`, run still `served` |
+| Redis answers 500 to everything | 6 | `redis_unavailable`, 3 attempts per call, no secret in any line |
+| Window forced to 1,473 (degraded, served age under 3 h 50) | 0 | `budget_stop` / `cadence`, no upload, **exit 0** (a cadence wait is not red) |
+| Window forced to 1,608 | 3 | `budget_stop` / `hard_cap`, exit 3 |
+| Row lock on `snapshot_pointer` held by another session | 9 | `busy` / `fence`, files uploaded, nothing fenced |
+| SDK error text carrying the token and the store URL (put fails, head fails) | 8 | token in no stdout, no stderr; none in `blob_ops`, `snapshot_generations`, `snapshot_blobs`, `snapshot_pointer`, `snapshot_sidecars`, nor in any Redis value |
+| Remote host without `ALLOW_REMOTE_DB`; remote without TLS; `sslmode=disable`; `-pooler` host; `?host=` override; no `SNAPSHOT_DIR`; unknown flag `--audit`; missing token | 1 each | One safe line each; a planted password is never printed; nothing is connected to. `--dry` is refused the same way |
+
+The first line of every run is one JSON line only on stdout; every other line is on stderr. I grepped the planted fake values (Blob token, Redis token, revalidate secret, `postgres://`) in every stdout and stderr above: 0 hits.
+
+**Web read adapters on a real `next start`**, `SNAPSHOT_SOURCE=live`, a FRESH publication built by the CLI, own Upstash fake (read-only token) and own Blob origin (the `chk.public.blob.vercel-storage.com` host is mapped to a loopback server by a preload of mine, because the allow-list is https only):
+
+- `/api/roles` answers `ready` with 25 rows; the home page and `/companies` answer 200; `/jobs/579-…` answers 200 and the title carries the company. Redis saw only `HGET snapshot:current json` and `INCR blobget:{day}`, both with the read-only token.
+- The read-only token is refused on `INCR` (403 NOPERM in my fake): rows still render, status `ready`. A metric failure does not fail a request (AC-RD-5).
+- The Blob origin answers 302 to another loopback port: the page answers `unavailable` and that port got 0 hits (the redirect is never followed).
+- `SNAPSHOT_SOURCE` unset: the fixture renders and Redis gets 0 requests.
+
+**Dependency (`package-lock.json`).** `@vercel/blob@2.9.0` resolves from `https://registry.npmjs.org/…` with an integrity hash. The lockfile adds **25 packages** (1 SDK and 24 transitive), all from the registry with integrity, none with an install script: `@vercel/oidc`, `@vercel/cli-config` (with its own `zod@4.1.11` next to the root `zod@4.6.7`), `@vercel/cli-exec`, `execa`, `get-stream`, `human-signals`, `is-stream`, `merge-stream`, `mimic-fn`, `npm-run-path`, `onetime`, `signal-exit`, `strip-final-newline`, `jose`, `undici@6.29.2`, `async-retry`, `retry`, `is-buffer`, `is-node-process`, `throttleit`, `os-paths`, `xdg-app-paths`, `xdg-portable`. Surprising for a "put a file" SDK: an OIDC/CLI chain (`@vercel/cli-exec` + `execa` can spawn the `vercel` CLI) and `jose`, plus a second HTTP stack (`undici`). The adapter always passes the token, so the OIDC path is not used. Nothing else changed except six `"dev": true` flags dropped on `cross-spawn`, `isexe`, `path-key`, `shebang-command`, `shebang-regex` and `which`, which `execa` now pulls into production. Nothing in `app/`, `lib/` or `components/` imports the SDK. The release date (two weeks old) cannot be checked offline: **unverified**.
+
+**Mutations** (scratch copy outside the repo; fast suite = adapters, CLI table, web adapters, load test; db suite = `publishCli.db.test.ts`). Killed: `exists` without head (M01), head size not compared (M02), `del` batch 1000 (M03), `allowOverwrite: true` (M04), fallback writes when the compare refuses (M06), scripting never detected (M07), token inside the Redis error (M09), raw SDK error rethrown (M10), cadence wait exits 3 (M11), web Blob follows redirects (M12), web origin check dropped (M13), token not passed to `del` (M14), `retention: true` off (D1, db), `redis_ahead` exit 1 (M16), EVAL script altered (M17), request timeout removed (M19), dry run advances the sequence (D2, db), dry run writes sidecars through `put` (D3b, db). **Survived:** fallback compare reversed, `c < nc` (M05, also in the db suite D4), non-200 with a `{result}` body accepted (M08), equal cut and equal g in the fallback (M18), `publication: true` removed from `scripts/report.ts` (D5). One dry-run mutation (D3, only `putIfAbsent`) is equivalent: the builder writes sidecars through `put`.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-5-1 | should | `pipeline/publish/adapters/blob.ts`, SDK `node_modules/@vercel/blob/dist/chunk-VIBDXTF6.js:645-652` and `requestApi` | The real SDK retries inside itself: `VERCEL_BLOB_RETRIES` defaults to 10 on a network error, `service_unavailable`, `internal_server_error` or `unknown_error`. Every one of those calls is a Blob operation that never reaches `blob_ops`, so the governor's window undercounts exactly when Blob is unhealthy, and one `put` can block for minutes. My stub cannot show this (real SDK, unproven until staging). Set `VERCEL_BLOB_RETRIES` for the CLI (the publisher already retries) or write it in the runbook; decide before staging. |
+| D14b-5-2 | should | `pipeline/publish/adapters/redis.ts:165`, `redis.test.ts:106-121` | No test pins the fallback CAS for a Redis pointer with a strictly NEWER `cut_us` (the case "never backwards"), nor the equal cut and equal g boundary: reversing the compare (M05) passes the adapter, CLI and db suites. The code is right (my probe: older cut, same cut lower g, same cut same g all answer 0 and write nothing; a newer cut answers 1), so this is a test gap on the one place a pointer could move backwards, only reachable when `EVAL` is refused. Add the two rows to the table. |
+| D14b-5-3 | should | `tests/scripts-load.test.ts`, `scripts/publish.ts:269-306` | The plain-node load test starts `publish.ts` with an empty environment and an unknown flag, so it exits at the argument guard BEFORE `loadCore()` imports the publisher, the adapters and the `lib/` graph. Backlog 247 is therefore not proven by that test for the files that matter. I proved it by hand: all of `--dry` and the real runs above loaded under plain `node` with no parameter property, enum or namespace anywhere. Add a case that imports the loaded modules under plain node (or a `--dry` against the test database). |
+| D14b-5-4 | should | `scripts/report.ts:58` | `publication: true` (backlog 266 d) is wired and works (a real `npm run report --json` on the scratch DB prints the `publication` section), but no test pins it: removing it passes every suite (D5). |
+| D14b-5-5 | should (grouped) | various | (a) A ledger lock that is not granted at an early step (I held an `ACCESS EXCLUSIVE` lock on `snapshot_pointer`) exits **1** with "publish could not start: a lock was not granted in time", not 9; only the fence lock gives `busy` 9. Fine to keep, but the wording says "could not start" after work may have begun. (b) The publisher's own stderr `outcome` line prints `exit_code: 1` while the CLI exits 4, 5, 6, 7, 8, 9, 10 or 11; two numbers for one run. (c) A non-200 answer carrying `{result}` is accepted by the Redis adapter (M08); a real Upstash error always carries `{error}`, so only a synthetic input gets here. (d) `blobFetch.ts` reads the whole body before the byte cap when there is no `content-length` (chunked); the origin is allow-listed, so the risk is an oversized own file, not a stranger. (e) `docs/briefs/row-l1.md` does not list `SNAPSHOT_REVALIDATE_URL`, `SNAPSHOT_DIR`, `SNAPSHOT_SOURCE`, `SNAPSHOT_BLOB_ORIGIN`, `KV_REST_API_READ_ONLY_TOKEN`; each is justified by `row-d14b-5.md` and the CLI header, but the L1/D17 env list must get them. (f) The script is named `publish`, which is also an npm lifecycle name; `"private": true` makes `npm publish` refuse, so it is safe today, but a rename (`snapshot:publish`) would remove the trap. (g) `redisPointer.ts` and the two publisher adapters accept an `http` URL on loopback in production code (for tests); harmless, but a production reader that can be pointed at loopback is wider than needed. |
+
+No must under J117. Checked against each must line: no token, credential URL or secret in any stdout, stderr, thrown message, JSON line, ledger row or Redis value, including SDK errors that carry the token (real-data probe and the M09/M10 mutations); `--dry` reads Postgres only (0 sidecars, sequence untouched, no fetch, no SDK call, no adapter constructed); `put` options are exactly `public`, no suffix, no overwrite, `application/gzip`, 31,536,000 s, no multipart (read from the stub's call log); `exists` only after a head with the exact size, unknown errors are `refused` (probe and M01/M02); `del` at most 100 (M03); the Redis adapter never retries, never leaks, rejects `{error}` and non-JSON, and the fallback never moves backwards or writes when the compare refuses (probe); the EVAL script is byte-equal (my fake checks it on every call); remote database guards match `db/migrate.ts`; exit codes distinct and a cadence wait is 0, the hard cap 3; `retention: true` wired (D1) and `publication` wired (real report); the web readers refuse redirects and other origins and keep the fixture default; the lockfile change is explained; nothing changed outside the listed paths (`docs/playbook.md` is not part of this row and was ignored).
+
+### Checked and fine
+
+- Summary line names the CAS path (`eval` or `fallback`) and the real run prints it; exit codes 0, 3, 4, 6, 7, 8, 9 reproduced on real runs, 5, 10 and 11 by the table test only.
+- A read-only Redis token that refuses `INCR` does not fail the page.
+- The Blob stub saw the token as an explicit option on `put`, `head`, `del` and `list`; the SDK is never left to find another credential.
+- `head` rows are recorded in `blob_ops` (`head ok`, `head failed`) and the quota row is `quota`.
+- Real-data sweep deletes only what the ledger calls a candidate, with the rows marked first.
+
+### Unproven (not for this row)
+
+The real SDK (its retry loop, the message of a refused put, `head` by pathname), `EVAL` on Upstash Free (both paths work against my fake and the Builder's), a real `https` Blob origin on the web path, and the release age of `@vercel/blob@2.9.0`. All wait for the founder's staging run.
+
+### Verdict: ACCEPTED
+
+No must under J117. D14b-5-1 should be decided before the first staging run (it changes what the governor can promise); D14b-5-2 to D14b-5-5 go to the backlog.
+
+## Row D14b-5 (Lead acceptance, 2026-12-26)
+
+Built by Flash, full check by Sonnet 5.5 (`docs/briefs/check-row-d14b-5.md`): ACCEPTED with no musts (J117), no fix round. Gates: lint, typecheck, 15,968 unit tests, `db:generate` no drift, `test:db` green but the known clock test. The real CLI ran as a child process against 939 real postings with loopback fakes: `--dry` wrote nothing, publish, second run, new posting and a 25 h sweep behaved, the `EVAL` fallback printed its path, exit codes 0/3/4/6/7/8/9, head confirmation on a refused put, planted fake secrets 0 hits, 25 rows rendered on a real `next start`. Shoulds in backlog 269 (do 269 a before staging); J167.

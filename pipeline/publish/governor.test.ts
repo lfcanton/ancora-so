@@ -62,7 +62,7 @@ describe('AC-PUB-15: the CAS script', () => {
     const redis = new FakePointer();
     if (current !== null) redis.current = { cut_us: current[0], g: current[1], json: '{"old":true}' };
     const result = await redis.evalCas('{"new":true}', proposed[0], proposed[1]);
-    expect(result).toBe(answer);
+    expect(result).toEqual({ value: answer, path: 'eval' });
     if (answer === 1) expect(redis.current).toEqual({ cut_us: proposed[0], g: proposed[1], json: '{"new":true}' });
     else expect(redis.current).toEqual(current === null ? null : { cut_us: current[0], g: current[1], json: '{"old":true}' });
   });

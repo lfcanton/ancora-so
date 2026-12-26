@@ -69,6 +69,15 @@ export interface PointerState {
   readonly json: string;
 }
 
+/** Which implementation of the CAS answered: the Lua `EVAL` script, or the read-then-set fallback when scripting is unavailable. */
+export type CasPath = 'eval' | 'fallback';
+
+/** One CAS answer: `0` when a pointer at least as new is already there, `1` when the pointer moved, and the path that answered. */
+export interface CasAnswer {
+  readonly value: 0 | 1;
+  readonly path: CasPath;
+}
+
 export interface PointerPort {
   /** The hash `snapshot:current`, or `null` when the key does not exist. */
   hget(): Promise<PointerState | null>;
@@ -76,8 +85,8 @@ export interface PointerPort {
   get(key: string): Promise<string | null>;
   /** A plain `SET` of one of the publisher's own keys (`snapshot:intent`, `snapshot:attempt`, `snapshot:health`). */
   set(key: string, value: string): Promise<void>;
-  /** The CAS script of design 4.1 (`CAS_SCRIPT`): `1` when the pointer moved, `0` when a pointer at least as new is already there. */
-  evalCas(pointerJson: string, cutUs: string, g: number): Promise<0 | 1>;
+  /** The CAS script of design 4.1 (`CAS_SCRIPT`): `1` when the pointer moved, `0` when a pointer at least as new is already there; says which path ran (D14b-5). */
+  evalCas(pointerJson: string, cutUs: string, g: number): Promise<CasAnswer>;
 }
 
 export interface RevalidatePort {

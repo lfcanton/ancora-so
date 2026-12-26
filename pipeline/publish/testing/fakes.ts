@@ -194,7 +194,7 @@ export class FakePointer implements PointerPort {
   }
 
   /** The reference implementation of `CAS_SCRIPT`: the same comparison, on doubles as Lua has them. */
-  async evalCas(pointerJson: string, cutUs: string, g: number): Promise<0 | 1> {
+  async evalCas(pointerJson: string, cutUs: string, g: number): Promise<{ readonly value: 0 | 1; readonly path: 'eval' }> {
     const { command, fail, lostAck } = this.begin('eval', 'snapshot:current');
     await this.onCommand?.(command);
     if (fail && !lostAck) this.boom(command);
@@ -209,7 +209,7 @@ export class FakePointer implements PointerPort {
     if (answer === 1) this.current = { g, cut_us: cutUs, json: pointerJson };
     command.outcome = String(answer);
     if (fail) this.boom(command);
-    return answer;
+    return { value: answer, path: 'eval' };
   }
 }
 

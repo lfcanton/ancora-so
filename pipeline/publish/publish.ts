@@ -28,7 +28,7 @@ import { createCompositeStore } from './compositeStore.ts';
 import { decideGovernor, GOVERNOR_LINES, type GovernorDecision } from './governor.ts';
 import { LedgerError, type GenerationRow, type Ledger } from './ledger.ts';
 import { planPublication } from './pack.ts';
-import { BlobPortError, KEYS, PUT_OPTIONS, type BlobPort, type PointerPort, type PointerState, type RevalidatePort } from './ports.ts';
+import { BlobPortError, KEYS, PUT_OPTIONS, type BlobPort, type CasPath, type PointerPort, type PointerState, type RevalidatePort } from './ports.ts';
 import { readGeneration, type GenerationParts } from './readGeneration.ts';
 import { runRetention, type RetentionResult } from './retention.ts';
 import { PublishError, type PackLimits, type PackPlan, type PackedFile, type PlannedOps } from './types.ts';
@@ -120,6 +120,10 @@ export interface PublishResult {
   readonly reconcile: ReconcileResult;
   readonly governor: GovernorDecision | null;
   readonly planned: PlannedOps | null;
+  /** SHA-256 of the canonical core bytes this run planned, or null when it stopped before packing. */
+  readonly coreHash: string | null;
+  /** Which CAS path answered the last CAS of this run (`eval` or `fallback`), or null when no CAS was answered. */
+  readonly casPath: CasPath | null;
   readonly blobCalls: BlobCallCounts;
   /** Paths this run uploaded (created) and paths the store already held. */
   readonly uploaded: { readonly created: readonly string[]; readonly existed: readonly string[] };
@@ -216,6 +220,7 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
   let cutAt: string | null = null;
   let revalidated: boolean | null = null;
   let windowOps: number | null = null;
+  let casPath: CasPath | null = null;
   const composite = createCompositeStore({ ledger, local: deps.local, now });
 
   // ---- Redis, with retries -----------------------------------------------------------------------------------------------------------
@@ -278,6 +283,8 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
       reconcile,
       governor,
       planned: plan?.planned ?? null,
+      coreHash: plan?.core.sha256 ?? null,
+      casPath,
       blobCalls: { ...calls },
       uploaded: { created: [...created], existed: [...existed] },
       pointer: outcome === 'served' ? (plan?.pointer ?? null) : null,
@@ -294,7 +301,8 @@ export async function publishGeneration(deps: PublishDeps): Promise<PublishResul
     const json = canonicalJson(row.pointer);
     const cas = await redis('evalCas', () => pointer.evalCas(json, cutUsOf(row.pointer.cut_at), row.g));
     if (!cas.ok) return { ok: false };
-    if (cas.value === 1) return { ok: true, cas: 1, current: true };
+    casPath = cas.value.path;
+    if (cas.value.value === 1) return { ok: true, cas: 1, current: true };
     const read = await redis('hget', () => pointer.hget());
     return { ok: true, cas: 0, current: read.ok && read.value !== null && read.value.g === row.g && read.value.cut_us === cutUsOf(row.pointer.cut_at) };
   }

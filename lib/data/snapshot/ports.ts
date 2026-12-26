@@ -4,8 +4,8 @@
  * The reader never talks to Redis or Blob directly: it reads the pointer and
  * counts one Blob fetch through `PointerPort`, and receives immutable file
  * bytes through `BlobPort`. The production adapters (Upstash REST and fetch to
- * the allow-listed Blob origin) are row D14b-5; `adapters.ts` is the seam and
- * throws `not_configured` until then.
+ * the allow-listed Blob origin) are `redisPointer.ts` and `blobFetch.ts`,
+ * wired by `adapters.ts`. No network client library lives in `lib/`.
  */
 
 export interface PointerPort {

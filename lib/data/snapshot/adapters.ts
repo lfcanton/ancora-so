@@ -1,24 +1,34 @@
 /**
- * Env switch and production-adapter seam of the snapshot reader (row W10a).
+ * Env switch and production-adapter seam of the snapshot reader (row W10a, live adapters D14b-5).
  *
  * `SNAPSHOT_SOURCE` is `fixture` by default (the bundled fixture source keeps
  * working unchanged) and `live` asks for the published snapshot. The
- * production adapters (Upstash REST and a fetch to the allow-listed Blob
- * origin) are row D14b-5; until they exist `createDefaultSnapshotPorts`
- * throws `not_configured` and the reader fails closed. Tests install in-memory
- * ports through `lib/data/snapshot/testing/` or, for the browser e2e, through
- * the documented globalThis test-port factory (never used in production).
+ * production adapters are the Upstash REST read pointer (`KV_REST_API_URL`,
+ * `KV_REST_API_READ_ONLY_TOKEN`, `redisPointer.ts`) and a fetch to the
+ * allow-listed Blob origin (`SNAPSHOT_BLOB_ORIGIN`, `blobFetch.ts`). Without
+ * that configuration `createDefaultSnapshotPorts` throws `not_configured` and
+ * the reader fails closed. Tests install in-memory ports through
+ * `lib/data/snapshot/testing/` or, for the browser e2e, through the
+ * documented globalThis test-port factory (never used in production).
  *
- * No network client and no `next/*` live in `lib/`.
+ * No network client library and no `next/*` live in `lib/`.
  */
 import { SnapshotError, type BlobPort, type PointerPort } from './ports';
+import { createHttpBlobPort } from './blobFetch';
+import {
+  KV_REST_API_READ_ONLY_TOKEN_ENV,
+  KV_REST_API_URL_ENV,
+  createRedisPointerPort,
+} from './redisPointer';
 
 export const SNAPSHOT_SOURCE_ENV = 'SNAPSHOT_SOURCE';
 export const SNAPSHOT_BLOB_ORIGIN_ENV = 'SNAPSHOT_BLOB_ORIGIN';
+export { KV_REST_API_READ_ONLY_TOKEN_ENV, KV_REST_API_URL_ENV };
 
 /**
  * Global test seam for a fake live source in a real Next server process
- * (e2e preload). Production code never sets it; when absent the stub throws.
+ * (e2e preload). Production code never sets it; when absent the real adapters
+ * are built from the environment.
  */
 export const SNAPSHOT_TEST_PORTS_KEY = '__ancoraSnapshotTestPortsV1__';
 
@@ -28,7 +38,7 @@ export type SnapshotEnv = Readonly<Record<string, string | undefined>>;
 /**
  * `SNAPSHOT_SOURCE=fixture` or unset is the fixture source. `live` is the
  * published snapshot. Any other non-empty value is treated as live so a typo
- * fails closed at the stub instead of silently serving the fictional fixture.
+ * fails closed instead of silently serving the fictional fixture.
  */
 export function snapshotSourceMode(env: SnapshotEnv = process.env): SnapshotSourceMode {
   const raw = env[SNAPSHOT_SOURCE_ENV];
@@ -72,9 +82,10 @@ export interface DefaultSnapshotPorts {
 type TestPortsFactory = (env: SnapshotEnv) => DefaultSnapshotPorts;
 
 /**
- * Production adapter entry point (row D14b-5 replaces this stub). Without a
- * test-installed factory it throws `not_configured`, so `SNAPSHOT_SOURCE=live`
- * without adapters fails closed instead of serving anything stale.
+ * Production adapter entry point. A test-installed factory wins (e2e preload);
+ * otherwise the env must carry the read-only Upstash token, the Upstash URL
+ * and the exact Blob origin. Missing or invalid configuration throws
+ * `not_configured`, so `SNAPSHOT_SOURCE=live` without adapters fails closed.
  */
 export function createDefaultSnapshotPorts(env: SnapshotEnv = process.env): DefaultSnapshotPorts {
   const holder = globalThis as unknown as Record<string, unknown>;
@@ -82,8 +93,25 @@ export function createDefaultSnapshotPorts(env: SnapshotEnv = process.env): Defa
   if (typeof factory === 'function') {
     return (factory as TestPortsFactory)(env);
   }
-  throw new SnapshotError(
-    'not_configured',
-    'snapshot not_configured: live adapters are not configured (row D14b-5)',
-  );
+  const origin = snapshotBlobOrigin(env);
+  const url = env[KV_REST_API_URL_ENV];
+  const token = env[KV_REST_API_READ_ONLY_TOKEN_ENV];
+  if (origin === null) {
+    throw new SnapshotError(
+      'not_configured',
+      'snapshot not_configured: SNAPSHOT_BLOB_ORIGIN must be an exact https origin',
+    );
+  }
+  if (typeof url !== 'string' || url.trim() === '') {
+    throw new SnapshotError('not_configured', 'snapshot not_configured: KV_REST_API_URL is required');
+  }
+  if (typeof token !== 'string' || token.trim() === '') {
+    throw new SnapshotError(
+      'not_configured',
+      'snapshot not_configured: KV_REST_API_READ_ONLY_TOKEN is required',
+    );
+  }
+  const pointer = createRedisPointerPort({ url: url.trim(), token: token.trim() });
+  const blobs = createHttpBlobPort({ allowedOrigin: origin });
+  return { pointer, blobs };
 }

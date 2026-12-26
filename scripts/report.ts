@@ -55,7 +55,7 @@ export async function report(env: Readonly<Record<string, string | undefined>>, 
         freshness = { state: 'unreadable' };
       }
     }
-    const built = await generateReport(client, { now: config.now ?? (io.now ?? (() => new Date()))(), monthlyCostEur: config.monthlyCostEur, ...(freshness === undefined ? {} : { freshness }) });
+    const built = await generateReport(client, { now: config.now ?? (io.now ?? (() => new Date()))(), monthlyCostEur: config.monthlyCostEur, publication: true, ...(freshness === undefined ? {} : { freshness }) });
     stdout.write(config.json ? `${JSON.stringify(built)}\n` : renderMarkdown(built));
     return { code: 0, report: built };
   } catch (error) {

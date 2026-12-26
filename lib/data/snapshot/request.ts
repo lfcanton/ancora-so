@@ -8,8 +8,9 @@
  * details. When the live source cannot load, the result is typed `ok: false`;
  * routes fail closed to the unavailable/delayed states.
  *
- * No network client here: the live reader is built from the adapter seam in
- * `adapters.ts` (a stub until D14b-5).
+ * No network client library here: the live reader is built from the adapter
+ * seam in `adapters.ts` (`redisPointer.ts` and `blobFetch.ts`, both plain
+ * `fetch`).
  */
 import { FIXTURE_SOURCE } from '../fixture';
 import { requestNow } from '../source';
