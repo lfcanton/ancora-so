@@ -91,7 +91,7 @@ describe('npm run source -- list', () => {
     expect(stdout.chunks[0]?.endsWith('\n')).toBe(true);
     expect(stdout.chunks[0]).not.toContain(db.url);
     const sources = (line as { sources: Record<string, unknown>[] }).sources;
-    expect(sources.map((source) => source.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr']);
+    expect(sources.map((source) => source.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr', 'breezy']);
     expect(sources.find((source) => source.ats === 'greenhouse')).toEqual({ ats: 'greenhouse', enabled: true, termsRow: true, allowSummary: false, disabledAt: null, disabledReason: null, boards: 1, visiblePostings: 1 });
     expect(sources.find((source) => source.ats === 'recruitee')).toEqual({ ats: 'recruitee', enabled: true, termsRow: false, allowSummary: false, disabledAt: null, disabledReason: null, boards: 0, visiblePostings: 0 }); // no row = on
     expect(sources.find((source) => source.ats === 'workday')).toMatchObject({ enabled: true, termsRow: true, allowSummary: false, boards: 0 }); // the seeded Workday row (D27a)

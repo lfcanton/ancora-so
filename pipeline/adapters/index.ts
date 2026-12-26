@@ -28,3 +28,6 @@ export * as pinpoint from './pinpoint/index.ts';
 // BambooHR (D28b): the names that are its own, plus the whole module as a namespace (its `parseList`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
 export { BAMBOOHR_DOMAIN, BAMBOOHR_MAX_RESPONSE_BYTES, BAMBOOHR_SOURCE, MAX_DETAILS_PER_RUN as BAMBOOHR_MAX_DETAILS_PER_RUN, MAX_POSTINGS as BAMBOOHR_MAX_POSTINGS, MIN_REQUEST_GAP_MS as BAMBOOHR_MIN_REQUEST_GAP_MS, TENANTS as BAMBOOHR_TENANTS, bamboohrHost, createBambooHrAdapter } from './bamboohr/index.ts';
 export * as bamboohr from './bamboohr/index.ts';
+// Breezy (D28c): the names that are its own, plus the whole module as a namespace (its `parseFeed`, `toRawPosting`, `isDefinitiveNotFound`, `SLUG_PATTERN` ... share names with the others').
+export { BREEZY_DOMAIN, BREEZY_MAX_RESPONSE_BYTES, BREEZY_SOURCE, breezyFeedUrl, breezyHost, createBreezyAdapter, MAX_POSTINGS as BREEZY_MAX_POSTINGS, MIN_REQUEST_GAP_MS as BREEZY_MIN_REQUEST_GAP_MS, TENANTS as BREEZY_TENANTS } from './breezy/index.ts';
+export * as breezy from './breezy/index.ts';

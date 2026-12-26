@@ -87,6 +87,15 @@ describe('the default table is derived, not guessed', () => {
     expect(DEFAULT_COST_TABLE.pinpoint?.firstPollMs).toBe(3_000);
   });
 
+  test('Breezy prices one request a poll (D28c): robots + the list first, the list alone after; the same numbers as the other single-request feeds; no re-stamp; one private host per company', () => {
+    expect(DEFAULT_COST_TABLE.breezy).toEqual({ firstPollMs: 2 * ASSUMED_REQUEST_MS + PROCESSING_OVERHEAD_MS, repeatPollMs: 2_000, hostModel: 'private' });
+    expect(DEFAULT_COST_TABLE.breezy).toEqual({ firstPollMs: 3_000, repeatPollMs: 2_000, hostModel: 'private' });
+    expect(DEFAULT_COST_TABLE.breezy?.restampPollMs).toBeUndefined();
+    expect(DEFAULT_COST_TABLE.breezy).toEqual(DEFAULT_COST_TABLE.pinpoint);
+    expect(DEFAULT_COST_TABLE.breezy).toEqual(DEFAULT_COST_TABLE.recruitee);
+    expect(DEFAULT_COST_TABLE.breezy?.firstPollMs).toBe(3_000);
+  });
+
   test('the host permits per host are the etiquette policy\'s', () => {
     expect(PERMITS_PER_HOST).toBe(DEFAULT_ETIQUETTE.maxPermitsPerHost);
   });

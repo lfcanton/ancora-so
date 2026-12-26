@@ -166,7 +166,7 @@ describe('the report on the five recorded feeds and a populated database', () =>
 
   test('(b) source switches (D27a): every ats_terms row by name, all ON here; a source switched off adds ONE needs-a-human line (since when, the reason, the open postings on its boards) and the read still writes nothing', async () => {
     const own = data(report.boards).switches;
-    expect(own.map((row) => row.ats)).toEqual(['ashby', 'bamboohr', 'greenhouse', 'lever', 'personio', 'pinpoint', 'recruitee', 'teamtailor', 'workable', 'workday']);
+    expect(own.map((row) => row.ats)).toEqual(['ashby', 'bamboohr', 'breezy', 'greenhouse', 'lever', 'personio', 'pinpoint', 'recruitee', 'teamtailor', 'workable', 'workday']);
     for (const row of own) expect(row).toEqual({ ats: row.ats, enabled: true, disabledAt: null, disabledReason: null, openPostings: 0, pausedBoards: expect.any(Number) });
     expect(report.needsHuman.filter((item) => item.code.startsWith('source_disabled'))).toEqual([]); // none off: no line, no "fine" line either
     expect(renderMarkdown(report)).toContain('| lever | on |');

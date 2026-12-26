@@ -14,6 +14,7 @@ import { createWorkableAdapter, SLUG_PATTERN as WORKABLE_SLUG_PATTERN, WORKABLE_
 import { createTeamtailorAdapter, SLUG_PATTERN as TEAMTAILOR_SLUG_PATTERN, TEAMTAILOR_SOURCE, teamtailorHost } from '../adapters/teamtailor/index.ts';
 import { createPinpointAdapter, SLUG_PATTERN as PINPOINT_SLUG_PATTERN, PINPOINT_SOURCE, pinpointHost } from '../adapters/pinpoint/index.ts';
 import { BAMBOOHR_SOURCE, bamboohrHost, createBambooHrAdapter, SLUG_PATTERN as BAMBOOHR_SLUG_PATTERN } from '../adapters/bamboohr/index.ts';
+import { BREEZY_SOURCE, breezyHost, createBreezyAdapter, SLUG_PATTERN as BREEZY_SLUG_PATTERN } from '../adapters/breezy/index.ts';
 import type { AdapterEntry } from './types.ts';
 
 interface AdapterRow {
@@ -52,9 +53,12 @@ export const ADAPTER_ROWS: readonly AdapterRow[] = Object.freeze([
   // D28b: the list is one request, the detail one per new or changed posting (its revision is the content stamp of the list item); the first run converges over several runs like Workable's (`MAX_DETAILS_PER_RUN`).
   // The host is per company (`{company}.bamboohr.com`); the adapter fetches only the curated tenants of `tenants.json` and throws for any other slug (W-AC1), and the vendor's own labels (`www`, `api` ...) are no slug.
   { ats: BAMBOOHR_SOURCE, create: createBambooHrAdapter, indexThenDetail: true, slugPattern: BAMBOOHR_SLUG_PATTERN, hostsFor: (slug: string) => (BAMBOOHR_SLUG_PATTERN.test(slug) ? [bamboohrHost(slug)] : []) },
+  // D28c: ONE request returns the whole list (no description, no detail route and no change stamp), so NOT index-then-detail. The host is per company (`{company}.breezy.hr`),
+  // the adapter fetches only the curated tenants of `tenants.json` and throws for any other slug (W-AC1), and the vendor's own labels (`www`, `api` ...) are no slug.
+  { ats: BREEZY_SOURCE, create: createBreezyAdapter, indexThenDetail: false, slugPattern: BREEZY_SLUG_PATTERN, hostsFor: (slug: string) => (BREEZY_SLUG_PATTERN.test(slug) ? [breezyHost(slug)] : []) },
 ]);
 
-/** The ten adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
+/** The eleven adapters on one `GuardDeps` (one breaker, one policy, one sleep). */
 export function createAdapterRegistry(guard: GuardDeps): Record<string, AdapterEntry> {
   const registry: Record<string, AdapterEntry> = {};
   for (const row of ADAPTER_ROWS) registry[row.ats] = { adapter: row.create(guard), indexThenDetail: row.indexThenDetail };

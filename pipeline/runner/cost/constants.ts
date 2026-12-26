@@ -137,6 +137,18 @@ const PINPOINT_FIRST_REQUESTS = SINGLE_REQUEST_FIRST;
 const PINPOINT_REPEAT_REQUESTS = SINGLE_REQUEST_REPEAT;
 
 /**
+ * Breezy (`adapters/breezy/adapter.ts`, D28c): the whole board is ONE request (`indexThenDetail` false; the list has no paging, no detail route and no change stamp: the
+ * adapter calls `guardedFetch` exactly once), so the single-request numbers apply unchanged: FIRST POLL the robots.txt read plus the list (2 requests), REPEAT POLL the
+ * list alone (1). They come from the capture, not from the body cap: the one real list is 17,705 bytes (17 postings, about 1 KB each, no description) and its server
+ * answered through envoy and CloudFront; the 2 MiB body cap and the 1,000-posting cap bound the BYTES of a large board, which this model does not price (it prices
+ * requests, and a body that would take longer is a failure by the request deadline, not a planning figure). No `restampPollMs`: nothing in the feed marks every posting
+ * as changed (a full list is read every poll). One host per company (`{company}.breezy.hr`): `private`. The adapter also asks for a 2 s gap between requests to the
+ * same host, but a poll is one request: the gap matters across polls, not inside one poll's cost. UNVERIFIED: the time of a large real board.
+ */
+const BREEZY_FIRST_REQUESTS = SINGLE_REQUEST_FIRST;
+const BREEZY_REPEAT_REQUESTS = SINGLE_REQUEST_REPEAT;
+
+/**
  * BambooHR (`adapters/bamboohr/adapter.ts`, D28b): the list is ONE request and every owed detail is ONE request, in series, 2 s apart (`MIN_REQUEST_GAP_MS`: the same polite gap as Workday's, the host states no `Crawl-delay`), with the
  * Workable-style cap of `MAX_DETAILS_PER_RUN` (75) per run (a pinned test ties these numbers to the adapter's). How the numbers were picked: at the 2 s gap each request costs 2 s, not the assumed 1 s of the other feeds, so
  * the first poll, the WORST the adapter can do, is the robots.txt read + the list + 75 details = 77 requests at 2 s = 154 s plus the overhead; 75 is the largest round number whose details (150 s) plus the list fit what
@@ -173,6 +185,7 @@ export const DEFAULT_COST_TABLE: Readonly<Record<string, AtsCostDefault>> = Obje
     restampPollMs: BAMBOOHR_FIRST_REQUESTS * BAMBOOHR_GAP_MS + PROCESSING_OVERHEAD_MS,
     hostModel: 'private',
   },
+  breezy: { firstPollMs: feed(BREEZY_FIRST_REQUESTS), repeatPollMs: feed(BREEZY_REPEAT_REQUESTS), hostModel: 'private' },
 });
 
 /** An ATS with no row (a board that no adapter fetches: it is skipped in one statement): the cheapest single-request feed. */

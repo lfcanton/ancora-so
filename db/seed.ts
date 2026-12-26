@@ -12,8 +12,8 @@ import { resolveDatabaseUrl } from './connection.ts';
 import type { Queryable } from './migrate.ts';
 import { seedGeoCities } from './seedGeo.ts';
 
-/** The ten sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b), Pinpoint and BambooHR in S3j (§2.1e, J139, J145, D28a, D28b). */
-export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr'] as const;
+/** The eleven sources whose terms were read: five in S3a–e (docs/research.md §2.1a), Workday in S3i (§2.1c, J124), Workable in S3f and Teamtailor in S3g (§2.1d, D26a, D26b), Pinpoint, BambooHR and Breezy in S3j (§2.1e, J139, J145, D28a, D28b, D28c). */
+export const SEEDED_SOURCES = ['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr', 'breezy'] as const;
 
 const DEFAULT_TERMS_NOTES = 'Seeded off (J102). Terms verdict: docs/research.md §2.1a. Turn on only after a terms check passes.';
 
@@ -65,12 +65,22 @@ export const SEEDED_TERMS: Readonly<Record<string, { readonly termsCheckedAt: st
       'robots.txt of a tenant (avolution.bamboohr.com): User-Agent *, empty Disallow, no Crawl-delay; requests are one at a time, at least 2 s apart. ' +
       'The whole source can be stopped and hidden at any time with `npm run source -- disable bamboohr --reason "..."` (ats_terms.enabled); ats_terms.allow_summary only switches the summary text.',
   },
+  // Breezy (S3j-3, J145 O3, row D28c): the third source whose terms verdict is MEDIUM risk. `enabled` stays true (the column default): the off switch is `npm run source -- disable breezy --reason "..."`.
+  breezy: {
+    termsCheckedAt: '2026-12-26T00:00:00Z',
+    notes:
+      'Seeded off (J102): allow_summary stays false until the adapter row D28c is accepted. S3j-3 Unclear, MEDIUM risk; J145 O3 founder accepted; terms (2026-08-10) bar access "other than our publicly supported interfaces (for example, \'scraping\')"; /json is undocumented; list has no description (docs/research.md §2.1e "Breezy (S3j-3)"). ' +
+      'J145 O3 (founder, 2026-12-25) lets Breezy in on the J124 conditions and accepts the MEDIUM terms risk: a curated opt-in tenant list (pipeline/adapters/breezy/tenants.json, a human adds each tenant with evidence), the tenant\'s own robots.txt decides every request, a challenged host reads "not checked" and never zero jobs, ' +
+      'a redirect is "not checked" (never zero jobs and never proof the tenant is gone), one request at a time at least 2 s apart, and the posted date is only shown as stated when it is a real absolute instant not more than one day ahead. ' +
+      'robots.txt of a tenant (mapon.breezy.hr): User-Agent *, empty Disallow, /json not disallowed, no Crawl-delay. The feed has no description: descriptionText is empty and nothing is invented from other fields; salary is free text and is never parsed or stored. ' +
+      'The whole source can be stopped and hidden at any time with `npm run source -- disable breezy --reason "..."` (ats_terms.enabled); ats_terms.allow_summary only switches the summary text.',
+  },
 };
 
 /**
  * role_taxonomy from lib/taxonomy.ts (one source of roles): every role of every configured
  * field, enabled only when the field is live. In R1 that is the design family alone (J17).
- * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's, Teamtailor's, Pinpoint's and BambooHR's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
+ * ats_terms: one row per seeded source with `allow_summary = false` (J102) and `enabled = true` (the column default, row D27a: seeding never switches a source off, and a re-seed never switches one back on because it inserts missing rows only); Workday's, Workable's, Teamtailor's, Pinpoint's, BambooHR's and Breezy's also carry the date of its terms check and their own note (`SEEDED_TERMS`).
  */
 export async function seedReferenceData(client: Queryable): Promise<{ roles: number; sources: number }> {
   const liveFields = new Set(FIELDS.filter((field) => field.status === 'live').map((field) => field.key));

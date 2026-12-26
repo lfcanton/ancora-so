@@ -156,18 +156,19 @@ describe('the environment of a shard', () => {
 });
 
 describe('the adapter registry, in data', () => {
-  test('ten sources, one row each, the key is the adapter\'s own source, only Greenhouse, Workday, Workable and BambooHR are index-then-detail (D26d-8: Workday without `known` never converges; D26a: Workable\'s revision is a content stamp of the list; D26b: Teamtailor\'s pages carry every description, so it is not; D28a: Pinpoint\'s one request carries every description too; D28b: BambooHR\'s list has none, its revision is a content stamp of the list item)', () => {
-    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr']);
+  test('eleven sources, one row each, the key is the adapter\'s own source, only Greenhouse, Workday, Workable and BambooHR are index-then-detail (D26d-8: Workday without `known` never converges; D26a: Workable\'s revision is a content stamp of the list; D26b: Teamtailor\'s pages carry every description, so it is not; D28a: Pinpoint\'s one request carries every description too; D28b: BambooHR\'s list has none, its revision is a content stamp of the list item; D28c: Breezy\'s one list carries no description either)', () => {
+    expect(ADAPTER_ROWS.map((row) => row.ats)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr', 'breezy']);
     expect(ADAPTER_ROWS.filter((row) => row.indexThenDetail).map((row) => row.ats)).toEqual(['greenhouse', 'workday', 'workable', 'bamboohr']);
     const policy = makeEtiquettePolicy();
     const clock = fakeClock();
     const registry = createAdapterRegistry({ breaker: createHostBreaker({ now: clock.now, policy }), policy, sleep: async () => undefined, timeoutSignal: () => new AbortController().signal });
-    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr']);
+    expect(Object.keys(registry)).toEqual(['greenhouse', 'lever', 'ashby', 'recruitee', 'personio', 'workday', 'workable', 'teamtailor', 'pinpoint', 'bamboohr', 'breezy']);
     expect(registry.workday.indexThenDetail).toBe(true);
     expect(registry.workable.indexThenDetail).toBe(true);
     expect(registry.teamtailor.indexThenDetail).toBe(false);
     expect(registry.pinpoint.indexThenDetail).toBe(false);
     expect(registry.bamboohr.indexThenDetail).toBe(true);
+    expect(registry.breezy.indexThenDetail).toBe(false);
     for (const [ats, entry] of Object.entries(registry)) expect(entry.adapter.source, ats).toBe(ats);
   });
 });
