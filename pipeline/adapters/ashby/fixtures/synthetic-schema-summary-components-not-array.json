@@ -1,0 +1,36 @@
+{
+ "jobs": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "title": "Synthetic role 1",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "scrapeableCompensationSalarySummary": "$1K - $2K",
+    "summaryComponents": {
+     "compensationType": "Salary"
+    }
+   }
+  }
+ ],
+ "apiVersion": "1"
+}

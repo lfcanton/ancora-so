@@ -1,0 +1,1359 @@
+{
+ "jobs": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "title": "Synthetic role 1",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "title": "Synthetic role 2",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000002",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000002/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$8K - $9K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 MONTH",
+      "currencyCode": "USD",
+      "minValue": 8000,
+      "maxValue": 9000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "title": "Synthetic role 3",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000003",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000003/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$900 - $1K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 WEEK",
+      "currencyCode": "USD",
+      "minValue": 900,
+      "maxValue": 1000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "title": "Synthetic role 4",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000004",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000004/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$300 - $350",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 DAY",
+      "currencyCode": "USD",
+      "minValue": 300,
+      "maxValue": 350
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "title": "Synthetic role 5",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000005",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000005/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$50 - $60",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 HOUR",
+      "currencyCode": "USD",
+      "minValue": 50,
+      "maxValue": 60
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "title": "Synthetic role 6",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000006",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000006/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 200000,
+      "maxValue": 260000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "title": "Synthetic role 7",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000007",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000007/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "€70K - €90K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "EUR",
+      "minValue": 70000,
+      "maxValue": 90000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "title": "Synthetic role 8",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000008",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000008/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "Up to $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": 150000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "title": "Synthetic role 9",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000009",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000009/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K+",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "title": "Synthetic role 10",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000010",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000010/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$1 - $2",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "2 WEEK",
+      "currencyCode": "USD",
+      "minValue": 1,
+      "maxValue": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "title": "Synthetic role 11",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000011",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000011/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000012",
+   "title": "Synthetic role 12",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000012",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000012/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000013",
+   "title": "Synthetic role 13",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000013",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000013/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": null,
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000014",
+   "title": "Synthetic role 14",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000014",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000014/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$150K - $100K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 150000,
+      "maxValue": 100000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000015",
+   "title": "Synthetic role 15",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000015",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000015/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": null,
+      "minValue": 100000,
+      "maxValue": 150000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000016",
+   "title": "Synthetic role 16",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000016",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000016/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "usd",
+      "minValue": 100000,
+      "maxValue": 150000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000017",
+   "title": "Synthetic role 17",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000017",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000017/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000018",
+   "title": "Synthetic role 18",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000018",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000018/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "   ",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000019",
+   "title": "Synthetic role 19",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000019",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000019/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$12.5K per month",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 MONTH",
+      "currencyCode": "USD",
+      "minValue": 12500,
+      "maxValue": 12500
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000020",
+   "title": "Synthetic role 20",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000020",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000020/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Bonus",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000021",
+   "title": "Synthetic role 21",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000021",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000021/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000022",
+   "title": "Synthetic role 22",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000022",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000022/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     },
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary €90K – €120K",
+      "title": "Paris",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000023",
+   "title": "Synthetic role 23",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000023",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000023/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000024",
+   "title": "Synthetic role 24",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000024",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000024/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "OTE $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000025",
+   "title": "Synthetic role 25",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000025",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000025/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "OTE band",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000026",
+   "title": "Synthetic role 26",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000026",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000026/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": [
+       {
+        "id": "c1",
+        "summary": "On-target earnings $150K",
+        "compensationType": "Salary",
+        "interval": "1 YEAR",
+        "currencyCode": "USD",
+        "minValue": 150000,
+        "maxValue": 150000
+       }
+      ]
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000027",
+   "title": "Synthetic role 27",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000027",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000027/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": "Target Base Salary $100K – $150K • Offers Equity",
+      "title": "London",
+      "additionalInformation": null,
+      "components": []
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000,
+      "summary": "Commission included"
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000028",
+   "title": "Synthetic role 28",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000028",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000028/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring.",
+   "compensation": {
+    "compensationTierSummary": "tier text • Offers Equity",
+    "scrapeableCompensationSalarySummary": "$100K - $150K",
+    "compensationTiers": [
+     {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "tierSummary": null,
+      "title": null,
+      "additionalInformation": null,
+      "components": [
+       {
+        "id": "c2",
+        "summary": "Base salary",
+        "compensationType": "Salary",
+        "interval": "1 YEAR",
+        "currencyCode": "USD",
+        "minValue": 100000,
+        "maxValue": 150000
+       }
+      ]
+     }
+    ],
+    "summaryComponents": [
+     {
+      "compensationType": "Salary",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": 100000,
+      "maxValue": 150000
+     },
+     {
+      "compensationType": "EquityCashValue",
+      "interval": "1 YEAR",
+      "currencyCode": "USD",
+      "minValue": null,
+      "maxValue": null
+     }
+    ]
+   }
+  }
+ ],
+ "apiVersion": "1"
+}

@@ -1,0 +1,363 @@
+{
+ "jobs": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "title": "Synthetic role 1",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000001/application",
+   "descriptionHtml": "<h2>About</h2><p>Plain &amp; simple.</p><ul><li>One</li><li>Two</li></ul>",
+   "descriptionPlain": null
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "title": "Synthetic role 2",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000002",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000002/application",
+   "descriptionHtml": "",
+   "descriptionPlain": ""
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000003",
+   "title": " Software Engineer, Security, Cloud",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000003",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000003/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000004",
+   "title": "Synthetic role 4",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": false,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000004",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000004/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000005",
+   "title": "Synthetic role 5",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "Remote",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000005",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000005/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000006",
+   "title": "Synthetic role 6",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": true,
+   "workplaceType": "Hybrid",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000006",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000006/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000007",
+   "title": "Synthetic role 7",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "Berlin, Germany",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [
+    {
+     "location": "Lisbon, Portugal",
+     "address": {
+      "postalAddress": {
+       "addressCountry": "Portugal"
+      }
+     }
+    },
+    {
+     "location": "Berlin, Germany",
+     "address": {
+      "postalAddress": {
+       "addressCountry": "Germany"
+      }
+     }
+    },
+    {
+     "location": "  ",
+     "address": {}
+    }
+   ],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000007",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000007/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000008",
+   "title": "Synthetic role 8",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000008",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000008/application",
+   "descriptionHtml": "<p>ignored when the plain text is there</p>",
+   "descriptionPlain": "  \n  Padded plain text.  \n\n"
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000009",
+   "title": "Synthetic role 9",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": null,
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [
+    {
+     "location": "Madrid, Spain"
+    }
+   ],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000009",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000009/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000010",
+   "title": "Synthetic role 10",
+   "department": null,
+   "team": null,
+   "employmentType": null,
+   "location": null,
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": null,
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000010",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000010/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000011",
+   "title": "Synthetic role 11",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000011",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000011/application",
+   "descriptionHtml": null,
+   "descriptionPlain": ""
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000012",
+   "title": "Synthetic role 12",
+   "department": "Marketing",
+   "team": "Growth Marketing",
+   "employmentType": "FullTime",
+   "location": "London, UK",
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [
+    {
+     "address": {
+      "postalAddress": {
+       "addressCountry": "France"
+      }
+     }
+    }
+   ],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": "OnSite",
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000012",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000012/application",
+   "descriptionHtml": "<p>We are hiring.</p>",
+   "descriptionPlain": "We are hiring."
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000013",
+   "title": "Synthetic role 13",
+   "department": null,
+   "team": null,
+   "employmentType": null,
+   "location": null,
+   "shouldDisplayCompensationOnJobPostings": true,
+   "secondaryLocations": [],
+   "publishedAt": "2026-12-19T06:47:34.720+00:00",
+   "isListed": true,
+   "isRemote": false,
+   "workplaceType": null,
+   "address": {
+    "postalAddress": {
+     "addressRegion": "England",
+     "addressCountry": "United Kingdom",
+     "addressLocality": "London"
+    }
+   },
+   "jobUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000013",
+   "applyUrl": "https://jobs.ashbyhq.com/ramp/00000000-0000-4000-8000-000000000013/application",
+   "descriptionHtml": "<p>From the HTML.</p>",
+   "descriptionPlain": "\u0000"
+  }
+ ],
+ "apiVersion": "1"
+}

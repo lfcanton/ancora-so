@@ -1,0 +1,224 @@
+{
+ "offers": [
+  {
+   "published_at": "2026-12-08 12:07:24 UTC",
+   "position": 1224,
+   "sharing_title": "Medewerker Facturatie",
+   "careers_url": "https://aaff.recruitee.com/o/role-1",
+   "updated_at": "2026-12-17 13:14:04 UTC",
+   "sharing_image": null,
+   "experience_code": "mid_level",
+   "locations_question_type": "multiple_choice",
+   "cover_image": null,
+   "state_code": "OV",
+   "hybrid": true,
+   "options_cv": "required",
+   "postal_code": "7442 PB",
+   "locations_question": "Welke werklocatie heeft je voorkeur?",
+   "open_questions": [],
+   "on_site": false,
+   "options_title": "off",
+   "country": "Nederland",
+   "guid": "g0001",
+   "sharing_description": "Ben jij nauwkeurig, houd je van overzicht en zorg je graag dat alles achter de schermen soepel verloopt? Als medewerker facturatie bij aaff speel je een belangrijke rol in een efficiënt en betrouwbaar",
+   "close_at": null,
+   "created_at": "2025-06-12 09:37:24 UTC",
+   "min_hours": 24,
+   "requirements": null,
+   "locations": [
+    {
+     "id": 83495,
+     "name": "Nijverdal",
+     "state": "Overijssel",
+     "country": "Nederland",
+     "city": "Nijverdal",
+     "translations": {
+      "nl": {
+       "name": "Nijverdal",
+       "city": "Nijverdal",
+       "postal_code": "7442 PB",
+       "street": "Anders Celsiusstraat 3 ",
+       "note": "Je kunt je auto parkeren bij het pand. \n"
+      }
+     },
+     "country_code": "NL",
+     "state_code": "OV",
+     "postal_code": "7442 PB",
+     "street": "Anders Celsiusstraat 3 ",
+     "note": "Je kunt je auto parkeren bij het pand. \n"
+    },
+    {
+     "id": 83522,
+     "name": "Groningen",
+     "state": "Groningen",
+     "country": "Nederland",
+     "city": "Groningen",
+     "translations": {
+      "nl": {
+       "name": "Groningen",
+       "city": "Groningen",
+       "postal_code": "9727 DL",
+       "street": "Rozenburglaan 9",
+       "note": "Je kunt je auto parkeren bij het pand. Het kantoor bevindt zich op de begane grond. Er is geen receptie, maar er staat een bel op de koffiecorner. Iemand zal je dan verder helpen. \n"
+      }
+     },
+     "country_code": "NL",
+     "state_code": "GR",
+     "postal_code": "9727 DL",
+     "street": "Rozenburglaan 9",
+     "note": "Je kunt je auto parkeren bij het pand. Het kantoor bevindt zich op de begane grond. Er is geen receptie, maar er staat een bel op de koffiecorner. Iemand zal je dan verder helpen. \n"
+    }
+   ],
+   "min_hours_per_week": "24",
+   "location_question_visible": true,
+   "mailbox_email": "job.vfysr@aaff.recruitee.com",
+   "employment_type_code": "fulltime_permanent",
+   "title": "Role 1",
+   "description": "<p>We are hiring.</p>",
+   "category_code": "accountancy",
+   "salary": {
+    "max": "4140",
+    "min": "2655",
+    "period": "month",
+    "currency": "EUR"
+   },
+   "locations_question_required": true,
+   "company_name": "aaff B.V.",
+   "remote": false,
+   "tags": [
+    "Accountancy & Advies",
+    "Hoofdvacature",
+    "Noord-Oost",
+    "aaff",
+    "aangepast"
+   ],
+   "options_cover_letter": "optional",
+   "location": "Nijverdal, Overijssel, Nederland",
+   "department": "Accountancy",
+   "id": 2000001,
+   "education_code": "bachelor_degree",
+   "careers_apply_url": "https://aaff.recruitee.com/o/role-1/c/new",
+   "country_code": "NL",
+   "max_hours": 40,
+   "options_salutation": "off",
+   "highlight": null,
+   "city": "Nijverdal",
+   "options_photo": "off",
+   "status": "published",
+   "slug": "role-1",
+   "state_name": "Overijssel",
+   "options_phone": "required",
+   "max_hours_per_week": "40"
+  },
+  {
+   "published_at": "2026-12-08 12:07:24 UTC",
+   "position": 1224,
+   "sharing_title": "Medewerker Facturatie",
+   "careers_url": "https://aaff.recruitee.com/o/role-2",
+   "updated_at": "2026-12-17 13:14:04 UTC",
+   "sharing_image": null,
+   "experience_code": "mid_level",
+   "locations_question_type": "multiple_choice",
+   "cover_image": null,
+   "state_code": "OV",
+   "hybrid": true,
+   "options_cv": "required",
+   "postal_code": "7442 PB",
+   "locations_question": "Welke werklocatie heeft je voorkeur?",
+   "open_questions": [],
+   "on_site": false,
+   "options_title": "off",
+   "country": "Nederland",
+   "guid": "g0002",
+   "sharing_description": "Ben jij nauwkeurig, houd je van overzicht en zorg je graag dat alles achter de schermen soepel verloopt? Als medewerker facturatie bij aaff speel je een belangrijke rol in een efficiënt en betrouwbaar",
+   "close_at": null,
+   "created_at": "2025-06-12 09:37:24 UTC",
+   "min_hours": 24,
+   "requirements": null,
+   "locations": [
+    {
+     "id": 83495,
+     "name": "Nijverdal",
+     "state": "Overijssel",
+     "country": "Nederland",
+     "city": "Nijverdal",
+     "translations": {
+      "nl": {
+       "name": "Nijverdal",
+       "city": "Nijverdal",
+       "postal_code": "7442 PB",
+       "street": "Anders Celsiusstraat 3 ",
+       "note": "Je kunt je auto parkeren bij het pand. \n"
+      }
+     },
+     "country_code": "NL",
+     "state_code": "OV",
+     "postal_code": "7442 PB",
+     "street": "Anders Celsiusstraat 3 ",
+     "note": "Je kunt je auto parkeren bij het pand. \n"
+    },
+    {
+     "id": 83522,
+     "name": "Groningen",
+     "state": "Groningen",
+     "country": "Nederland",
+     "city": "Groningen",
+     "translations": {
+      "nl": {
+       "name": "Groningen",
+       "city": "Groningen",
+       "postal_code": "9727 DL",
+       "street": "Rozenburglaan 9",
+       "note": "Je kunt je auto parkeren bij het pand. Het kantoor bevindt zich op de begane grond. Er is geen receptie, maar er staat een bel op de koffiecorner. Iemand zal je dan verder helpen. \n"
+      }
+     },
+     "country_code": "NL",
+     "state_code": "GR",
+     "postal_code": "9727 DL",
+     "street": "Rozenburglaan 9",
+     "note": "Je kunt je auto parkeren bij het pand. Het kantoor bevindt zich op de begane grond. Er is geen receptie, maar er staat een bel op de koffiecorner. Iemand zal je dan verder helpen. \n"
+    }
+   ],
+   "min_hours_per_week": "24",
+   "location_question_visible": true,
+   "mailbox_email": "job.vfysr@aaff.recruitee.com",
+   "employment_type_code": "fulltime_permanent",
+   "title": "   ",
+   "description": "<p>We are hiring.</p>",
+   "category_code": "accountancy",
+   "salary": {
+    "max": "4140",
+    "min": "2655",
+    "period": "month",
+    "currency": "EUR"
+   },
+   "locations_question_required": true,
+   "company_name": "aaff B.V.",
+   "remote": false,
+   "tags": [
+    "Accountancy & Advies",
+    "Hoofdvacature",
+    "Noord-Oost",
+    "aaff",
+    "aangepast"
+   ],
+   "options_cover_letter": "optional",
+   "location": "Nijverdal, Overijssel, Nederland",
+   "department": "Accountancy",
+   "id": 2000002,
+   "education_code": "bachelor_degree",
+   "careers_apply_url": "https://aaff.recruitee.com/o/role-2/c/new",
+   "country_code": "NL",
+   "max_hours": 40,
+   "options_salutation": "off",
+   "highlight": null,
+   "city": "Nijverdal",
+   "options_photo": "off",
+   "status": "published",
+   "slug": "role-2",
+   "state_name": "Overijssel",
+   "options_phone": "required",
+   "max_hours_per_week": "40"
+  }
+ ]
+}

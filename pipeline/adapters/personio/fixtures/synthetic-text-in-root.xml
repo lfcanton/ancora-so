@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+stray text
+<position>
+  <id>111</id>
+  <office>Berlin</office>
+  <department>Design</department>
+  <recruitingCategory>[Design] Vollzeit</recruitingCategory>
+  <name>Product Designer (m/w/d)</name>
+  <jobDescriptions>
+    <jobDescription>
+      <name>About us</name>
+      <value>
+        <![CDATA[<p>We build things.</p>]]>
+      </value>
+    </jobDescription>
+    <jobDescription>
+      <name>Your tasks</name>
+      <value>
+        <![CDATA[<ul><li>Design</li></ul>]]>
+      </value>
+    </jobDescription>
+  </jobDescriptions>
+  <jobDescriptionCombined>
+    <![CDATA[<p>We build things.</p><ul><li>Design</li></ul>]]>
+  </jobDescriptionCombined>
+  <employmentType>permanent</employmentType>
+  <seniority>experienced</seniority>
+  <schedule>full-time</schedule>
+  <yearsOfExperience>2-5</yearsOfExperience>
+  <keywords>a,b</keywords>
+  <createdAt>2026-12-07T16:00:37+00:00</createdAt>
+  <applyUrl>https://acme.jobs.personio.de/job/111</applyUrl>
+</position>
+</workzag-jobs>

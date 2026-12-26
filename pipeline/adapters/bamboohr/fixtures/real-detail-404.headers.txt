@@ -1,0 +1,14 @@
+HTTP/2 404 
+date: Fri, 25 Dec 2026 13:05:50 GMT
+content-type: application/json
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+server: cloudflare
+expires: Thu, 19 Nov 1981 08:52:00 GMT
+cache-control: no-store, no-cache, must-revalidate
+cache-control: no-cache, private
+pragma: no-cache
+x-request-id: 1161312319077739119
+cf-cache-status: DYNAMIC
+cf-ray: a6f80f435b991ba7-MAD
+alt-svc: h3=":443"; ma=86400
+

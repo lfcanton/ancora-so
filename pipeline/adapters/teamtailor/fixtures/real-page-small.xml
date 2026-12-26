@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Bakken &amp; Bæck</title>
+    <description>Current job openings</description>
+    <link>https://bakkenbaeck.teamtailor.com/jobs</link>
+    <item>
+      <title>AI Product Manager</title>
+      <description>&lt;h3&gt;&lt;strong&gt;About us&lt;/strong&gt;&lt;/h3&gt;&lt;p&gt;Bakken &amp;amp; Bæck is a design and technology studio that helps companies break new ground. Building digital products, brands and businesses, we help ambitious companies identify, explore and respond to new opportunities. As one team working out of Oslo, Amsterdam&lt;/p&gt;</description>
+      <pubDate>Tue, 22 Dec 2026 11:16:33 +0100</pubDate>
+      <link>https://bakkenbaeck.teamtailor.com/jobs/8933753-ai-product-manager</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>82546f09-6291-4192-bf2d-56ee67f982c6</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Amsterdam</tt:name>
+          <tt:address>Korte Prinsengracht 42</tt:address>
+          <tt:zip>1013 GT</tt:zip>
+          <tt:city>Amsterdam</tt:city>
+          <tt:country>Netherlands</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>Barcelona</tt:name>
+          <tt:address>C/ de Pamplona, 59</tt:address>
+          <tt:zip>08005</tt:zip>
+          <tt:city>Barcelona</tt:city>
+          <tt:country>Spain</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>Berlin</tt:name>
+          <tt:address/>
+          <tt:zip/>
+          <tt:city>Berlin</tt:city>
+          <tt:country>Germany</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>Bonn</tt:name>
+          <tt:address>Fürstenstraße 2</tt:address>
+          <tt:zip>53111</tt:zip>
+          <tt:city>Bonn</tt:city>
+          <tt:country>Germany</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>London</tt:name>
+          <tt:address>23 Englefield Rd</tt:address>
+          <tt:zip>N1 4JX</tt:zip>
+          <tt:city>London</tt:city>
+          <tt:country>United Kingdom</tt:country>
+        </tt:location>
+        <tt:location>
+          <tt:name>Oslo</tt:name>
+          <tt:address>Trondheimsveien 135</tt:address>
+          <tt:zip>0570</tt:zip>
+          <tt:city>Oslo</tt:city>
+          <tt:country>Norway</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Product Management</tt:department>
+      <tt:role/>
+    </item>
+    <item>
+      <title>Freelance — Senior Digital Designer</title>
+      <description>&lt;h3&gt;&lt;strong&gt;About the role&lt;/strong&gt;&lt;/h3&gt;&lt;p&gt;We’re always looking to collaborate with talented freelancers across a variety of projects and teams. This is an open application, meaning there may not be an immediate assignment available—but we’re excited to learn more about you and reach out when the&lt;/p&gt;</description>
+      <pubDate>Fri, 29 May 2026 09:58:48 +0200</pubDate>
+      <link>https://bakkenbaeck.teamtailor.com/jobs/7818607-freelance-senior-digital-designer</link>
+      <remoteStatus>fully</remoteStatus>
+      <guid>798727e6-9e59-4da5-a7d3-bde582595e20</guid>
+      <tt:locations>
+      </tt:locations>
+      <tt:department>Brand</tt:department>
+      <tt:role/>
+    </item>
+  </channel>
+</rss>

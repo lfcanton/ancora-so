@@ -1,0 +1,36 @@
+{
+  "id": 6156067,
+  "shortcode": "42280F3F66",
+  "title": "Chief of Staff to the CEO",
+  "remote": false,
+  "location": {
+    "city": "Barcelona",
+    "country": "Spain",
+    "countryCode": "ES",
+    "region": "Catalonia"
+  },
+  "locations": [
+    {
+      "city": "Barcelona",
+      "country": "Spain",
+      "countryCode": "ES",
+      "hidden": false,
+      "region": "Catalonia"
+    }
+  ],
+  "state": "published",
+  "isInternal": false,
+  "code": null,
+  "published": "2026-09-29T00:00:00.000Z",
+  "type": "full",
+  "language": "en",
+  "department": [
+    "Management"
+  ],
+  "accountUid": "15ae6f9a-d956-43ca-b4a2-50184ef9f5f7",
+  "approvalStatus": "approved",
+  "workplace": "on_site",
+  "description": null,
+  "requirements": null,
+  "benefits": "<p>Free lunch.</p>"
+}

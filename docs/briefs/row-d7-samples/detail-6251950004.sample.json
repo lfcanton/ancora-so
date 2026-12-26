@@ -1,0 +1,57 @@
+{
+ "absolute_url": "https://boards.greenhouse.io/figma/jobs/6251950004?gh_jid=6251950004",
+ "data_compliance": [
+  {
+   "type": "gdpr",
+   "requires_consent": false,
+   "requires_processing_consent": false,
+   "requires_retention_consent": false,
+   "retention_period": null,
+   "demographic_data_consent_applies": false
+  }
+ ],
+ "internal_job_id": 5237775004,
+ "location": {
+  "name": "San Francisco, CA • New York, NY • United States"
+ },
+ "metadata": null,
+ "id": 6251950004,
+ "updated_at": "2026-11-16T11:08:09-05:00",
+ "requisition_id": "2717",
+ "title": "Director, Product Design - Systems & Infrastructure ",
+ "company_name": "Figma",
+ "first_published": "2026-11-16T11:08:09-05:00",
+ "language": "en",
+ "application_deadline": null,
+ "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;Figma is growing our team of passionate creatives and builders on a mission to make design accessible to all. Figma’s platform helps teams bring ideas to life—whether you&#39;re brainstorming, creating a prototype, translating designs into code, or",
+ "departments": [
+  {
+   "id": 4016249004,
+   "name": "Design",
+   "child_ids": [],
+   "parent_id": null
+  }
+ ],
+ "offices": [
+  {
+   "id": 4031430004,
+   "name": "Canada",
+   "location": null,
+   "child_ids": [
+    4031432004,
+    4031431004
+   ],
+   "parent_id": 4033142004
+  },
+  {
+   "id": 4024285004,
+   "name": "US",
+   "location": null,
+   "child_ids": [],
+   "parent_id": 4033142004
+  }
+ ],
+ "ai_disclaimer": null,
+ "include_ai_disclaimer": null,
+ "ai_opt_out_request_url": "http://app4.greenhouse.io/ai_opt_out_request/job_post/6251950004/ai_opt_out"
+}

@@ -1,0 +1,22 @@
+HTTP/2 200 
+date: Thu, 24 Dec 2026 23:11:17 GMT
+content-type: application/rss+xml; charset=utf-8
+content-length: 282
+server: nginx
+x-frame-options: SAMEORIGIN
+x-xss-protection: 0
+x-content-type-options: nosniff
+x-permitted-cross-domain-policies: none
+referrer-policy: strict-origin-when-cross-origin
+surrogate-control: no-store
+cache-control: max-age=5, public, must-revalidate
+strict-transport-security: max-age=31536000; includeSubDomains
+link: <https://bakkenbaeck.teamtailor.com/.well-known/api-catalog>; rel="api-catalog"
+etag: W/"8c9ae705b652f6e1caa4e2c3d49bcc2c"
+last-modified: Tue, 22 Dec 2026 10:49:26 GMT
+x-request-id: 6cc521f1-f3de-4edf-9b46-df62b2b4b0ef
+x-content-digest: dde8ebb0ec92aedb2ae68bf3617fd85bf77aebbb
+age: 0
+x-rack-cache: miss, store
+vary: Origin
+

@@ -1,0 +1,200 @@
+[
+ {
+  "id": "00000000-0000-4000-8000-000000000001",
+  "text": "Lists only",
+  "hostedUrl": "https://jobs.lever.co/acme/1",
+  "applyUrl": "https://jobs.lever.co/acme/1/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany"
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": null,
+  "description": null,
+  "lists": [
+   {
+    "text": "What you will do",
+    "content": "\n<li>Design the thing</li><li>Ship the thing</li>"
+   }
+  ],
+  "additionalPlain": null,
+  "additional": null
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000002",
+  "text": "HTML only",
+  "hostedUrl": "https://jobs.lever.co/acme/2",
+  "applyUrl": "https://jobs.lever.co/acme/2/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany"
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": null,
+  "description": "<div>Hello <b>world</b> &amp; friends</div><div>Second line</div>",
+  "lists": [],
+  "additionalPlain": null,
+  "additional": "<p>Equal opportunity employer</p>"
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000003",
+  "text": "Empty description",
+  "hostedUrl": "https://jobs.lever.co/acme/3",
+  "applyUrl": "https://jobs.lever.co/acme/3/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany"
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": "",
+  "description": "",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000004",
+  "text": "Remote",
+  "hostedUrl": "https://jobs.lever.co/acme/4",
+  "applyUrl": "https://jobs.lever.co/acme/4/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "location": "Remote - Europe",
+   "team": "Growth",
+   "allLocations": [
+    "Remote - Europe"
+   ]
+  },
+  "workplaceType": "remote",
+  "descriptionPlain": "We are hiring.",
+  "description": "<div>We are hiring.</div>",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000005",
+  "text": "Unspecified",
+  "hostedUrl": "https://jobs.lever.co/acme/5",
+  "applyUrl": "https://jobs.lever.co/acme/5/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany"
+   ]
+  },
+  "workplaceType": "unspecified",
+  "descriptionPlain": "We are hiring.",
+  "description": "<div>We are hiring.</div>",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000006",
+  "text": "Two places",
+  "hostedUrl": "https://jobs.lever.co/acme/6",
+  "applyUrl": "https://jobs.lever.co/acme/6/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany",
+    "Lisbon, Portugal",
+    "Berlin, Germany",
+    " "
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": "We are hiring.",
+  "description": "<div>We are hiring.</div>",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000007",
+  "text": "With department",
+  "hostedUrl": "https://jobs.lever.co/acme/7",
+  "applyUrl": "https://jobs.lever.co/acme/7/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Contract",
+   "location": "Paris, France",
+   "team": "Echo",
+   "department": "Marketing",
+   "allLocations": [
+    "Paris, France"
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": "We are hiring.",
+  "description": "<div>We are hiring.</div>",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000008",
+  "text": "Plain text parts",
+  "hostedUrl": "https://jobs.lever.co/acme/8",
+  "applyUrl": "https://jobs.lever.co/acme/8/apply",
+  "createdAt": 1786469891368,
+  "categories": {
+   "commitment": "Full-time",
+   "location": "Berlin, Germany",
+   "team": "Brand",
+   "allLocations": [
+    "Berlin, Germany"
+   ]
+  },
+  "workplaceType": "hybrid",
+  "descriptionPlain": "  Opening and body.  ",
+  "description": "<div>We are hiring.</div>",
+  "lists": [
+   {
+    "text": "Requirements",
+    "content": "<li>One</li><li>Two</li>"
+   },
+   {
+    "text": "Benefits"
+   }
+  ],
+  "additionalPlain": "\n  Extra paragraph.\n",
+  "additional": ""
+ },
+ {
+  "id": "00000000-0000-4000-8000-000000000009",
+  "text": "No categories but the object",
+  "hostedUrl": "https://jobs.lever.co/acme/9",
+  "applyUrl": "https://jobs.lever.co/acme/9/apply",
+  "createdAt": 1786469891368,
+  "categories": {},
+  "workplaceType": null,
+  "descriptionPlain": "We are hiring.",
+  "description": "<div>We are hiring.</div>",
+  "lists": [],
+  "additionalPlain": "",
+  "additional": ""
+ }
+]

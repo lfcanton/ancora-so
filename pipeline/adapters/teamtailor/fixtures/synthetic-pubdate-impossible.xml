@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+  <channel>
+    <title>Bakken &amp; Bæck</title>
+    <description>Current job openings</description>
+    <link>https://bakkenbaeck.teamtailor.com/jobs</link>
+    <item>
+      <title>Role 1</title>
+      <description>&lt;p&gt;We are hiring for role 1.&lt;/p&gt;</description>
+      <pubDate>Sat, 31 Feb 2026 11:16:33 +0100</pubDate>
+      <link>https://bakkenbaeck.teamtailor.com/jobs/7000001-role-1</link>
+      <remoteStatus>none</remoteStatus>
+      <guid>00000000-0000-4000-8000-000000000001</guid>
+      <tt:locations>
+        <tt:location>
+          <tt:name>Amsterdam</tt:name>
+          <tt:address>Korte Prinsengracht 42</tt:address>
+          <tt:zip>1013 GT</tt:zip>
+          <tt:city>Amsterdam</tt:city>
+          <tt:country>Netherlands</tt:country>
+        </tt:location>
+      </tt:locations>
+      <tt:department>Product</tt:department>
+      <tt:role/>
+    </item>
+  </channel>
+</rss>

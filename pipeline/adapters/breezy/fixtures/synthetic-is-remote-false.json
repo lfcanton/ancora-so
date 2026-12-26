@@ -1,0 +1,55 @@
+[
+  {
+    "id": "c0ffee00000b",
+    "friendly_id": "c0ffee00000b-synthetic",
+    "name": "Role K",
+    "url": "https://mapon.breezy.hr/p/c0ffee00000b-synthetic",
+    "published_date": "2026-11-09T14:55:54.303Z",
+    "type": {
+      "id": "fullTime",
+      "name": "Full-Time"
+    },
+    "location": {
+      "id": "ec182433fec8",
+      "country": {
+        "name": "Latvia",
+        "id": "LV"
+      },
+      "city": "Saurieši",
+      "primary": true,
+      "is_remote": false,
+      "streetAddress": {
+        "location": "Other",
+        "isOther": true,
+        "custom": "Street 1"
+      },
+      "name": "Saurieši, LV"
+    },
+    "department": "",
+    "salary": "€2,400+ / month",
+    "company": {
+      "name": "Mapon",
+      "logo_url": null,
+      "friendly_id": "mapon",
+      "isMultipleLocationsEnabled": true
+    },
+    "locations": [
+      {
+        "id": "ec182433fec8",
+        "country": {
+          "name": "Latvia",
+          "id": "LV"
+        },
+        "city": "Saurieši",
+        "primary": true,
+        "is_remote": false,
+        "streetAddress": {
+          "location": "Other",
+          "isOther": true,
+          "custom": "Street 1"
+        },
+        "name": "Saurieši, LV"
+      }
+    ]
+  }
+]
