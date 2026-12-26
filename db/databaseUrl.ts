@@ -3,14 +3,49 @@
 // a direct (non -pooler) host and TLS asked in the URL. No message carries a URL, a user name,
 // a password or a token.
 
+import pg from 'pg';
 import { checkDirect, checkHost } from '../scripts/db-guard.ts';
 import { assertLocalDatabaseUrl } from '../scripts/local-url-guard.mjs';
 import { url as localServerUrl } from '../scripts/pg-local.mjs';
 
 const TLS_SSLMODES = new Set(['require', 'verify-full', 'verify-ca']);
 
-/** Remote path (D29): a real host (no unix socket, no host override) and TLS asked with an accepted sslmode. */
+const REFUSED_DRIVER = 'Refusing a database URL that the database driver would read differently from the checks (host, scheme or TLS): write it as a plain URL with the host in the authority and sslmode=require.';
+const HOSTNAME = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i;
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * What the DRIVER will use, read the way `pg` reads it (it builds `connectionParameters` from `pg-connection-string`, the same parser, without connecting): the host must be the
+ * very host the URL checks judged (not a socket, not `/`-shaped, not loopback, not pooled) and TLS must be on with certificate checks (`ssl` true or an object whose
+ * `rejectUnauthorized` is not false). A URL that `URL` reads one way and the driver another fails here with one fixed message that names nothing from the URL.
+ */
+function assertDriverReadsTheSame(databaseUrl: string, urlHost: string): void {
+  let host: string | undefined;
+  let ssl: unknown;
+  let isDomainSocket: boolean;
+  try {
+    const parameters = (new pg.Client({ connectionString: databaseUrl }) as unknown as { connectionParameters: { host?: string; ssl?: unknown; isDomainSocket?: boolean } }).connectionParameters;
+    host = parameters.host;
+    ssl = parameters.ssl;
+    isDomainSocket = parameters.isDomainSocket === true;
+  } catch {
+    throw new Error(REFUSED_DRIVER);
+  }
+  if (typeof host !== 'string' || isDomainSocket || host.toLowerCase() !== urlHost.toLowerCase() || !HOSTNAME.test(host) || LOOPBACK.has(host.toLowerCase()) || /-pooler(\.|$)/i.test(host)) {
+    throw new Error(REFUSED_DRIVER);
+  }
+  const tlsOn = ssl === true || (typeof ssl === 'object' && ssl !== null && (ssl as { rejectUnauthorized?: unknown }).rejectUnauthorized !== false);
+  if (!tlsOn) throw new Error(REFUSED_DRIVER);
+}
+
+/** Remote path (D29, L1ACT-3): the scheme, a real host (no unix socket, no host override) and TLS asked with an accepted sslmode, all judged on what the driver will use. */
 export function assertRemoteTls(databaseUrl: string): void {
+  if (typeof databaseUrl !== 'string' || !/^postgres(?:ql)?:\/\//.test(databaseUrl)) {
+    throw new Error('Refusing a non-loopback database URL whose scheme is not postgres or postgresql (lowercase, no leading space).');
+  }
+  if (/[\s\p{Cc}]/u.test(databaseUrl)) {
+    throw new Error('Refusing a database URL that contains whitespace or control characters: encode them.');
+  }
   let parsed: URL;
   try {
     parsed = new URL(databaseUrl);
@@ -21,6 +56,10 @@ export function assertRemoteTls(databaseUrl: string): void {
     const lower = key.toLowerCase();
     if (lower === 'host' || lower === 'hostaddr') {
       throw new Error(`Refusing a database URL with a "${key}" query parameter on the remote path: the host must be in the URL authority.`);
+    }
+    // The parser reads these files from disk while it parses: never from a remote URL.
+    if (lower === 'sslcert' || lower === 'sslkey' || lower === 'sslrootcert') {
+      throw new Error('Refusing a database URL with a TLS file parameter on the remote path.');
     }
   }
   let host = parsed.hostname;
@@ -37,6 +76,7 @@ export function assertRemoteTls(databaseUrl: string): void {
   if (sslmode === undefined || !TLS_SSLMODES.has(sslmode)) {
     throw new Error('Refusing a non-loopback database URL that does not ask for TLS: set sslmode to require, verify-ca or verify-full.');
   }
+  assertDriverReadsTheSame(databaseUrl, host);
 }
 
 export interface RemoteAwareUrlOptions {
@@ -111,6 +151,11 @@ export function redactSecrets(message: string, databaseUrl: string | null): stri
         if (value !== '' && /pass|secret|token|key|auth/i.test(key)) {
           secrets.add(value);
           secrets.add(encodeURIComponent(value));
+        }
+        // The driver also reads the user from the query (`?user=`): it is as private as the one in the authority.
+        if (value !== '' && /^(user|username)$/i.test(key)) {
+          users.add(value);
+          users.add(decode(value));
         }
       }
     } catch {

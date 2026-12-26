@@ -937,7 +937,7 @@ describe('pipeline/rollout (D10c) is pure where it says so and pg-free everywher
   const ROLLOUT = join(CORE, '../rollout');
   const CLASSIFIER_DIR = CLASSIFIER;
   const PURE_FILES = ['candidateSql.ts', 'errors.ts', 'fieldPolicy.ts', 'mapper.ts', 'toClassification.ts', 'types.ts', 'version.ts'];
-  const ORCHESTRATION_FILES = ['activate.ts', 'index.ts', 'sweep.ts', 'validate.ts'];
+  const ORCHESTRATION_FILES = ['activate.ts', 'index.ts', 'status.ts', 'sweep.ts', 'validate.ts'];
   const own = sourceFilesOf(ROLLOUT).filter((file) => !relative(ROLLOUT, file).split('\\').join('/').startsWith('testing/'));
   const names = own.map((file) => relative(ROLLOUT, file).split('\\').join('/'));
 

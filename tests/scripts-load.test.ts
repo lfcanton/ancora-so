@@ -16,7 +16,7 @@ const entryPaths = [...entries.map((name) => path.join('scripts', name)), path.j
 
 describe('scripts/*.ts entry points load with plain node', () => {
   it('finds the CLIs this test is about', () => {
-    for (const name of ['ingest.ts', 'purge.ts', 'source.ts', 'board.ts', 'report.ts', 'publish.ts', 'freshness.ts', 'plan-shards.ts', 'gold-candidates.ts', 'import-seed.ts']) expect(entries).toContain(name);
+    for (const name of ['ingest.ts', 'purge.ts', 'source.ts', 'board.ts', 'report.ts', 'publish.ts', 'freshness.ts', 'plan-shards.ts', 'gold-candidates.ts', 'import-seed.ts', 'rollout.ts']) expect(entries).toContain(name);
   });
 
   for (const entry of entryPaths) {

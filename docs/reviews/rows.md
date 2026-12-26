@@ -9725,6 +9725,47 @@ Full cross-family check of AC-Q3 against C6 and J184 O1. Review and test runs us
 
 **BLOCKED.** Four musts and one grouped should. All Checker-launched processes exited, including the three local postmasters. Scratch removed.
 
+### Re-check (Opus 5.5, 2026-12-26)
+
+A fresh re-check after the one fix round. Codex ran out of quota, so this pass ran on Opus 5.5, from a family that is neither Codex nor the Sonnet 5.5 Builder. I re-ran the original probes against the new code myself. The code stayed read-only, with no commit, no network request, no Neon, no `.env*`/`.vercel`/`.neon`, and no browser. DB probes ran in a scratch copy outside the repo with its own local cluster. The reviewed row files were byte-identical in the checkout and in the tested copy (`cmp`). Row CL1d was committed by another session during this pass and touched none of them.
+
+#### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint`, `npm run typecheck` | exit 0, 0 warnings |
+| `npm test -- --maxWorkers=2` (full) | 329 files passed; 17,512 tests passed, 1 skipped |
+| `npm run check:stories`, `npm run db:generate` | exit 0; 50 stories; "No schema changes" |
+| `npm run test:db` (full) | 98 of 99 files passed; 2,047 tests passed, 1 skipped. The only failure is backlog 238, `pipeline/snapshot/scale.db.test.ts:165` (heap 832 against the 623 bound), the known flake |
+| Plain-node URL matrix (`resolveRemoteAwareUrl`, shared by `scripts/rollout.ts`, `db/migrate.ts`, `db/seed.ts`), with each accepted URL re-read by `pg`'s own `connectionParameters` | 60 cases, 0 wrong. Every accepted URL has the same host in the driver, TLS on, and no socket |
+| Plain-node evidence matrix (`checkEvidence`, `classifyEvidence`) and CLI output scans (`runRollout` with an inert connector, 20 runs with synthetic markers for URL, user, password, token, title, file name, caller label, query-parameter user and newline in every input position) | See the areas below |
+| `node scripts/rollout.ts status` spawns: remote without the grant, pooler, `uselibpqcompat`, leading space, remote `JB_DATABASE_URL`, `host=` override, closed loopback port with `?user=` | All exit 1 before any connection, and no marker appears. See L1ACT-R1 (b) for the stderr line count |
+| 14 mutations of the fix-round guards in the scratch copy, each with the matching unit tests | 13 killed, 1 survived (the driver TLS check, L1ACT-R1 (a)) |
+| Scratch `test:db`: the 53 pre-change `activate.db.test.ts` tests plus 4 probes of my own (lone-surrogate reason, real conflicting lock under a waiver, CLI `status` after waived, eval, hand-written eval+waiver and `{}` rows, rollback following the latest live row) | 57 passed |
+
+#### Results per area
+
+| Finding | Result |
+|---|---|
+| L1ACT-1 stored evidence | **Fixed.** `checkEvidence` deep-copies only own, enumerable data properties (descriptors, never `get`) and stores a waiver rebuilt field by field. Inherited, getter, non-enumerable, symbol-key, class-instance, Proxy (lying `get`, extra `ownKeys`, a descriptor that changes per call), array, primitive, `__proto__` key (JSON) and extra keys are all refused with `missing_evidence` or stored exactly as validated. The CLI no longer trims: a reason with spaces around it, quotes and a backslash is in the audit row byte for byte (scratch DB probe, deep equality; jsonb only reorders keys). Option values `1`, `"true"` and `new Boolean(true)` are refused. Mutations M1, M2 and M9 were killed. |
+| L1ACT-2 no input echoed | **Fixed.** `status` prints `waiver` and `waiverKind` and never the reason (also in the scratch DB probe). Stale-baseline, already-active, not-live, unknown-field and evidence-mismatch messages are fixed text. A caller label, file name, directory, positional URL and newline in `--to`, `--field` or the reason never appeared. Every CLI error was one line. A query-parameter user and an authority user are redacted from connection errors. Mutations M6, M8 and M10 were killed. What remains is in L1ACT-R1 (b) to (d). |
+| L1ACT-3 TLS and scheme as `pg` reads them | **Fixed** for all three entry points through the shared resolver. Refused: the Codex case shape (leading space), a trailing space or tab or newline, `socket://`, `http://`, an uppercase scheme, `host=` / `Host=` / `%68ost=` / `hostaddr=`, `sslmode=require&sslmode=disable`, `sslmod%65=disable`, `ssl=false` or `ssl=true` alone, `prefer` / `allow` / `no-verify`, uppercase `SSLMODE` alone, `sslcert` / `sslkey` / `sslrootcert` (any case), an encoded socket or slash host, an empty host, pooler hosts (also uppercase and `%2D`), and `uselibpqcompat=true`. Accepted, with the driver agreeing: `require`, `verify-ca`, `verify-full`, Neon's `channel_binding=require`, `postgresql:`, a port, `disable` then `require`, `ssl=false&sslmode=require`, `?user=`/`?password=`, and the direct host `ep-xxx.eu-west-2.aws.neon.tech`. `--url` and `JB_DATABASE_URL` remain local only. |
+| L1ACT-4 status exactness | **Fixed.** Eval plus a waiver-shaped property reads `no`/`eval` (unit, waiver.db and my DB probe). `{}` and NULL read `unknown`, with `publicLaunch` "not allowed: not recognised". A waived label reads `yes`, and after a rollback the status follows the label's latest bootstrap or activate row. Mutations M3 and M3b were killed. |
+| L1ACT-5 | **Fixed.** One validator, `waiverReasonProblem`, serves the library and the CLI (C0, DEL, C1, U+2028, U+2029; M7 killed). Primitives get a typed `missing_evidence`. The header documents `npm run --silent rollout -- <command>`. |
+| Gates under a waiver | Unchanged and still held: coverage, duplicates, empty comparison set, 7.5 % delta on a non-bootstrap baseline, exactly 5 % passing, stale baseline, already active, bootstrap candidate, and a real conflicting lock answering `busy` with no audit row. The pre-change activation tests all pass on the new code. `scripts/rollout.ts` is the only production caller of `activateVersion`. There is no env read in the library, no change in the ingest, publisher, snapshot or schema code, and `db:generate` is clean. |
+| New defects of the fix | None that leaks, bypasses or misreports. A D11b `eval` with nested detail keys is accepted and stored whole, at depth 6 and 7 inside `eval`. The stricter rule refuses an extra top-level key beside `eval`, a non-JSON value (Date, function, NaN) and objects nested deeper than the copy limit. This is stricter than before only for in-process callers; the CLI file path wraps plain JSON. |
+| Builder departures | Unchanged, and both stops are still right: rollback to `'0'` (audit constraint) and `policyWaiver` (C1 sidecar contract). |
+
+#### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| L1ACT-R1 | should (grouped) | `db/databaseUrl.test.ts`, `db/databaseUrl.ts`, `scripts/local-url-guard.mjs`, `scripts/rollout.ts`, `pipeline/rollout/activate.ts`, `pipeline/rollout/cli.db.test.ts:172` | (a) No test fails when the driver TLS check (`if (!tlsOn)`) is removed: add `uselibpqcompat=true&sslmode=require`, the only URL that check alone refuses. (b) With the D29 `sslmode=require`, `pg-connection-string` prints its 9-line SECURITY WARNING to stderr on every remote run, refused or not. No input leaks, but stderr is no longer one line: recommend `sslmode=verify-full` in the runbook or suppress that warning. (c) Local-guard refusals of `--url` echo its host or socket path (for example a `/tmp/...` socket directory). This is pre-existing D29 text and carries no credential. (d) An unknown driver or database error is printed after redaction with no posting-text filter (synthetic case only). A `localhost` connection refusal (AggregateError) prints an empty message. (e) `scrubCaller` and `redactSecrets` can blank legitimate words (`--max-passes 5000 --batch-size 0` gives "from 1 to [redacted]"; a short password inside a word). (f) For in-process callers, a hostile Proxy trap throws a raw TypeError instead of `missing_evidence` (nothing is written), and the copy depth limit of `eval` detail should be stated for D11b. (g) The test title at `cli.db.test.ts:172` says "and its reason" while the test asserts the reason is absent. (h) Without `--silent`, npm's banner echoes a `--url` value, password included: worth a line in the header. (i) `127.0.0.2` and `0.0.0.0` count as remote (they need the grant and TLS, so nothing leaks). |
+
+#### Verdict
+
+**ACCEPTED.** L1ACT-1 to L1ACT-5 are fixed, and no new must was found. One grouped should (L1ACT-R1) goes to the backlog. All processes this pass started exited, including the scratch postmaster. The scratch copy and its cluster folder were removed.
+
 ## Row CL1d (Checker, 2026-12-26)
 
 Fresh short check by Claude Sonnet 5.5 (Flash built it). Read-only on code; no network; no `.env*`, `.vercel/`, `.neon` read; no Neon connection. Counts and kinds only. Other builders' files (rollout, `db/databaseUrl.ts`, `.github`) ignored. The only file written is this section.
@@ -9775,3 +9816,7 @@ Fresh short check by Claude Sonnet 5.5 (Flash built it). Read-only on code; no n
 ## Row CL1d (Lead acceptance, 2026-12-26)
 
 Built by Flash, check by Sonnet 5.5: BLOCKED on one must (two description fragments of `row-d8d-samples/list.sample.xml` cut mid-tag), fixed by the same builder in one targeted round and verified by the Lead with a read-only scan (no open tag left before a closing list tag; 24 test files pass): ACCEPTED (J117, J187). Every posting of the real and synthetic fixtures and the samples now carries at most 800 characters of description text in total (the highest is 726, the Personio, Pinpoint and Lever multi-section postings shortened from the last section backwards), the home-path and one LAN address redactions are done in two docs, and the Personio, BambooHR and Teamtailor tests pin exact lengths. Shoulds in backlog 280. The HR1 history check that found these (Personio fixtures, docs samples) needs the rewrite to be redone on this tree.
+
+## Row L1-ACT (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5, full check by Codex `gpt-6.2-sol`: BLOCKED on four musts (the stored waiver could differ from the validated one, the CLI echoed caller input and the waiver reason, TLS and scheme were checked on a URL the driver reads differently, `status` could misreport a waiver) and one grouped should; ONE fix round by the same builder; re-check by Opus 5.5 (Codex hit its usage limit): ACCEPTED, no musts (J117, J188). Amendment `cg` written. Shoulds in backlog 281. Full `npm test` (17,512) and the full `test:db` (the only failure the known flake 238) pass. A waived staging activation is now possible ONLY through `npm run --silent rollout` with `ALLOW_STAGING_ACTIVATION=1` and `--staging-waiver`; the L5 checklist must verify `rollout status` shows no waiver before a public launch.

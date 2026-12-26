@@ -27,6 +27,7 @@
     "source": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/source.ts",
     "board": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/board.ts",
     "seed:boards": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/import-seed.ts",
+    "rollout": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/rollout.ts",
     "report": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/report.ts",
     "publish": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/publish.ts",
     "freshness": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/freshness.ts",
