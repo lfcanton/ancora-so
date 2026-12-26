@@ -1229,7 +1229,7 @@ describe('0015 source_switch on an empty and a populated database (D27a, J134 c)
     expect(Object.keys(snapshot.tables['public.ats_terms'].columns)).toEqual(['ats', 'allow_summary', 'terms_checked_at', 'notes', 'enabled', 'disabled_at', 'disabled_reason']);
     expect(Object.keys(snapshot.tables['public.ats_terms'].checkConstraints)).toEqual(['ats_terms_enabled_check']);
     const journal = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string }[] };
-    expect(journal.entries.at(-1)).toMatchObject({ idx: 15, tag: id15 });
+    expect(journal.entries[15]).toMatchObject({ idx: 15, tag: id15 });
     await client.end();
   });
 });

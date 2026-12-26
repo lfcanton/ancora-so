@@ -197,6 +197,8 @@ export const populate: Record<string, (client: Queryable) => Promise<void>> = {
   '0013_gold_excerpts': (client) => populate['0012_model_spend_unattributed'](client),
   // 0014 added two nullable columns: the same rows again, so the next migration is shown to keep every row.
   '0014_workday_posted_raw': (client) => populate['0013_gold_excerpts'](client),
+  // 0015 added three columns and replaced the view: the same rows again, so the next migration is shown to keep every row.
+  '0015_source_switch': (client) => populate['0014_workday_posted_raw'](client),
 };
 
 export const verify: Record<string, Verify> = {
@@ -582,5 +584,14 @@ export const verify: Record<string, Verify> = {
     await client.query(`UPDATE ats_terms SET enabled = true, disabled_at = NULL, disabled_reason = NULL WHERE ats = 'lever'`);
     const validated = await client.query(`SELECT convalidated FROM pg_constraint WHERE conname = 'ats_terms_enabled_check'`);
     expect(validated.rows).toEqual([{ convalidated: true }]);
+  },
+  '0016_publish_ledger': async ({ client, before, after }) => {
+    // 0016 only creates six NEW, empty tables: every table that existed is byte for byte what it was (the fence row and the policy row included), and the six are the only new ones.
+    const added = [...after.keys()].filter((table) => !before.has(table)).sort();
+    expect(added).toEqual(['blob_ops', 'snapshot_blob_refs', 'snapshot_blobs', 'snapshot_details', 'snapshot_generations', 'snapshot_sidecars']);
+    for (const [table, digest] of before) {
+      expect(after.get(table), `table ${table} changed`).toBe(digest);
+    }
+    for (const table of added) expect((await client.query(`SELECT count(*)::int AS n FROM "${table}"`)).rows, table).toEqual([{ n: 0 }]);
   },
 };

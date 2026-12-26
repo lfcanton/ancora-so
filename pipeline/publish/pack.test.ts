@@ -509,3 +509,43 @@ describe('inputs: one generation, exactly', () => {
     expect(plan.pointer).toEqual({ v: 1, generation: 1, cut_at: DAY1, taxonomy_revision: plan.core.value.taxonomy_revision, core: { url: urlOf(plan.core.path), path: plan.core.path, sha256: plan.core.sha256, bytes_gz: plan.core.bytesGz } });
   });
 });
+
+// Row D14b-2, backlog 263 (D14b-1-2): a pack the ledger holds as uploaded states the size RECORDED at its upload, never one computed again in this run. The Postgres half is in `ledger.db.test.ts`.
+describe('backlog 263: the recorded size of an uploaded pack', () => {
+  const seal = (ledger: PackLedger, g: number, cutAt: string) => planPublication({ ...synthGeneration({ g, cutAt, members: range(1, 4) }), ledger, urlOf, limits: { packMax: 4, rollingMax: 4 } });
+
+  test('a retried seal states the ledger\'s size for the pack it re-uses; a pack uploaded now states the size of its own bytes; the core name follows the ledger and nothing else', () => {
+    const first = seal(emptyLedger(), 1, DAY1);
+    const pack = first.newPacks[0] as NonNullable<(typeof first.newPacks)[number]>;
+    expect(first.core.value.details.packs[0]?.bytes_gz).toBe(pack.bytesGz); // uploaded now: the size of the bytes of this run
+    const recordedAs = (bytesGz: number): PackLedger => ({ details: new Map(), packs: new Map([[pack.path, { path: pack.path, sha256: pack.sha256, bytesGz, createdG: 1, size: 4 }]]), lastSealDay: null });
+
+    // the pack was uploaded before (a crashed run) with a size that is NOT what this run computes: the core states the recorded one
+    const odd = seal(recordedAs(pack.bytesGz + 5), 2, DAY1_LATER);
+    expect(odd.newPacks[0]).toMatchObject({ path: pack.path, alreadyUploaded: true, bytesGz: pack.bytesGz });
+    expect(odd.core.value.details.packs[0]).toMatchObject({ path: pack.path, bytes_gz: pack.bytesGz + 5 });
+    expect(odd.planned.packs).toBe(0);
+
+    const other = seal(recordedAs(pack.bytesGz + 6), 2, DAY1_LATER);
+    const same = seal(recordedAs(pack.bytesGz + 5), 2, DAY1_LATER);
+    expect(other.core.sha256).not.toBe(odd.core.sha256); // another recorded size, another core name
+    expect(same.core.sha256).toBe(odd.core.sha256); // the same recorded size, the same name, however the bytes of the pack were compressed this time
+    expect(same.core.gz).toEqual(odd.core.gz);
+    // the recorded size is the ONLY thing that moved
+    const strip = (plan: PackPlan) => ({ ...plan.core.value, details: { ...plan.core.value.details, packs: plan.core.value.details.packs.map((ref) => ({ ...ref, bytes_gz: 0 })) } });
+    expect(strip(other)).toEqual(strip(odd));
+    // a pack that is not in the ledger as uploaded always states its own size
+    expect(seal(emptyLedger(), 2, DAY1_LATER).core.value.details.packs[0]?.bytes_gz).toBe(pack.bytesGz);
+  });
+
+  test('a pack that is kept (not sealed this run) states the ledger\'s size, as before', () => {
+    const first = seal(emptyLedger(), 1, DAY1);
+    const pack = first.newPacks[0] as NonNullable<(typeof first.newPacks)[number]>;
+    const ledger = applyPlan(emptyLedger(), first);
+    const recorded: PackLedger = { ...ledger, packs: new Map([[pack.path, { ...(ledger.packs.get(pack.path) as LedgerPackLike), bytesGz: pack.bytesGz + 9 }]]) };
+    const next = seal(recorded, 2, DAY1_LATER);
+    expect(next.newPacks).toEqual([]);
+    expect(next.core.value.details.packs[0]).toMatchObject({ path: pack.path, bytes_gz: pack.bytesGz + 9 });
+  });
+});
+type LedgerPackLike = PackLedger['packs'] extends ReadonlyMap<string, infer V> ? V : never;

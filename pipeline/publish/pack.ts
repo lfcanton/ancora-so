@@ -164,7 +164,12 @@ export function planPublication(input: PackInput): PackPlan {
     const pack = ledger.packs.get(path) as LedgerPack;
     referenced.set(path, { path, sha256: pack.sha256, bytesGz: pack.bytesGz, createdG: pack.createdG });
   }
-  for (const pack of sealing) referenced.set(pack.path, { path: pack.path, sha256: pack.sha256, bytesGz: pack.bytesGz, createdG: pack.createdG });
+  // A pack the ledger already holds as uploaded states the size RECORDED at its upload, never the gzip size computed again in this run: the core's name must not depend on the zlib build
+  // that happens to run the retry (D14b-1 check, backlog 263). A pack uploaded now states the size of the bytes this run uploads.
+  for (const pack of sealing) {
+    const recorded = ledger.packs.get(pack.path);
+    referenced.set(pack.path, { path: pack.path, sha256: pack.sha256, bytesGz: recorded?.bytesGz ?? pack.bytesGz, createdG: pack.createdG });
+  }
   const order = sorted(referenced.values(), (a, b) => a.createdG - b.createdG || compareText(a.path, b.path));
   const position = new Map(order.map((pack, index) => [pack.path, index]));
   const packs: PackRef[] = order.map((pack) => ({ path: pack.path, url: input.urlOf(pack.path), sha256: pack.sha256, bytes_gz: pack.bytesGz }));

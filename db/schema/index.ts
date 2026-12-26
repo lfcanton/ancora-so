@@ -9,6 +9,7 @@ export * from './goldExcerpts.ts';
 export * from './policy.ts';
 export * from './policyActivations.ts';
 export * from './postings.ts';
+export * from './publication.ts';
 export * from './requests.ts';
 export * from './robots.ts';
 export * from './spend.ts';

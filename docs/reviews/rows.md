@@ -8413,3 +8413,109 @@ None survives. O2 and O3 are each caught by a single test, which is enough but t
 ## Row D14b-1 (Lead acceptance, 2026-12-25)
 
 Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-1.md`): ACCEPTED with no musts (J117), no fix round. Gates: lint, typecheck, 15,684 unit tests, `test:db` all green but the known clock test (backlog 259 a); six-generation real-data churn, exact limits and determinism across processes checked; 8 mutations killed. Shoulds in backlog 263; J161. Measured: real core ratio about 7.7:1, 25 members 2.5 KB gz.
+
+## Row D14b-2 (Checker, 2026-12-26)
+
+Full check by Opus 5.5. Codex has no quota and Gemini cannot open a session. The Builder was Sonnet 5.5, the same family, so I reran every probe myself and took nothing from the Builder's report, which was not given to me. Dated by the clock: 2026-12-26 01:10 CET. I only read the code. The row touches `db/` (migration 0016 and its `.down.sql`, the drizzle meta, `db/schema/publication.ts`, `index.ts`, `populated.ts`, one line of `migrations.db.test.ts`, the new `publishLedger.db.test.ts`) and `pipeline/publish/` (`ledger.ts`, `compositeStore.ts`, `testing/pgLedger.ts`, three DB tests, and the backlog 263 b edit in `pack.ts` with its tests). `pipeline/snapshot/`, `lib/` and `components/` are untouched. I ignored `docs/playbook.md`, as the brief says. I made no network request.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 15,686 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 |
+| `npm run db:generate` | "No schema changes, nothing to migrate": no drift |
+| `npm run test:db` (FULL, in the repo; the runner started and stopped its own Postgres) | 85 of 86 files and 1,806 of 1,807 tests pass, 1 skipped. The only failure is the known `pipeline/sources/cli.db.test.ts:95` (clock, backlog 259 a) |
+| Scratch copy outside the repo (no `.env*`), own clusters (`JB_PGDATA` at short scratch paths, only through `scripts/test-db.mjs`, stopped after each run) | My probes `zzreal`, `zzledger` and `zzorphan` (below) |
+| Mutations: 11 runs of the five ledger DB test files on the scratch copy | 11 of 11 killed |
+
+### Real-data results
+
+- **Real corpus (D10c: 939 real postings swept with the real rules, 25 published), 7 generations.** Every build ran on a **fresh empty directory** through the `CompositeStore`. Each generation was then packed against `readPackLedger`, recorded as an intent, put to a fake Blob that only records calls (each call gets a `blob_ops` row before it and its outcome after it), marked uploaded, fenced and served. After every step I read the tables with my own SQL. What happened:
+  - g1 sealed 25 details into 1 pack (`day`).
+  - g2 closed 2 postings and changed 1 detail. The 2 closed postings became tombstones and left `snapshot_details`. 22 stayed kept in the pack and 1 went to rolling. g1 became `served` + superseded.
+  - g3 ran on the next UTC day. It changed 2 more details and sealed by `day`, with `sealed_day` 2026-12-25.
+  - g4 had a real `setActive` between upload and fence. Result: `policy_moved` (`activated_at`) and abandoned. The fence row, the references and the details were unchanged.
+  - g5 changed only the field policy (a synthetic writer that keeps `activated_at`). Result: `policy_moved` (`field_policy`).
+  - g6 and g7 were fenced.
+  - After intent, nothing but the generation and the staged blobs changed. After every fence, the references were exactly the core and its packs. A reader of mine, working only from the fake Blob, checked every served core: gunzip, SHA-256, `bytes_gz` equal to the file length, and every member's detail from rolling or its pack equal to the D14a detail.
+  - **AC-PUB-8 on real data:** `readPrevious` on an empty directory with the sidecars in Postgres equals `readPrevious` on the full local store (g1's local half plus its sidecars written back as files), so the same members, departed ids and known-id entries.
+  - Only the three sidecars per generation are in `snapshot_sidecars`. The only Blob calls are `put`, and the number of `blob_ops` rows equals the number of calls.
+  - **Sweep candidates at +1, 23, 24, 25, 48, 72 and 200 h equal my own derivation** (older than 24 h by upload, else intent; not referenced by the last 3 fenced or by a generation served now or superseded within 24 h). No candidate is in the served generation's references or in any `snapshot_details` location.
+- **Five recorded feeds through the real runner**, 2 generations, each on an empty directory: fenced and served. The second reads its previous generation from Postgres (4 members kept in the first pack). Only sidecar paths reached Postgres.
+- **Kill at every statement.** For 8 writes (`recordIntent` 8 statements, `markUploaded` 4, `fence` 12, `markServed` 4, `recordBlobOp` 4, `markBlobsDeleted` 4, `putSidecar` 4, `pruneSidecars` 4), I used `pg_terminate_backend` on the ledger's own backend before statement k, for every k.
+  - Every outcome is exactly the state before or exactly the clean state, never anything else.
+  - A kill at `BEGIN` is retried once on a new connection and gives the clean state with single effects. There is one `blob_ops` row, not two.
+  - A rerun after any other kill reaches exactly the clean state.
+- **`lock_timeout` from a third connection** (timeout 400 ms). Each of these held locks makes the operation `busy` after 401 to 427 ms with nothing written:
+  - the fence row, the policy row (an activation) or the generation row against `fence`;
+  - a blob row against `recordIntent`;
+  - a table lock on `blob_ops` against `recordBlobOp` and against `blobWindow` (a read);
+  - a table lock on `snapshot_sidecars` against `putSidecar`;
+  - the generation rows against `markServed`;
+  - a table lock on `snapshot_blobs` against `sweepCandidates`.
+- **Two publishers and an activation at once.** 30 rounds of two publishers on two pools (one pool in the Madrid zone), each running intent, upload, sidecars, fence and serve, while a third connection ran 14 activation-shaped transactions (the policy row `FOR UPDATE`, then a bump of `activated_at` and `field_policy`). Results: 36 fenced, 8 `lost`, 16 `policy_moved`, and no deadlock and no other error. The fence row ends on the newest fenced cut. No reference points at a blob that is not `uploaded`. An abandoned generation has no references. No fenced generation was built under a policy older than one activated before its fence started.
+- **40 generations of churn, two seeds, through a Madrid-zone pool.** Cuts run from 2026-12-31 18:00Z across the UTC midnight into 2027 (and the Madrid midnight an hour earlier), then jump to 2027-01-31 21:00Z and cross 1 February. The real 24 h sweep ran after every fence. About 15 % of runs crashed after a prefix of uploads, leaving an unfinished `put`. About 10 % of runs were fenced but served only by the next run (step 0). Blob calls were logged with failed outcomes.
+  - My own comparison with the D14b-1 simulator matched at every generation: the simulator applies `applyPlan` and removes exactly the packs the real sweep deleted. Equal were the ledger the packer reads, the core hash, the seals, the seal days, the re-homes, `unreferencedPacks`, the ledger changes and the planned operations.
+  - Seeds 5 and 77: 26 and 28 seals on 6 and 7 distinct days, 7 re-homes each, 53 and 58 swept.
+  - `sealed_day` is always the UTC day of the cut.
+  - No sweep candidate is referenced by the generation just fenced or by a details location.
+  - `blobWindow` at 5 instants (00:30Z on 1 January, around 1 February, and 31 days later) equals my own sum: `put` + `list` strictly after now − 744 h, failed and unfinished calls included, `del` separate.
+- **Migration down on a database with data** (ledger rows, a `blob_ops` row, a sidecar): only `0016_publish_ledger` is reversed, the six tables go, every other table remains, the fence row keeps its one row, and up again gives empty tables.
+
+### Mutations (scratch copy; the five ledger DB test files)
+
+| Mutation | Killed by |
+|---|---|
+| B1 the fence wins an equal cut (`<=`) | lost-race test |
+| B2 `del` counted as advanced | window test |
+| B3 sweep grace inclusive (`<=`) | 24 h boundary test |
+| B4 no "served within 24 h" protection | served-grace test |
+| B5 state `orphan` renamed in the migration | 5 tests (AC-PUB-7 shape, up/down/up, the mutation test, CHECKs, sweep) |
+| M1 (mine) fence ignores the field-policy digest | policy-moved test (its field-policy case) |
+| M2 (mine) `markServed` may go backwards | fence test (`markServed(2)` after g3) |
+| M3 (mine) sweep takes `staged` rows at any age | 24 h boundary test |
+| M4 (mine) prune removes the newest complete generation | retention test |
+| M5 (mine) window skips unfinished calls | window test |
+| M6 (mine) fence skips the `uploaded` check | fence test |
+
+B1 to B5 are my guesses at the Builder's kind of mutation: the Builder's list of 22 was not in my brief, so I could not rerun those exact five.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-2-1 | should (fix before D14b-4) | `db/migrations/0016_publish_ledger.sql:45`, `db/schema/publication.ts:105`, `pipeline/publish/ledger.ts:456` | **An audit orphan can never be marked deleted.** `snapshot_blobs_created_g_known_check` allows `created_g IS NULL` only while `state = 'orphan'`. An orphan older than 24 h IS a sweep candidate (`sweepCandidates` returns it), but `markBlobsDeleted` on it fails with 23514. Because the update covers the whole batch (`path = ANY`), every other candidate in the same batch fails too. Reproduced. This is the real flow of design §4.7 step 11 and §4.8 ("ledger lost: … swept as orphans"). The effect is a stuck sweep and growing storage, never a false page. Fix: allow `created_g IS NULL` for `deleted` too (or for any state of a row that was an orphan), plus a test. The Builder's other added CHECKs hold on every real flow I ran |
+| D14b-2-2 | should (grouped: needs a configuration or an input that no real single-publisher run produces) | `ledger.ts:366`, `:456`, `:400`, `:375`, `:246`/`:433`, `:167`/`:222`; migration `:42` | (a) **Fence vs sweep TOCTOU:** the fence reads the referenced blobs as `uploaded` without a lock. A `markBlobsDeleted` that commits while the fence waits on the fence row lets the fence commit references to 3 `deleted` packs (reproduced with a third connection). For a real sweep to pick a pack that a racing plan keeps, there would have to be two publishers at once, plus three other fences during one run. The Actions concurrency group excludes that, but the design says "the fence covers a race anyway". A `FOR SHARE` on the referenced blob rows in the fence (or a recheck in `markBlobsDeleted`) closes it. (b) `markServed` orders by `g`, not by cut. When two concurrent builders take `g` and cut in opposite orders (seen in the race run: fence order …58, 60, 59), the newest-cut generation stays `fenced` while an older one is "served now". (c) `superseded_at` is set at the successor's fence, not at its serve. With a Redis outage longer than 24 h and 3 more fences, the generation Redis still serves loses its protection (its members have expired by then: fail closed). (d) "Last fenced" (`readLatestFenced`, the sweep's last 3) orders by the caller's `at`, not by the fence order (the cut); a clock skew between runners reorders it. (e) `sealed_day::text` depends on the session `DateStyle`: a non-ISO `DateStyle` would make every run seal. `to_char(…, 'YYYY-MM-DD')` avoids it. (f) The path CHECK refuses a path outside the content-addressed layout (for example `s/v1/manifest.json`), so the audit cannot record a foreign file as an orphan; D14b-4 must handle it |
+
+### Lead-judgement items
+
+- **`snapshot_generations.sealed_day`: necessary, accept.** The packer's `lastSealDay` is "the day of the last generation that sealed". A retried seal reuses packs whose `created_g` is a crashed or abandoned run, so the other columns cannot give that day exactly. The CHECK is always satisfiable: a retry of the same `g` keeps its intent's `cut_at`; a retry across midnight is a new generation with its own cut (its `sealed_day` is that cut's day, while the reused packs keep the old `created_g`); and the fence computes the day from the row's own `cut_at`. Verified across the UTC midnight from a Madrid-zone pool: every seal wrote the cut's UTC day, and the CHECK never fired.
+- **The extra CHECKs:** fine and useful, except `created_g_known` (D14b-2-1). The sidecar CHECK (path regex + `g` + `sha256 = sha256(bytes)`) is a real last line of defence for AC-PUB-9.
+- **The backlog 263 b edit in `pack.ts`:** correct and minimal. A sealed pack already uploaded states the ledger's recorded `bytes`, and a kept pack already did. No core name depends on this run's gzip for a reused pack.
+
+### Checked and fine
+
+- **Migration and schema.** The tables, keys and states are exactly §4.1, plus `detail_count`, `created_g` and `sealed_day`. The numbering is 0016, and the next free is 0017. Populate and verify run from 0015 to 0016 in `migrations.db.test.ts` (the 0015 populate was added). Down is clean, also with data. The indexes fit the queries.
+- **The fence** (one transaction, 12 statements, in this order):
+  - the generation row `FOR UPDATE`;
+  - the sidecar consistency check;
+  - the policy row `FOR SHARE`, and a compare of label, `activated_at`, audit tail and field-policy digest at microsecond text precision;
+  - the `uploaded` check;
+  - `cut_at <` (strict) plus the trigger;
+  - the references, the details and the seal day.
+  
+  A moved policy and a lost race are `abandoned` and committed, with nothing else written. An activation does not touch `snapshot_pointer` or the ledger, so there is no lock cycle, and none appeared under load.
+- **Transactions.** Each operation is one transaction, `lock_timeout` and `statement_timeout` are set locally, and `55P03` becomes `busy`. The `BEGIN` retry cannot run work twice.
+- **The governor's window:** `put` and `list` only, failed and unfinished calls counted, a strict 744 h elapsed window, independent of the time zone.
+- **The `CompositeStore`.** Routing is by one predicate, and a stale sidecar-named local file is invisible. Retention keeps the 5 newest generations and the newest complete one.
+- **The differential test** of the Builder is real (it seals, re-homes and sweeps), and so is mine with the 24 h sweep.
+- **Process rules.** Only processes I started were stopped. No browser was used. The probes live only in the scratch copy.
+
+**Verdict: ACCEPTED** (no must under J117; D14b-2-1 should be fixed in a small fix row or folded into the D14b-4 brief before the audit exists; D14b-2-2 to the backlog).
+
+## Row D14b-2 (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-2.md`): ACCEPTED with no musts, two shoulds (J117), no fix round. Gates: lint, typecheck, 15,686 unit tests, `db:generate` no drift, `test:db` all green but the known clock test. Real corpus end to end over 7 generations; connection killed before every statement of 8 ledger writes; `lock_timeout` proven; 40 generations of churn across midnight and a Madrid-zone pool equal to the D14b-1 simulator; migration down with data; 11 of 11 mutations caught. Migration 0016 (not applied to Neon). Shoulds in backlog 264; J162.
