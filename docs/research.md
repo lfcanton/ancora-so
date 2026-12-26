@@ -560,12 +560,12 @@ Each figure shows its inputs. **All derived figures are unverified until L2 meas
 | Boards per shard-run | about 157 | 7,514 ÷ (4 shards × 12 runs); about 23 s of budget each with 4 lanes in 900 s |
 | Actions minutes a month | 22,320 for ingest; about 25,000 with scan, discover, report, purge, CI | 4 × 12 × 15 min × 31 days; architecture §7. Public: free. Private: 2,000 (5b), used up in under 3 days |
 | Publishes a day | 12 | one per 2 h cycle (active cadence, architecture §4.1; assumption) |
-| Blob writes a day | **at most about 60** (5 per publish) | 2,000 advanced operations ÷ 31 days = 64, minus a margin for list, sweep and dashboard browsing (1c). The current layout (one detail blob per new posting) does not fit |
+| Blob writes a day (UPDATED by the D14b design, S2b and amendment cc: about 13 uploads a day, 431 a month, 765 with deletes counted, against 2,000) | **at most about 60** (5 per publish) | 2,000 advanced operations ÷ 31 days = 64, minus a margin for list, sweep and dashboard browsing (1c). The current layout (one detail blob per new posting) does not fit |
 | Bytes published a day | about 7.5 MB | results 200 KB × 12 + details 150 × 2 KB + company and tombstone ≤ 200 KB each × 12 (assumption) |
 | Blob storage | about 190 MB of 1 GB | 15 generations kept (24 h grace × 12 a day + 3) × about 5.6 MB with no reuse + logos 1,000 × 100 KB |
 | Blob cache-miss reads | at most 322 a day | 10,000 simple operations ÷ 31 (1b): a new generation's URL misses once per CDN region, so the web must read few blobs per generation |
 | Blob transfer | at most 330 MB a day | 10 GB ÷ 31 (1d) |
-| Redis commands a day for N views | 3N + about 3,000 for the drain ≤ 16,129, so **N ≤ about 4,300 views and clicks a day** | 500,000 ÷ 31 (3a); 3 commands per view or click (architecture §6, §7); drain cost is an assumption |
+| Redis commands a day for N views | 3N + about 3,000 for the drain ≤ 16,129, so **N ≤ about 4,300 views and clicks a day** (UPDATED by S2b and the D14b design: `EVAL` costs 3 commands, the publisher uses about 84 a day, the reader 4 per view: **N about 3,264 a day**) | 500,000 ÷ 31 (3a); 3 commands per view or click (architecture §6, §7); drain cost is an assumption |
 | Function invocations | at most 32,258 a day | 1,000,000 ÷ 31 (2c); Active CPU (4 h a month, 2d) binds first if a request uses more than about 14 ms of CPU |
 | Neon compute | about 41 of 100 CU-hours a month | 12 runs × (15 min + 5 min idle tail) × 0.25 CU × 31 = 31, + about 10 for scan, purge, report and drain (assumption). Holds only if the 4 shards run **at the same time** (one after another: 124) and the compute is **fixed at 0.25 CU** (at 2 CU: 248) |
 | Neon egress | at most 161 MB a day, about 13 MB per publish | 5 GB ÷ 31 (4c) ÷ 12 publishes, pipeline reads included |
