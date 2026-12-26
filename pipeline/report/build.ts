@@ -408,7 +408,7 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
     }
   }
 
-  // Row D27d: a converging board is NOT an outage (it shows on its own line in the Boards section); one source line per source whose converging boards are STALLED (at least two capped runs in a day and the latest made no progress) needs a human.
+  // Row D27d: a converging board is NOT an outage (it shows on its own line in the Boards section); one source line per source whose converging boards are STALLED (at least two capped runs in a day and the latest two both made no progress, backlog 257 j) needs a human.
   if (report.boards.status === 'ok') {
     for (const row of report.boards.data.converging) {
       if (row.stalled === 0) continue;
@@ -416,7 +416,7 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
         code: `converging_stalled:${row.ats}`,
         state: 'attention',
         count: row.stalled,
-        text: `Source ${row.ats}: ${plural(row.stalled, 'board', 'boards')} ${row.stalled === 1 ? 'is' : 'are'} fetched a slice at a time and made no progress (their latest capped run added nothing, or the details still owed and the postings kept did not move between the last two runs). A host that states a long Crawl-delay, a list that does not fit a shard, or a slow tenant can do this.`,
+        text: `Source ${row.ats}: ${plural(row.stalled, 'board', 'boards')} ${row.stalled === 1 ? 'is' : 'are'} fetched a slice at a time and made no progress (neither of their latest two capped runs made progress: each added nothing, or its details still owed and postings kept did not move from the run before). A host that states a long Crawl-delay, a list that does not fit a shard, or a slow tenant can do this.`,
       });
     }
   }

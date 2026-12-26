@@ -112,7 +112,7 @@ export interface GoneRecentRow {
 }
 /**
  * Row D27d: a source with CONVERGING boards: boards of a source whose details are fetched a slice at a time, with a capped run (`details_deferred`) in the last day and no healthy fetch since. `stalled` is the boards among
- * them with at least `STALLED_MIN_RUNS` capped runs that day whose LATEST made no progress (it added nothing, or `owed` did not fall and `stored` did not grow since the one before); `owed` is the details still owed, summed over the boards whose last capped run knew the number, and `owedUnknown` the boards whose did not
+ * them with at least `STALLED_MIN_RUNS` capped runs that day whose LATEST TWO both made no progress (each added nothing, or `owed` did not fall and `stored` did not grow since the run before it); `owed` is the details still owed, summed over the boards whose last capped run knew the number, and `owedUnknown` the boards whose did not
  * (the list did not finish).
  */
 export interface ConvergingRow {

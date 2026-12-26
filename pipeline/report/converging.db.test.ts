@@ -1,7 +1,7 @@
 // Row D27d, part of the report: the converging boards on a REAL local PostgreSQL (`npm run test:db`). A capped run (`failed` / `details_deferred`) writes its fetch row with an `error` that starts with the classifier's marker and
 // grammar (`details_deferred added=A owed=N stored=K`, `N+` when the number is only a floor); the report reads them back in ONE read-only statement: a board is CONVERGING while it has a capped run in the last day and no healthy
-// fetch since, STALLED when it had at least two of them and the LATEST made no progress (D27d-1: it added nothing, or `owed` did not fall and `stored` did not grow since the run before; a floor cannot be compared and `added > 0`
-// decides). A stalled board needs a human; a converging one is a line of its own, never an outage. The rest of the report does not move.
+// fetch since, STALLED when it had at least two of them and its LATEST TWO both made no progress (backlog 257 j: a run makes progress when it added something AND, with an earlier capped row in the window, `owed` fell or `stored` grew since the run
+// before; a floor cannot be compared and `added > 0` decides). A stalled board needs a human; a converging one is a line of its own, never an outage. The rest of the report does not move.
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTo } from '../../db/migrate.ts';
@@ -51,12 +51,18 @@ beforeAll(async () => {
   await fetchRow(7, HOUR, 'failed', capped(0, '40'));
   // 8: THE CHECKER'S PROBE (D27d-1): the first run added 41 postings, and every run after it fetched the same 41 details again: `added=0`, `owed` and `stored` never move
   await workday(8, [[41, '686', 0], [0, '686', 0], [0, '686', 0], [0, '686', 0]]);
-  // 9: the latest run says it added postings, but `owed` did not fall and `stored` did not grow since the run before: NO progress, stalled
+  // 9: the latest run says it added postings, but `owed` did not fall and `stored` did not grow since the run before: that run made NO progress, but the run before it added 5: NOT stalled (backlog 257 j)
   await workday(9, [[5, '100', 0], [5, '100', 0]]);
   // 10: `owed` did not fall but `stored` GREW: progress, converging
   await workday(10, [[10, '100', 10], [10, '100', 20]]);
   // 11: the run before had an unknown number owed (a floor), the latest added postings: they cannot be compared, `added > 0` decides: progress
   await workday(11, [[0, '1+', 0], [20, '60', 0]]);
+  // 14: progress, progress, then ONE zero run: NOT stalled (the latest made no progress but the one before it did)
+  await workday(14, [[300, '427', 0], [300, '127', 300], [0, '127', 300]]);
+  // 15: progress, then TWO zero runs in a row: STALLED
+  await workday(15, [[300, '427', 0], [0, '427', 300], [0, '427', 300]]);
+  // 16: `owed` fell and `stored` grew, but the run added nothing: the existing progress meaning is kept, so neither run made progress: STALLED
+  await workday(16, [[0, '427', 0], [0, '127', 10]]);
   // greenhouse 12: a FIRST capped run with postings added and no earlier row: converging
   await addCompanyBoard(session, 12, { ats: 'greenhouse', tier: 'candidate', extra: never });
   await fetchRow(12, 2 * HOUR, 'failed', capped(110, '40', 10));
@@ -78,19 +84,19 @@ describe('the converging boards in the weekly report', () => {
     if (!input.boards.ok) throw new Error(`boards failed: ${input.boards.code}`);
     expect(input.boards.data.converging).toEqual([
       { ats: 'greenhouse', boards: 1, stalled: 0, owed: 40, owedUnknown: 0 },
-      { ats: 'workday', boards: 8, stalled: 4, owed: 127 + 727 + 500 + 686 + 100 + 100 + 60, owedUnknown: 1 },
+      { ats: 'workday', boards: 11, stalled: 5, owed: 127 + 727 + 500 + 686 + 100 + 100 + 60 + 127 + 427 + 127, owedUnknown: 1 },
     ]);
   });
 
   test('a stalled source is ONE needs-a-human line; a source that only converges has none; the Boards section has the converging table', async () => {
     const report = buildReport(await loadReportInput(session, { now }));
     const lines = report.needsHuman.filter((item) => item.code.startsWith('converging_stalled:'));
-    expect(lines.map((line) => [line.code, line.state, line.count])).toEqual([['converging_stalled:workday', 'attention', 4]]);
-    expect(lines[0]?.text).toContain('Source workday: 4 boards are fetched a slice at a time and made no progress');
+    expect(lines.map((line) => [line.code, line.state, line.count])).toEqual([['converging_stalled:workday', 'attention', 5]]);
+    expect(lines[0]?.text).toContain('Source workday: 5 boards are fetched a slice at a time and made no progress');
     const markdown = renderMarkdown(report);
     expect(markdown).toContain('Converging boards:');
     expect(markdown).toContain('| greenhouse | 1 | 0 | 40 |');
-    expect(markdown).toContain('| workday | 8 | 4 | 2,300 (not known for 1 of 8 boards) |');
+    expect(markdown).toContain('| workday | 11 | 5 | 2,981 (not known for 1 of 11 boards) |');
   });
 
   test('a database with no capped run adds no line and no table (the existing report does not move)', async () => {

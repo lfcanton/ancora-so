@@ -10,7 +10,7 @@ Every figure comes from a table or says why it is unavailable. Nothing is estima
 - **1 board is failing, not found or blocked by robots.txt and has had no healthy fetch for more than 7 days (gone boards are not counted here).**
 - **Unattributed model spend is booked: $0.02 in 2026-12. It counts against the caps; a human reconciles it with the provider console.**
 - **2 boards are more than 8 h past their due time (2 active, worst 11 h late).**
-- **Source workday: 1 board is fetched a slice at a time and made no progress (their latest capped run added nothing, or the details still owed and the postings kept did not move between the last two runs). A host that states a long Crawl-delay, a list that does not fit a shard, or a slow tenant can do this.**
+- **Source workday: 1 board is fetched a slice at a time and made no progress (neither of their latest two capped runs made progress: each added nothing, or its details still owed and postings kept did not move from the run before). A host that states a long Crawl-delay, a list that does not fit a shard, or a slow tenant can do this.**
 
 Checked and fine: Every source with active boards had a healthy fetch in the last 24 h. The active classification version did not change this week.
 
@@ -70,7 +70,7 @@ Unreachable boards (AC-P5): 2 without a healthy fetch for more than 24 h, 1 for 
 | 91 | recruitee | gone | gone | 0 | 51.0 days |
 | 92 | recruitee | gone | gone | 0 | 52.0 days |
 
-Converging boards: a big board is fetched a slice at a time (a capped run, `details_deferred`) and shows no posting until its last slice. It is not an outage. Stalled: the latest capped run made no progress (nothing newly completed, or the details owed and the postings kept did not move between the last two runs): needs a human.
+Converging boards: a big board is fetched a slice at a time (a capped run, `details_deferred`) and shows no posting until its last slice. It is not an outage. Stalled: the latest two capped runs both made no progress (neither newly completed postings, nor moved the details owed or the postings kept from the run before): needs a human.
 
 | Source | Converging boards | Stalled | Details still owed |
 | --- | --- | --- | --- |

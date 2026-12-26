@@ -64,7 +64,7 @@ export const DETAILS_DEFERRED_MARKER = 'details_deferred';
 export const DETAILS_DEFERRED_GRAMMAR = '^details_deferred added=([0-9]+) owed=([0-9]+)(\\+?) stored=([0-9]+)';
 /** A board is CONVERGING when its last healthy fetch is older than a capped run of this window (the runs of a converging board are 15 minutes apart, so a day holds dozens). */
 export const CONVERGING_WINDOW_MS = DAY_MS;
-/** A converging board is STALLED (it needs a human) when it had at least this many capped runs in the window and its LATEST one made no progress (see `CONVERGING_SQL`: progress is the board getting closer to complete, not details fetched). One run with nothing added is a busy shard, not a stall. */
+/** A converging board is STALLED (it needs a human) when it had at least this many capped runs in the window and its LATEST TWO both made no progress (see `CONVERGING_SQL`: progress is the board getting closer to complete, not details fetched). One run with nothing added, or a single zero run after progress, is a busy shard, not a stall (backlog 257 j). */
 export const STALLED_MIN_RUNS = 2;
 
 // ---------------------------------------------------------------------------------------------------------------------------------------

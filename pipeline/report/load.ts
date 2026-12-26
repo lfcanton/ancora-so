@@ -197,10 +197,11 @@ ORDER BY 1, 2`;
  * report's `now`, `$2` the start of the window (a day back), `$3` the marker (cheap prefix test), `$4` the grammar, `$5` the runs that make a stall. `added` is the postings the run NEWLY completed; `owed` what is still
  * owed (`+` marks a floor: the list did not finish, so the number is unknown); `stored` the postings kept as presence only.
  *
- * PROGRESS means the board got closer to complete, not that a run fetched details: the board's LATEST capped run added postings (`added > 0`) AND, when the window holds an earlier capped row, either `owed` fell or `stored`
- * grew between the latest two (a run that re-fetches the same details, or whose details never match the list ids, can show `added > 0` once and then never moves `owed` or `stored`). When either of the two rows
- * has an unknown `owed` (a floor) the numbers cannot be compared, and `added > 0` alone decides. A board with at least `$5` capped runs in the window and NO progress is STALLED; with one capped row `added > 0` is enough.
- * A board counts only while it is not `gone`, its source is on, and it has had no healthy fetch since its last capped run. The read is one range scan of `fetches_started_at_idx` over the window, filtered to `failed` rows.
+ * PROGRESS means the board got closer to complete, not that a run fetched details: a capped run made progress when it added postings (`added > 0`) AND, when the window holds an earlier capped row, either `owed` fell or
+ * `stored` grew between it and the run before (a run that re-fetches the same details, or whose details never match the list ids, can show `added > 0` once and then never moves `owed` or `stored`). When either of the two
+ * rows has an unknown `owed` (a floor) the numbers cannot be compared, and `added > 0` alone decides. With one capped row `added > 0` is enough. A board with at least `$5` capped runs in the window whose LATEST TWO
+ * both made no progress is STALLED (backlog 257 j: one zero run after progress is a busy shard, not a stall). A board counts only while it is not `gone`, its source is on, and it has had no healthy fetch since its last
+ * capped run. The read is one range scan of `fetches_started_at_idx` over the window, filtered to `failed` rows.
  */
 const CONVERGING_SQL = `
 WITH parsed AS (
@@ -212,13 +213,17 @@ WITH parsed AS (
 ), per_board AS (
   SELECT board_id, count(*)::int AS runs, max(started_at) AS last_at,
          (array_agg(added ORDER BY started_at DESC))[1] AS added, (array_agg(owed ORDER BY started_at DESC))[1] AS owed, (array_agg(is_floor ORDER BY started_at DESC))[1] AS is_floor, (array_agg(stored ORDER BY started_at DESC))[1] AS stored,
-         (array_agg(owed ORDER BY started_at DESC))[2] AS prev_owed, (array_agg(is_floor ORDER BY started_at DESC))[2] AS prev_floor, (array_agg(stored ORDER BY started_at DESC))[2] AS prev_stored
+         (array_agg(owed ORDER BY started_at DESC))[2] AS prev_owed, (array_agg(is_floor ORDER BY started_at DESC))[2] AS prev_floor, (array_agg(stored ORDER BY started_at DESC))[2] AS prev_stored,
+         (array_agg(added ORDER BY started_at DESC))[2] AS prev_added, (array_agg(owed ORDER BY started_at DESC))[3] AS prev2_owed, (array_agg(is_floor ORDER BY started_at DESC))[3] AS prev2_floor, (array_agg(stored ORDER BY started_at DESC))[3] AS prev2_stored
     FROM capped GROUP BY board_id
 ), judged AS (
-  SELECT p.*, (p.added > 0 AND (p.runs < 2 OR p.is_floor OR p.prev_floor OR p.owed < p.prev_owed OR p.stored > p.prev_stored)) AS progress FROM per_board p
+  SELECT p.*,
+         (p.added > 0 AND (p.runs < 2 OR p.is_floor OR p.prev_floor OR p.owed < p.prev_owed OR p.stored > p.prev_stored)) AS progress,
+         (p.prev_added > 0 AND (p.runs < 3 OR p.prev_floor OR p.prev2_floor OR p.prev_owed < p.prev2_owed OR p.prev_stored > p.prev2_stored)) AS prev_progress
+    FROM per_board p
 )
 SELECT b.ats, count(*)::int AS boards,
-       count(*) FILTER (WHERE j.runs >= $5::int AND NOT j.progress)::int AS stalled,
+       count(*) FILTER (WHERE j.runs >= $5::int AND NOT j.progress AND NOT j.prev_progress)::int AS stalled,
        coalesce(sum(j.owed) FILTER (WHERE NOT j.is_floor), 0)::text AS owed,
        count(*) FILTER (WHERE j.is_floor)::int AS owed_unknown
   FROM judged j JOIN boards b ON b.id = j.board_id

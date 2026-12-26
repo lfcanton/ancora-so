@@ -152,7 +152,7 @@ export function renderMarkdown(report: WeeklyReport): string {
     if (b.converging.length > 0) {
       out.push(
         '',
-        'Converging boards: a big board is fetched a slice at a time (a capped run, `details_deferred`) and shows no posting until its last slice. It is not an outage. Stalled: the latest capped run made no progress (nothing newly completed, or the details owed and the postings kept did not move between the last two runs): needs a human.',
+        'Converging boards: a big board is fetched a slice at a time (a capped run, `details_deferred`) and shows no posting until its last slice. It is not an outage. Stalled: the latest two capped runs both made no progress (neither newly completed postings, nor moved the details owed or the postings kept from the run before): needs a human.',
         '',
         table(['Source', 'Converging boards', 'Stalled', 'Details still owed'], b.converging.map((row) => [row.ats, fmtInt(row.boards), fmtInt(row.stalled), owedText(row.owed, row.owedUnknown, row.boards)])),
       );

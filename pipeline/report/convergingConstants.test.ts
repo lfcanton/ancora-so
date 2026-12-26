@@ -33,7 +33,7 @@ describe('the report reads the classifier\'s text back', () => {
     expect(text.startsWith(REPORT_MARKER)).toBe(true);
   });
 
-  test('the windows: a converging board is one with a capped run in the last day; a stall is two runs of it whose latest made no progress', () => {
+  test('the windows: a converging board is one with a capped run in the last day; a stall is two runs of it whose latest two made no progress', () => {
     expect(CONVERGING_WINDOW_MS).toBe(DAY_MS);
     expect(STALLED_MIN_RUNS).toBe(2);
   });

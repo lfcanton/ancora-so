@@ -9452,3 +9452,47 @@ Reviewed 267a, 267b, 257a and 270d from `row-bk2.md`. Gates and comparison probe
 ## Row BK2 (Lead acceptance, 2026-12-26)
 
 Built by Sonnet 5.5, full check by Codex `gpt-6.2-sol`: BLOCKED on three musts (a pack failure cached by path alone blocked the next generation that shares the pack; the 60 s lease could drop an in-flight load; a capped run's list total replaced the baseline of the suspect-drop guard); ONE fix round by the same builder (negative cache keyed by generation and path, in-flight loads never evicted, a capped total only RAISES `last_job_count`), short re-check by the same Codex thread: ACCEPTED (J117, J176). Shoulds in backlog 276. The full `npm test` (17,059) and full `test:db` pass.
+
+## Row BK3 (Checker, 2026-12-26)
+
+Fresh short check of the uncommitted BK3 change (Builder: Flash; Checker: Sonnet 5.5). Read-only on code; the only file written is this section. The "fails before" proof ran in a scratch copy outside the repo (removed afterwards) with local Postgres only. No network, no `.env*`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | 0 warnings |
+| `npm run typecheck` | clean |
+| `npm test -- --maxWorkers=2` | 324 files passed, 17,059 tests passed, 1 skipped |
+| `npm run check:stories` | 50 components, all have a story |
+| `npm run db:generate` | no schema changes |
+| `npm run check:workflows` | 4 workflow files pass |
+| `npm run test:db` (full) | 97 files passed, 2,013 tests passed, 1 skipped; none of the known flakes appeared |
+| Scratch copy: `load.ts` from HEAD, new `converging.db.test.ts` | 2 of 3 tests FAIL (workday stalled 7, expected 5), so the new test fails without the change |
+| `git status`, `git diff HEAD --stat -- scripts db app components` | no change outside scope; `scripts/check-workflows.mjs`, `db/`, `app/`, `components/` and both briefs untouched |
+
+### Results per item
+
+| Item | Result |
+|---|---|
+| 1 · 257 j stall rule | The SQL now also computes `prev_progress` for the run before the latest (same meaning: `added > 0` and, with an earlier row, `owed` fell or `stored` grew, floors compared by `added` alone) and stalls only when `runs >= 2`, no progress and no prev progress. Probes in the DB test, all as the rule says: progress then one zero run NOT stalled (board 14); two zero runs in a row stalled (board 15); one capped run only NOT stalled (boards 7 and 12, the `runs >= 2` guard); `owed` fell and `stored` grew but `added = 0` still counts as no progress, so stalled (board 16); board 9 (latest repeats `owed` and `stored`, the run before added 5) moves from stalled to NOT stalled, as the new rule requires. Doc comments updated and consistent: `constants.ts`, `types.ts`, `load.ts` header, `build.ts` comment and needs-a-human text, `render.ts` line, report README, golden file, constants test title. No stale mention of the old rule left in code or the README. |
+| 2 · 276 e names test | `tests/row-l1-env.test.ts` is replaced by `tests/workflow-names.test.ts`, which reads `docs/workflow-names.md` and checks the same five names and setters. The five rows match `docs/briefs/row-l1.md` A9 and A10: `SNAPSHOT_SOURCE`, `SNAPSHOT_BLOB_ORIGIN`, `KV_REST_API_READ_ONLY_TOKEN` as Vercel Production env; `SNAPSHOT_REVALIDATE_URL` as a GitHub variable; `SNAPSHOT_DIR` set by GitHub Actions in the publish step. `SNAPSHOT_REVALIDATE_URL` stays a `variable` row, so the workflow check still requires it. The four new rows use kind `env`, which `parseWorkflowNames` ignores, so they are neither required to be wired nor able to widen what a workflow may use. `check:workflows` passes with the script unchanged. No name invented. |
+| 3 · 276 f freshness pin | New `pipeline/freshness/methods.db.test.ts` (test only, `methods.ts` untouched). It sets the Lever board's `last_job_count` to 10 (what a capped run stores: 4 completed + 6 owed) against the 4 recorded postings and pins that every Lever posting comes back `unverifiable:suspect_list`, the other sources stay `open`; the old value is restored in a `finally`. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| BK3-1 | should (grouped) | `pipeline/freshness/methods.ts` ~309, pinned by `methods.db.test.ts` | Odd current behaviour, reported and not fixed: a board whose `last_job_count` came from a capped run (list total above the detail pass) makes the freshness sample treat a valid recorded list as `suspect_list`, so every posting of that board is `unverifiable` until a complete run lowers the count. That is a false "cannot verify", not a false "fresh". Candidate backlog line: input is a Lever board, 4 recorded postings, `last_job_count = 10`; expected: a capped board should not read as a suspect list. Only synthetic input (no board_list adapter caps today), so it is not a must. |
+| BK3-1 (same group) | should | `tests/workflow-names.test.ts` | The setter check is a substring test (`Vercel`, `GitHub variable`, `GitHub Actions`), same strength as before, so "Vercel Production env" vs. "Vercel Preview" would pass. The `env` kind is not validated by the script, so a typo in an `env` row is caught only by this test. |
+| BK3-1 (same group) | should | `pipeline/report/load.ts` | With exactly two capped runs the older one counts as progress by `added > 0` alone (nothing earlier to compare), so a board whose only two runs are `added>0` then `added>0` with unchanged `owed`/`stored` is NOT stalled until a third run. This follows the old first-run rule and is consistent with the spec; noted so the Lead knows the stall now needs the latest two zero runs, which for two-run boards means both runs added nothing or the run before had to be a no-progress run itself, as in board 9's first run. |
+
+No musts.
+
+### Verdict
+
+**ACCEPTED under J117.** Zero musts, one grouped should.
+
+## Row BK3 (Lead acceptance, 2026-12-26)
+
+Built by Flash (DeepSeek V4.1 Flash), full short check by Sonnet 5.5: ACCEPTED with no musts (J117, J177). The weekly report's stall rule now needs the latest TWO capped runs without progress (257 j); the names test reads `docs/workflow-names.md` (276 e; four `env` rows added, `check:workflows` rules unchanged); a DB test pins freshness on a board whose `last_job_count` came from a capped run (276 f, no production change). Shoulds in backlog 277. Full `npm test` (17,059) and full `test:db` (2,013) pass. J158 Flash scoreboard: BK3 0 musts.
