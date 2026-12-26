@@ -1,7 +1,7 @@
 # Greenhouse fixtures (D7b)
 
 **Recorded** (`real-*`): one GET per shape on 2026-12-22 against a public board (User-Agent
-`ancora/1.0 (+https://ancora.so/about)`), copied from `docs/briefs/row-d7-samples/`. Field names and
+`ancora/1.0 (+https://ancora.so/about)`), shortened captures: descriptions truncated to about 300 characters, structure unchanged (from `docs/briefs/row-d7-samples/`). Field names and
 shapes are the feed's; the files keep the capture's JSON formatting (the capture re-serialised the
 bodies, so the exact bytes on the wire, spacing included, are unverified).
 

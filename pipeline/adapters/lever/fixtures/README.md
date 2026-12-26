@@ -1,9 +1,8 @@
 # Lever fixtures (D8a)
 
 **Recorded** (`real-*`): one GET per shape on 2026-12-22 against a public board (User-Agent
-`ancora/1.0 (+https://ancora.so/about)`), copied from `docs/briefs/row-d8a-samples/`. Field names and
-shapes are the feed's. The capture re-serialised the bodies and cut the long texts (the description
-fields of the 4 sample postings are 500 characters, each `lists[].content` 300), so the exact bytes on the wire
+`ancora/1.0 (+https://ancora.so/about)`), shortened captures: descriptions truncated to about 300 characters, structure unchanged (from `docs/briefs/row-d8a-samples/`). Field names and
+shapes are the feed's. The capture re-serialised the bodies and the long texts were shortened to about 300 characters (whole words; HTML tags closed), so the exact bytes on the wire
 and the real text lengths are unverified.
 
 | File | What it is |

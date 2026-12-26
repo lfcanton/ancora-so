@@ -164,7 +164,7 @@ describe('the 17 real postings: what the pipeline gets, field by field', () => {
   test('streetAddress and postal data never reach any output (the real custom strings and components, and a synthetic canary)', () => {
     const raws = real.map((posting) => toRawPosting(posting, OBSERVED));
     const serialized = JSON.stringify([real, raws, raws.map(normalizePosting)]);
-    for (const word of ['streetAddress', 'Example Street', 'Example Street', 'Example Street', 'Street', 'Street', 'Street', 'Carrer d\'Street', 'isOtherSelected', 'components']) {
+    for (const word of ['streetAddress', 'Example Street 1', 'Street 1', 'Zemgales', 'isOtherSelected', 'components']) {
       expect(serialized, word).not.toContain(word);
     }
     const generated = map({ location: locationOf(1, { streetAddress: { custom: STREET_CANARY } }) });

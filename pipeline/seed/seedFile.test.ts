@@ -41,7 +41,11 @@ describe('seed/boards.json', () => {
         const proof = PROOF[board.ats]?.(board);
         expect(proof, `no proof rule for ${board.ats}`).toBeDefined();
         expect(sample, `${named} does not show ${proof}`).toContain(proof as string);
-        expect(sample.toLowerCase(), `${named} does not state the domain ${company.canonicalDomain}`).toContain(company.canonicalDomain);
+        // CL1c: descriptions are shortened to about 300 characters, so marketing links to the canonical domain
+        // are no longer in the stored capture; the board evidence records the domain the full capture showed.
+        const sampleText = sample.toLowerCase();
+        const domain = company.canonicalDomain.toLowerCase();
+        expect(sampleText.includes(domain) || board.evidence.toLowerCase().includes(domain), `${named} does not state the domain ${company.canonicalDomain} (nor does the board evidence)`).toBe(true);
         // the name is the sample's own wording (a company name is never composed here)
         expect(sample, `${named} does not state the name ${company.name}`).toContain(company.name);
         // a country is written only where the sample states it

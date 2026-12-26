@@ -9547,3 +9547,51 @@ No musts.
 ## Row D30 (Lead acceptance, 2026-12-26)
 
 Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117, J183). `db/seed.ts` now takes a remote database under D29's exact rules (the URL from `DATABASE_URL` only, `ALLOW_REMOTE_DB=1`, a direct host, TLS in the URL), through the shared `db/databaseUrl.ts` that `db/migrate.ts` also uses (the 2,016-case matrix of `resolveMigrateDatabase` is byte-identical to HEAD; the 110 new seed cases fail on the old seed). One grouped should in backlog 278. Real Neon connection and the geo load time are unproven until the L1 run.
+
+## Row CL1c (Checker, 2026-12-26)
+
+Checker: Claude Sonnet 5.5 (a different family from the Flash Builder). Read-only on code; no network, no Neon, no `.env*`. Scope: 114 tracked files changed plus the two brief files untracked (the brief and the check brief). `docs/playbook.md` is also modified in the checkout, but it was already modified before this row started and is not part of CL1c: keep it out of the CL1c commit.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `git status`, `git diff HEAD --stat`, `git show HEAD:<path>` | 85 JSON, 5 XML, 11 README, 13 test files, 1 seed test, 1 sample XML; no production code, schema or migration |
+| Scratch script: shared runs of 400+ chars, every current `real-*`, `synthetic-*` and `row-d*-samples` string (JSON string values, XML text and CDATA nodes) against every string of the 99 HEAD real files (rolling hash, then exact extension) | 362 files, 52 strings of 400+ chars checked; 0 description bodies share a 400-char run |
+| Scratch script: personal-data scan (emails, phones, `contact First Last`, `mailto:`, `tel:`, recruiter or contact keys) over 446 fixture, README and sample files | 0 findings (one `example.invalid` placeholder address in the Recruitee README) |
+| Scratch script: HEAD vs now, leaf by leaf, for the 85 changed JSON files | only description-like keys and the Breezy street fields differ; no array length changed |
+| JSON parse, `xmllint`, HTML tag balance of every description field | see below |
+| `npm test -- --maxWorkers=2` | 325 files passed, 17,170 tests passed, 1 skipped (not touched by the diff), exit 0 |
+| `npm run test:db -- pipeline/adapters pipeline/seed` (the filter works; local Postgres, started and stopped by the script) | 12 files, 395 tests passed |
+| `npm run lint` / `npm run typecheck` | exit 0, no warnings / exit 0 |
+
+### Results per probe
+
+| Probe | Result |
+|---|---|
+| 400-char shared run | None in any description body. The only 400+ shared runs are 5 `*-404*` HTML evidence files and one sample 404 page, all unchanged from HEAD (allowed). |
+| Personal data | 0 emails (other than the allowed role inboxes), 0 phones, 0 `contact First Last`. The one employee first name (Personio feed) is now `Recruiter`; the same name appears in `list.sample.xml` (D8d) only as the one-line placeholder edit. The 7 Breezy street names are gone from the fixture, both tests and every fixture file. |
+| Structure | Ids, titles, locations, dates, departments, statuses, posting counts: unchanged. No `*.headers.txt` or `*-404*` file changed. Breezy: only `streetAddress.location` and `components` names differ (city-level or `Example Street 1`). Personio and Teamtailor XML: only description blocks differ. |
+| JSON and XML validity | All real fixtures parse. The 5 `synthetic-truncated.json` and the Personio and Teamtailor `synthetic-truncated`, `nbsp`, `doctype-entities` XML files are invalid on purpose and were invalid at HEAD too. `list.sample.xml` parses. |
+| HTML balance | 276 HTML fields checked. All balanced except the `row-d8d-samples/list.sample.xml` CDATA blocks, which were already cut mid-tag at HEAD (same 20 CDATA blocks, only one word changed); not touched by this row. |
+| Test diffs | 13 test files read (below). No assertion deleted or made a no-op, no skip. |
+| `seedFile.test.ts` | The domain check now passes when the capture OR the board `evidence` text contains the domain. Both boards in the file (Ashby, Recruitee) now pass through the evidence branch. It still fails when the evidence names another domain (the evidence must contain the company's own). Judged justified (the shortened captures no longer hold the marketing links), not a must, but see the should. |
+| Full suites | Pass (see commands). |
+
+Test diffs: Breezy, 3 tests (byte size of the list 17,163 to 16,927; the street words checked are now the fixture's placeholders, which are present in the fixture 8, 8 and 24 times, so the check is not vacuous). BambooHR, Teamtailor (parse, posting, end to end), Personio (2 thresholds): "longer than 1,000, 900 or 5,000" lowered to the new size ("100", "200", "800"); still checks that a real description reaches the output, and the upper-cap assertions are unchanged. Pinpoint and Recruitee: exact lengths updated to the shortened input. Workable: exact lengths pinned to the new input; the "What you'll drive" marker replaced by a requirements phrase plus an order check (description first, requirements after), same behaviour. Greenhouse: expected text cut to the shortened content.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| CL1c-1 | should (one group) | (a) `pipeline/seed/seedFile.test.ts`; (b) the Personio, BambooHR, Teamtailor thresholds; (c) `docs/reviews/rows.md` (older row text); (d) `synthetic-truncated` files | (a) The domain proof now rests on the seed author's own `evidence` string, so it no longer cross-checks the capture. Consider asserting the domain in the capture's `url` or `link` fields, or a one-line note that the capture was shortened. (b) The lower thresholds are loose (for example `> 800` where the real value is much higher); pin them closer, or pin exact lengths as Pinpoint and Workable do. (c) One older review line in `docs/reviews/rows.md` still names one of the seven Breezy street names (present at HEAD, outside this row's scope); redact it before the repo goes public. (d) The Personio `synthetic-truncated.xml` now cuts at a different point (inside a tag, not inside a CDATA block) and the other `synthetic-truncated` files are much shorter; the tests pass, but the original cut point is not documented. |
+
+No musts.
+
+### Verdict
+
+**ACCEPTED under J117.** Zero musts, one grouped should. Unproven: that no other first name of an employee hides in free text (no general way to detect one; the keyword and contact-pattern scans found none).
+
+## Row CL1c (Lead acceptance, 2026-12-26)
+
+Built by Flash, full check by Sonnet 5.5: ACCEPTED with no musts (J117, J185). The `real-*` captures of ten adapters carry descriptions of about 300 characters (structure, ids, headers and 404 evidence unchanged), 70 `synthetic-*` files that shared long runs with the real text were rewritten, the Breezy street addresses and the Personio first name are placeholders, and the READMEs say so. The independent 400-character scan finds no shared run with the HEAD real descriptions; no personal data found. One grouped should in backlog 279. Full `npm test` (17,170) and the adapter and seed DB tests pass. J158 Flash scoreboard: CL1c 0 musts at the first check.

@@ -1,12 +1,12 @@
 # Teamtailor fixtures (row D26b)
 
-Recorded 2026-12-25 from `bakkenbaeck.teamtailor.com` with the production User-Agent (the original response headers remain in `docs/briefs/row-d26b-samples/` (headers scrubbed, one `*.headers.txt` per body)). Everything named `real-*` is a byte-for-byte capture; everything named `synthetic-*` is MADE UP by the row's builders (`../testing/support.ts`) in the real feed's shape, to put one fault or one variant in front of the parser. A synthetic fixture proves the adapter's rule, never the vendor's behaviour.
+Recorded 2026-12-25 from `bakkenbaeck.teamtailor.com` with the production User-Agent (the original response headers remain in `docs/briefs/row-d26b-samples/`, headers scrubbed, one `*.headers.txt` per body). Everything named `real-*` is a shortened capture: descriptions truncated to about 300 characters, structure unchanged; everything named `synthetic-*` is MADE UP by the row's builders (`../testing/support.ts`) in the real feed's shape, to put one fault or one variant in front of the parser. A synthetic fixture proves the adapter's rule, never the vendor's behaviour.
 
 ## Real captures
 
 | File | What it is |
 |---|---|
-| `real-feed.xml`, `.headers.txt` | `GET /jobs.rss`: `200 application/rss+xml; charset=utf-8`, RSS 2.0 with `xmlns:tt="https://teamtailor.com/locations"`, 7 items, 39,248 bytes (about 5.6 KB an item; descriptions 1.4 to 6.9 KB of escaped HTML). `etag`, `last-modified`, `cache-control: max-age=5, public, must-revalidate`; no `Retry-After`, no rate-limit header. Items: 1 `remoteStatus` `none` (six locations), 4 `fully` (no location: an empty `tt:locations`), 2 `hybrid` (six locations); `tt:role` empty on all 7; `pubDate` from Sep 2025 to Dec 2026. |
+| `real-feed.xml`, `.headers.txt` | `GET /jobs.rss`: `200 application/rss+xml; charset=utf-8`, RSS 2.0 with `xmlns:tt="https://teamtailor.com/locations"`, 7 items, 10,274 bytes (about 1.5 KB an item; descriptions truncated to about 300 characters of escaped HTML, tags closed). `etag`, `last-modified`, `cache-control: max-age=5, public, must-revalidate`; no `Retry-After`, no rate-limit header. Items: 1 `remoteStatus` `none` (six locations), 4 `fully` (no location: an empty `tt:locations`), 2 `hybrid` (six locations); `tt:role` empty on all 7; `pubDate` from Sep 2025 to Dec 2026. |
 | `real-page-small.xml`, `.headers.txt` | `GET /jobs.rss?offset=0&per_page=2`: exactly 2 items (the first two of the 7). |
 | `real-page-past-end.xml`, `.headers.txt` | `GET /jobs.rss?offset=100&per_page=50` on the 7-job board: `200`, a VALID EMPTY channel (`<channel>` with title, description and link and no `<item>`). This is how the end of the list looks. |
 | `real-tenant-404.html`, `.headers.txt` | An unknown tenant host: `404 text/html; charset=utf-8`, `server: nginx`, `x-request-id` (a UUID), 837 bytes of HTML titled `Teamtailor — 404 the page you are looking for could not be found`. |

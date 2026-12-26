@@ -377,7 +377,7 @@ describe('the body cap: 2 MiB per request, exact, streamed', () => {
   test('the cap is 2 MiB, above the real 17,705-byte list and the etiquette default (5 MiB is higher still); it holds MAX_POSTINGS at about 1 KB each', () => {
     expect(CAP).toBe(2 * 1024 * 1024);
     expect(CAP).toBeLessThan(makeEtiquettePolicy().maxResponseBytes);
-    expect(Buffer.byteLength(fixture('real-list.json'))).toBe(17_163); // street addresses replaced (J174)
+    expect(Buffer.byteLength(fixture('real-list.json'))).toBe(16_927); // street addresses replaced (J174)
     expect(MAX_POSTINGS * 1_040).toBeLessThan(CAP);
     expect(CAP).toBeGreaterThanOrEqual(2 * MAX_POSTINGS * 1_040);
   });

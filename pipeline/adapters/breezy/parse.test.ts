@@ -69,7 +69,7 @@ describe('the real list (17 postings of mapon, captured 2026-12-26)', () => {
 
   test('the streetAddress of the real list (custom strings and components) is nowhere in what the parse returns', () => {
     const serialized = JSON.stringify(real);
-    for (const word of ['streetAddress', 'Street', 'Street', 'Street', 'Example Street', 'Street', 'Street', 'Street', 'isOther']) {
+    for (const word of ['streetAddress', 'Example Street 1', 'Street 1', 'Zemgales', 'isOther']) {
       expect(serialized, word).not.toContain(word);
     }
   });

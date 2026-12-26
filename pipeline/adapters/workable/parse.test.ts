@@ -229,12 +229,13 @@ describe('the real detail', () => {
 
   test('the description is the description then the requirements; the empty benefits add nothing', () => {
     expect(detail.descriptionText.startsWith('We are hiring a Chief of Staff to partner directly with our CEO')).toBe(true);
-    expect(detail.descriptionText).toContain('What you\'ll drive:');
+    expect(detail.descriptionText).toContain('8-12+ years of structured problem-solving');
+    expect(detail.descriptionText.indexOf('8-12+ years of structured problem-solving')).toBeGreaterThan(detail.descriptionText.indexOf('We are hiring a Chief of Staff'));
     expect(detail.descriptionText).not.toContain('<');
     expect(detail.descriptionText).not.toContain('&nbsp;');
     const description = (real('real-detail.json').description as string).length;
-    expect(description).toBeGreaterThan(3_000);
-    expect(detail.descriptionText.length).toBeGreaterThan(3_000);
+    expect(description).toBe(298);
+    expect(detail.descriptionText.length).toBe(557);
   });
 });
 

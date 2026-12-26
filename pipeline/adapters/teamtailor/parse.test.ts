@@ -37,7 +37,7 @@ describe('the real feed (7 items) and the real pages', () => {
     ]);
     for (const item of real.items) {
       expect(item.link).toMatch(/^https:\/\/bakkenbaeck\.teamtailor\.com\/jobs\/\d+-[a-z-]+$/);
-      expect(item.descriptionText.length).toBeGreaterThan(900);
+      expect(item.descriptionText.length).toBeGreaterThan(200);
       expect(item.descriptionText).not.toMatch(/<[a-z]/i);
     }
   });

@@ -1,21 +1,21 @@
 # Recruitee fixtures (D8c)
 
 **Recorded** (`real-*`): one GET per shape on 2026-12-22 against a public board (`aaff`; User-Agent
-`ancora/1.0 (+https://ancora.so/about)`), copied from `docs/briefs/row-d8c-samples/`. Field names and shapes are
+`ancora/1.0 (+https://ancora.so/about)`), shortened captures: descriptions truncated to about 300 characters, structure unchanged (from `docs/briefs/row-d8c-samples/`). Field names and shapes are
 the feed's. The capture kept 6 of the board's 307 offers (its own `_note` says "7 of 307": the file holds 6) and
 re-serialised the body (the `_note` key the capture added was dropped), so the exact bytes on the wire are unverified;
 the full body was 4,738,311 bytes (4.7 MB, just under the 5 MiB default cap).
 
 | File | What it is |
 |---|---|
-| `real-board.json` | `GET https://aaff.recruitee.com/api/offers/`: 6 of 307 offers (`{ offers }`). Variety: `hybrid` only (3), `on_site` only (2), `hybrid` AND `on_site` both true (1, the real quirk: not stated); a null `department` (an open application); a salary with a min, a max and a NULL period; a salary with only a max; two all-null salaries; `employment_type_code` `fulltime_permanent`, `fulltime`, `internship`, `fulltime_fixed_term`; a title with a narrow no-break space (U+202F); `locations` with 1, 2 and 4 entries; a `location` that disagrees with the city (`Nederland, Gelderland, Nederland` with a place named Tilburg); `requirements` null on every offer; `close_at` null on every offer; the large `translations` object left as captured (never read) |
+| `real-board.json` | `GET https://aaff.recruitee.com/api/offers/`: 6 of 307 offers (`{ offers }`). Variety: `hybrid` only (3), `on_site` only (2), `hybrid` AND `on_site` both true (1, the real quirk: not stated); a null `department` (an open application); a salary with a min, a max and a NULL period; a salary with only a max; two all-null salaries; `employment_type_code` `fulltime_permanent`, `fulltime`, `internship`, `fulltime_fixed_term`; a title with a narrow no-break space (U+202F); `locations` with 1, 2 and 4 entries; a `location` that disagrees with the city (`Nederland, Gelderland, Nederland` with a place named Tilburg); `requirements` null on every offer; `close_at` null on every offer; the large `translations` object kept apart from its shortened description (never read) |
 | `real-board-404.json` | the body of a 404 for a board that does not exist: exactly `{"error":"Not Found"}` (21 bytes; `404 application/json; charset=utf-8`, `server: Cowboy`, a `x-request-id`, no redirect). **The definitive-not-found evidence is the media type, this body AND the two headers** (D8c-9): the body alone is a stock error shape. The headers are not a file here; the tests build them (`new Headers({ server: 'Cowboy', ... })`, from `docs/briefs/row-d8c-samples/not-found.headers.txt`) |
 | `real-titles.json` | the 307 titles with their `location` and `city` of the whole captured board (titles and places only; mostly Dutch) |
 
 **Privacy edit (CL1a):** the recruiter names, work email addresses and phone numbers named in the recorded
 descriptions (and copied into the derived fixtures) were replaced by neutral placeholders
 (`recruiter@example.invalid` and `06 00 00 00 00`); the fixture content is therefore partly synthetic. Only those
-contact details changed; every other field is as captured. The other nine Recruitee fixtures that contain addresses
+contact details and the shortened descriptions changed; every other field is as captured. The other nine Recruitee fixtures that contain addresses
 were checked and hold only machine inbox ids (of the form `inbox-id@<tenant>.recruitee.com`), not personal data.
 
 **Synthetic** (`synthetic-*`): made by hand or by editing the recorded offers, because the real failure or value was

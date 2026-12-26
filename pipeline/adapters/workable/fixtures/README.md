@@ -1,14 +1,14 @@
 # Workable fixtures (row D26a)
 
-Which of these files are REAL (recorded 2026-12-24, one `GET` per shape, User-Agent `ancora/1.0 (+https://ancora.so/about)`, no cookie, no key) and which are SYNTHETIC (written by hand or by a script for a case the real board did not show). The sample board is `airhelp` (AirHelp, 2 distinct jobs open at the time, neither a design role: the corpus is far too small to say anything about titles). Cookies the live detail answer set were not kept. Other bodies and header files are verbatim, with the header values as they were (`x-sv` is the same value on all four).
+Which of these files are REAL (recorded 2026-12-24, one `GET` per shape, User-Agent `ancora/1.0 (+https://ancora.so/about)`, no cookie, no key) and which are SYNTHETIC (written by hand or by a script for a case the real board did not show). The sample board is `airhelp` (AirHelp, 2 distinct jobs open at the time, neither a design role: the corpus is far too small to say anything about titles). Cookies the live detail answer set were not kept. Real bodies are shortened captures: descriptions truncated to about 300 characters, structure unchanged; the 404 bodies and header files are verbatim, with the header values as they were (`x-sv` is the same value on all four).
 
 ## Real
 
 | File | What it is |
 |---|---|
-| `real-list.json` | `GET https://apply.workable.com/api/v1/widget/accounts/airhelp`: 200 `application/json; charset=utf-8`, 5,315 bytes, 6 ROWS = 2 distinct jobs (`42280F3F66` once, `7522F59670` in 5 cities). |
+| `real-list.json` | `GET https://apply.workable.com/api/v1/widget/accounts/airhelp`: 200 `application/json; charset=utf-8`, 4,161 bytes, 6 ROWS = 2 distinct jobs (`42280F3F66` once, `7522F59670` in 5 cities). |
 | `real-list.headers.txt` | Its response headers. |
-| `real-detail.json` | `GET https://apply.workable.com/api/v2/accounts/airhelp/jobs/42280F3F66`: 200, 6,701 bytes (`state` `published`, `workplace` `on_site`, `department` an ARRAY, `benefits` empty). |
+| `real-detail.json` | `GET https://apply.workable.com/api/v2/accounts/airhelp/jobs/42280F3F66`: 200, 1,197 bytes (`state` `published`, `workplace` `on_site`, `department` an ARRAY, `benefits` empty). |
 | `real-detail.headers.txt` | Its headers (it also set cookies; not kept). |
 | `real-list-404.txt` | An unknown list slug: 404 `text/plain; charset=utf-8`, the body is exactly `Not Found` (9 bytes, no newline). |
 | `real-list-404.headers.txt` | Its headers (`x-sv`, `x-kb`, `x-ts`, `server: cloudflare`). |

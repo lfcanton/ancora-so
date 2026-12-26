@@ -1,7 +1,7 @@
 # Ashby fixtures (D8b)
 
 **Recorded** (`real-*`): one GET per shape on 2026-12-22 against a public board (`ramp`; User-Agent
-`ancora/1.0 (+https://ancora.so/about)`), copied from `docs/briefs/row-d8b-samples/`. Field names and shapes are
+`ancora/1.0 (+https://ancora.so/about)`), shortened captures: descriptions truncated to about 300 characters, structure unchanged (from `docs/briefs/row-d8b-samples/`). Field names and shapes are
 the feed's. The capture kept 6 of the board's 180 jobs and re-serialised the body (the `_note` key the capture
 added was dropped), so the exact bytes on the wire are unverified; the full body was 3.3 MB.
 

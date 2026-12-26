@@ -62,7 +62,7 @@ describe('the 2 real positions, mapped in full', () => {
     };
     expect(posting).toEqual(expected);
     expect(posting.descriptionText.startsWith(real.descriptionStart)).toBe(true);
-    expect(posting.descriptionText.length).toBeGreaterThan(5_000);
+    expect(posting.descriptionText.length).toBeGreaterThan(800);
     expect(posting.descriptionText.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS);
     expect(rawPostingSchema.safeParse(posting).success).toBe(true);
     expect(cleanTitle(posting.titleRaw, [posting.locationRaw ?? ''])).toBe(real.clean);
@@ -71,7 +71,7 @@ describe('the 2 real positions, mapped in full', () => {
     expect(normalized.descHash).toMatch(/^[0-9a-f]{64}$/);
     expect(normalized.teamRaw).toBeNull();
     expect(normalized.employmentTypeRaw).toBe('permanent | full-time');
-    expect(normalized.descExcerpt?.length).toBeGreaterThan(5_000);
+    expect(normalized.descExcerpt?.length).toBeGreaterThan(800);
     expect(normalized.descExcerpt?.length).toBeLessThanOrEqual(DESC_EXCERPT_MAX);
   });
 
