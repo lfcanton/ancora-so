@@ -29,10 +29,12 @@ interface RealCase {
   readonly postedAt: string;
   /** The first characters of the description (the heading line of the first section, then its text). */
   readonly descriptionStart: string;
+  /** The exact length after the CL1d per-posting cap (first section whole, later sections shortened or empty). */
+  readonly descriptionLength: number;
 }
 const REAL: readonly RealCase[] = [
-  { index: 0, id: '2924629', title: 'Content Redakteur*in & Social Media Manager*in', clean: 'Content Redakteur*in & Social Media Manager*in', department: 'Marketing', postedAt: '2026-12-07T16:00:37.000Z', descriptionStart: "Darum geht's\nWir haben ein Luxusproblem" },
-  { index: 1, id: '1467305', title: 'Sales Manager B2B SaaS (m/w/d) (Remote/Homeoffice)', clean: 'Sales Manager B2B SaaS (Remote/Homeoffice)', department: 'Sales', postedAt: '2024-03-15T10:38:14.000Z', descriptionStart: 'Wer wir sind\nWir sind SocialHub' },
+  { index: 0, id: '2924629', title: 'Content Redakteur*in & Social Media Manager*in', clean: 'Content Redakteur*in & Social Media Manager*in', department: 'Marketing', postedAt: '2026-12-07T16:00:37.000Z', descriptionStart: "Darum geht's\nWir haben ein Luxusproblem", descriptionLength: 760 },
+  { index: 1, id: '1467305', title: 'Sales Manager B2B SaaS (m/w/d) (Remote/Homeoffice)', clean: 'Sales Manager B2B SaaS (Remote/Homeoffice)', department: 'Sales', postedAt: '2024-03-15T10:38:14.000Z', descriptionStart: 'Wer wir sind\nWir sind SocialHub', descriptionLength: 727 },
 ];
 
 describe('the 2 real positions, mapped in full', () => {
@@ -62,7 +64,7 @@ describe('the 2 real positions, mapped in full', () => {
     };
     expect(posting).toEqual(expected);
     expect(posting.descriptionText.startsWith(real.descriptionStart)).toBe(true);
-    expect(posting.descriptionText.length).toBeGreaterThan(800);
+    expect(posting.descriptionText.length).toBe(real.descriptionLength);
     expect(posting.descriptionText.length).toBeLessThanOrEqual(MAX_DESCRIPTION_CHARS);
     expect(rawPostingSchema.safeParse(posting).success).toBe(true);
     expect(cleanTitle(posting.titleRaw, [posting.locationRaw ?? ''])).toBe(real.clean);
@@ -71,7 +73,7 @@ describe('the 2 real positions, mapped in full', () => {
     expect(normalized.descHash).toMatch(/^[0-9a-f]{64}$/);
     expect(normalized.teamRaw).toBeNull();
     expect(normalized.employmentTypeRaw).toBe('permanent | full-time');
-    expect(normalized.descExcerpt?.length).toBeGreaterThan(800);
+    expect(normalized.descExcerpt?.length).toBe(real.descriptionLength);
     expect(normalized.descExcerpt?.length).toBeLessThanOrEqual(DESC_EXCERPT_MAX);
   });
 

@@ -74,8 +74,9 @@ describe('the 7 real items, the whole RawPosting each (what the pipeline gets, f
   });
 
   test('the descriptions read as text, nothing is stored of the markup', () => {
-    for (const posting of real.map((item) => toRawPosting(item, OBSERVED))) {
-      expect(posting.descriptionText.length).toBeGreaterThan(200);
+    const postings = real.map((item) => toRawPosting(item, OBSERVED));
+    expect(postings.map((posting) => posting.descriptionText.length)).toEqual([268, 269, 269, 269, 270, 268, 280]);
+    for (const posting of postings) {
       expect(posting.descriptionText.length).toBeLessThanOrEqual(100_000);
       expect(posting.descriptionText).not.toMatch(/<\/?[a-z][^>]*>/i);
     }

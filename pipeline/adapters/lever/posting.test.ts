@@ -93,8 +93,8 @@ describe('the 4 real postings, mapped in full', () => {
     const posting = toRawPosting(board('real-postings.json')[0], OBSERVED);
     const text = posting.descriptionText;
     expect(text.startsWith('A World-Changing Company')).toBe(true);
-    expect(text).toContain('\n\nAdministrative Business Partner (Foundry)\n\n- Provide administrative support to a portfolio of individuals/teams across the business.\n\n- Handle sophisticated calendars');
-    expect(text).toContain('\n\nWhat We Value\n\n- Ability to adjust quickly');
+    expect(text).toContain('\n\nAdministrative Business Partner (Foundry)\n\n- Provide administrative support to a portfolio of');
+    expect(text).toContain('\n\nWhat We Value\n\n- Ability to adjust quickly, anticipate needs, and implement autonomously, with strong');
     // The feed puts a newline between its <li> elements, so the bullets come out one blank line apart (cosmetic: htmlToText keeps a text node's newline; backlog).
     expect(text.endsWith(realRaw[0].additionalPlain.trim())).toBe(true);
     // The lists and the additional text are NOT inside descriptionPlain: that is why they are added.

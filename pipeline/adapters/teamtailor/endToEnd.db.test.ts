@@ -236,10 +236,10 @@ describe('poll 1: a new board (the real 7 items, one page)', () => {
     expect(committedOf(polled)).toMatchObject({ outcome: 'healthy', lifecycle: { mode: 'full', inserted: 7, counts: { opened: 7 } } });
     const rows = await postingRows();
     expect(rows.map((row) => row.external_id)).toEqual(REAL_IDS);
+    expect(rows.map((row) => String(row.desc_excerpt).length)).toEqual([269, 268, 280, 269, 269, 268, 270]);
     for (const row of rows) {
       expect(row).toMatchObject({ lifecycle: 'open', miss_count: 0, ats_revision: null, employment_type_raw: null, team_raw: null, salary_raw: null, requisition_id: null });
       expect(row.desc_hash).toMatch(/^[0-9a-f]{64}$/);
-      expect(String(row.desc_excerpt).length).toBeGreaterThan(200);
     }
     expect(await posting(OFFICES)).toMatchObject({
       title_raw: 'AI Product Manager',

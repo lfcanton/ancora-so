@@ -296,7 +296,7 @@ describe('the real details, field by field', () => {
       atsCountry: null,
       datePosted: '2026-12-18',
     });
-    expect(detail.descriptionText.length).toBeGreaterThan(100);
+    expect(detail.descriptionText.length).toBe(152);
   });
 
   test('the application form is never read: nothing of it reaches the parsed detail, and the form of a real detail is not in it', () => {

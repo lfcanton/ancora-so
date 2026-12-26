@@ -35,9 +35,9 @@ describe('the real feed (7 items) and the real pages', () => {
       'Lead Product Designer',
       'Senior Brand Designer',
     ]);
+    expect(real.items.map((item) => item.descriptionText.length)).toEqual([268, 269, 269, 269, 270, 268, 280]);
     for (const item of real.items) {
       expect(item.link).toMatch(/^https:\/\/bakkenbaeck\.teamtailor\.com\/jobs\/\d+-[a-z-]+$/);
-      expect(item.descriptionText.length).toBeGreaterThan(200);
       expect(item.descriptionText).not.toMatch(/<[a-z]/i);
     }
   });

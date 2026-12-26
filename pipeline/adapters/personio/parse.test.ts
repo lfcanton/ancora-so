@@ -35,8 +35,12 @@ describe('parseFeed: the real capture', () => {
     const [first] = okOf(fixture('real-feed.xml'));
     expect(first.descriptionText.startsWith("Darum geht's\nWir haben ein Luxusproblem")).toBe(true);
     expect(first.descriptionText).toContain('\n\nWer wir sind\nWir sind SocialHub');
-    expect(first.descriptionText).toContain('\n\nSo geht es weiter\n');
-    // Ten sections: each heading appears exactly once (the combined block carries the same text and is NOT appended).
+    // CL1d cap: the five later sections kept are shortened; the four after the cap are empty and dropped.
+    expect(first.descriptionText).toContain('\n\nDas brauchst du für den Job\nDu bringst idealerweise drei bis vier Jahre relevante Berufserfahrung');
+    expect(first.descriptionText).not.toContain('Nice to have');
+    expect(first.descriptionText).not.toContain('So geht es weiter');
+    expect(first.descriptionText.length).toBe(760);
+    // Each kept heading appears exactly once (the combined block carries the same text and is NOT appended).
     expect(first.descriptionText.split("Darum geht's").length).toBe(2);
     expect(first.descriptionText.split('Wer wir sind').length).toBe(2);
   });

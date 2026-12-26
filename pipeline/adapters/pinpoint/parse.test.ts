@@ -47,8 +47,8 @@ describe('the real feed (2 postings of the vendor\'s own careers site, captured 
       compensation: { visible: false, minimum: null, maximum: null, currency: null, frequency: null },
       deadlineAt: null,
     });
-    expect(firstText.length).toBe(1074);
-    expect(secondText.length).toBe(998);
+    expect(firstText.length).toBe(743);
+    expect(secondText.length).toBe(682);
   });
 
   test('`reporting_to` (a person\'s role) is nowhere in what the parse returns: there is no key for it and its value is not in any field', () => {

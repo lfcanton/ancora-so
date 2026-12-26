@@ -9595,3 +9595,183 @@ No musts.
 ## Row CL1c (Lead acceptance, 2026-12-26)
 
 Built by Flash, full check by Sonnet 5.5: ACCEPTED with no musts (J117, J185). The `real-*` captures of ten adapters carry descriptions of about 300 characters (structure, ids, headers and 404 evidence unchanged), 70 `synthetic-*` files that shared long runs with the real text were rewritten, the Breezy street addresses and the Personio first name are placeholders, and the READMEs say so. The independent 400-character scan finds no shared run with the HEAD real descriptions; no personal data found. One grouped should in backlog 279. Full `npm test` (17,170) and the adapter and seed DB tests pass. J158 Flash scoreboard: CL1c 0 musts at the first check.
+
+## Row NR1 (Checker, 2026-12-26)
+
+Fresh short check by Claude Sonnet 5.5 (Flash built it). Read-only on code; no network; no `.env*`, `.vercel/`, `.neon` read. No personal value printed: counts and kinds only. Other builders' files (`pipeline/rollout/`, `scripts/rollout.ts`, `package.json` rollout line) ignored.
+
+### Commands run
+
+| Command | Purpose |
+|---|---|
+| `npm run check:workflows` | The gate |
+| `npx vitest run tests --maxWorkers=2` (nice 10) | Tests |
+| `npm run lint`, `npm run typecheck` | Gates |
+| Node script, 30 mutations on the 5 guard lines (old name, guard replaced by `true`, `|| true`, `true ||`, name plus suffix, `!=`) | Prove the check is not weaker |
+| The exact `git grep` from `ci.yml` on `ancora-so-rewrite` (`git -C`) and on this tree | Guard pattern |
+| The pattern over a 28-string table, BSD grep (`/usr/bin/grep`) and ugrep (GNU grep is not installed here) | Match and no-match proof |
+| Parse the 4 workflow files with the repo's `yaml` package (Python has no `yaml` module) | YAML validity and `if` expressions |
+
+### Results
+
+| Probe | Result |
+|---|---|
+| `check:workflows` | Pass, 4 files |
+| Vitest `tests` | 14 files, 136 tests pass |
+| Lint, typecheck | Clean (no output, exit 0) |
+| Five guard lines | `ingest.yml` plan, ingest, publish; `purge.yml`; `report.yml`: all read `github.repository == 'lfcanton/ancora-so'`. Publish keeps `!cancelled()` and `needs.plan.result == 'success'`. `ci.yml` has no secrets and no job guard. |
+| Mutations | All 30 fail the check (old name, guard removed, `|| true`, `true ||`, suffix name, `!=`, on each of the 5 jobs). The baseline has 0 errors. The new `||` rule is an extra bar, not a loosening. The old mutation tests that quoted the literal now use `REPO_GUARD`; the other 36 `mutate` calls are untouched. |
+| Old name | Only occurrence left is the deliberate old-name mutation in `tests/workflows.test.ts`; it is rejected. |
+| CI pattern, must match | Home paths with any name (`/Users/x/`, `/home/x/`, mixed case, dots and dashes, `r`, `ru`, `run`, `runn`, `runne`, `runner2`, `runnerx`, `runners`, `Runner`, `Shared`), `mcp:` + 8 hex, `codex_` + 8 hex: all matched |
+| CI pattern, must not match | `/Users/runner/`, `/home/runner/`, `/home/runner/work/...`, a plain path, a bare UUID, `/Users//`: none matched. BSD grep and ugrep agree on all 28 strings. |
+| Personal literals | None left in the pattern or in `ci.yml` (no user name, Neon project, org id, email domain) |
+| Exclusions | `docs/repo-cleanup.md`, `docs/briefs/row-cl1a.md`, `docs/briefs/check-row-cl1a.md`, `docs/reviews/rows.md`, `.github/workflows/ci.yml`: unchanged, all exist. New: `pipeline/classifier/rules.versioning.test.ts`. It holds one deliberate test vector (an absolute `/Users/<name>/x.ts` import that the loader must reject, line 176). The name in it is a generic word, not the founder's. It is already in the rewritten clone (1 match there without the exclusion), so the exclusion is needed and is the right kind. |
+| Rewritten clone, `main`, exact command | 0 lines (git grep exit 1) |
+| This tree, exact command | 266 lines in 249 files, all under `docs/`; 0 files outside `docs/` (expected) |
+| YAML | All parse. Job `if` strings are plain strings (41 characters) or `${{ }}` for publish; no expression errors |
+| Scope | Changes in scope: 4 workflows, `scripts/check-workflows.mjs`, `tests/workflows.test.ts`. `docs/workflow-names.md` does not name the old repo, so no edit was needed. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| NR1-1 | should (one group) | CI guard pattern and its test | (a) The home-path class only allows `[A-Za-z0-9._-]`, so a home folder with a space or an accented letter is not caught (checked with synthetic names `/Users/Jane Doe/` and `/Users/josé/`: no match). Widen the class to `[^/]+` for the name part if that matters. (b) The pattern spells "not exactly `runner`" as a long alternation; it works (proved above) but is hard to read, and the unit test covers only `runner2` for the near-miss; add `/home/runnerx/` and a short name like `/Users/r/`. (c) The generic UUID provider-id class was left out on purpose (it matches test data); the founder's pre-publication scan must cover provider ids. |
+
+No musts.
+
+### Verdict
+
+**ACCEPTED under J117.** Zero musts, one grouped should. Unproven: GitHub Actions has never run the new guard (BSD grep and ugrep checked, not GNU grep).
+
+## Row HR1 (Checker, 2026-12-26)
+
+### Commands run
+
+| Probe | Commands |
+| --- | --- |
+| History and contents | `git rev-list --objects --all`, `git cat-file --batch`, `git ls-tree -r`, `git log -p --all`, and count-only Python and `rg` scans |
+| Metadata and storage | `git log --format`, `git for-each-ref`, `git count-objects -v`, `git fsck --full --no-reflogs --unreachable`, `git reflog --all`, and direct packed-ref and reflog checks |
+| Baseline and fixtures | `git diff --stat` and `git diff --name-status` with a read-only object alternate, plus normalized matching against pre-shortening captures |
+| Final tree | `git show` for the status and CI workflow, `git check-ignore`, and the workflow's `git grep` plus synthetic pattern probes |
+
+### Results per probe
+
+| Probe | Counts and kinds |
+| --- | --- |
+| History coverage | 193 commits, 1,479 trees, 3,498 blobs scanned, 0 protected-path blobs opened. Patch scan yielded 1,167 matches across 106 distinct strings before classification. |
+| Commit count and identity | 191 baseline commits plus 2. All 191 author dates matched in order with time zones. 1 distinct author/committer combination, 1 GitHub noreply address, 0 other header addresses. |
+| Refs and storage | 1 main ref and 1 packed-ref record for it. 0 extra refs, remotes, tags, notes, reflog records, or unreachable objects. 2 empty reflog files. 1 pack with 5,170 objects and 6,958 KiB, 0 loose objects. |
+| Usernames and home paths | 1 exact local account and home path across 3 blobs. 1 identifying path prefix in 1 docs blob. 2 founder account aliases across 149 and 1 blobs respectively. 1 generic example path across 2 blobs. |
+| Names and email domains | 1 founder/controller name across 66 docs blobs. 68 distinct email-shaped strings across 40 domains before classification. Domains included the public project domain, GitHub noreply, an automated coauthor, reserved example/test domains, and 1 ATS role-inbox domain with 6 addresses. |
+| Phone, street and network | 1 phone-pattern false positive from an internal IPv4 address. 2 internal IPv4 addresses retained across 78 and 71 docs blobs respectively. 0 Breezy street-pattern hits. |
+| IDs and hosts | 0 T3 or Codex prefixed IDs, 0 Vercel deployment hosts, 0 Neon org-ID hits. 5 project-shaped and 6 endpoint-shaped strings in test, example or unrelated contexts. |
+| Secret shapes | 0 OpenAI, GitHub, Slack, AWS, JWT or PEM hits. 28 password-bearing PostgreSQL strings across 39 blobs, in test or example contexts. |
+| Removed paths and fixture restore | 0 HiBob sample files, Neon skill files or exact `.mcp.json` files in history. 0 real/synthetic fixture paths before the final commit. 63 real and 294 synthetic fixture paths at the tip. 2 restored Personio blobs each share the full 2,383-character normalized real description. 1 docs brief shares 616 characters of it. |
+| Final tree comparison | 258 docs differences consisting of 254 edits and 4 HiBob sample deletions. 0 differences outside docs across code, tests, seeds and fixtures. |
+| Final status and guard | Status still records progress and next steps. It retains account layout, token tasks and overnight instructions. 0 explicit numeric PIDs or prefixed tool IDs. 4 environment ignore probes matched. The tracked-tree guard yielded 0 matches. 1 of 12 synthetic pattern probes matched. |
+| Largest 20 blobs in bytes | 1 non-doc text blob at 3,176,884. 19 Markdown blobs at 1,688,006, 1,681,458, 1,675,750, 1,670,100, 1,661,960, 1,654,383, 1,643,957, 1,631,283, 1,621,706, 1,617,292, 1,598,774, 1,584,332, 1,573,091, 1,552,436, 1,532,391, 1,514,932, 1,500,070, 1,484,735 and 1,476,701. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+| --- | --- | --- | --- |
+| HR1-1 | Must | `.github/workflows/ci.yml` line 26 and `docs/repo-cleanup.md` line 26 | The workflow embeds the local account and full home path in 3 historical blobs including the tip. The cleanup report retains an identifying home-path prefix. |
+| HR1-2 | Must | Status, other docs and historical source | 2 founder account aliases survive outside the approved noreply address. The full founder/controller name also survives in 66 docs blobs outside the permitted mentions. |
+| HR1-3 | Must | `docs/reviews/rows.md` and historical copies | 2 internal network addresses remain in the tip and history. |
+| HR1-4 | Must | Personio fixtures and a docs brief | The restored real and synthetic fixtures each contain a full real description of 2,383 normalized characters. A docs brief contains a 616-character passage from it. |
+| HR1-5 | Must | `docs/status.md` | The tip still includes private account layout, token tasks and overnight instructions. |
+| HR1-6 | Should | CI guard | Grouped synthetic probe. The guard matched the T3/Codex ID probe and missed 11 other synthetic cases covering secrets, paths and deployment metadata. |
+
+**Verdict** BLOCKED.
+
+## Row L1-ACT (Checker, 2026-12-26)
+
+Full cross-family check of AC-Q3 against C6 and J184 O1. Review and test runs used a scratch copy with a clean environment and loopback Postgres. Remote cases used an inert connector or a refusal before connection. No code edits, commit, browser, or Neon access.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `git diff`, `git show`, `rg`, `cmp` | Read the row diff, compared the tested files with the checkout, and traced activation and pointer writers. |
+| `npm run lint`, `npm run typecheck`, `npm run check:stories`, `npm run db:generate` | All exit 0. No lint warnings, 50 component stories, no generated migration changes. |
+| `npm test -- --maxWorkers=2` | 327 files passed. 17,369 tests passed, 1 skipped. |
+| `npm run test:db` | 98 files passed, 1 failed. 2,038 tests passed, 1 skipped. The sole failure was backlog 238 at `pipeline/snapshot/scale.db.test.ts:162` (1,506 MB sampled heap against a 900 MB cap). |
+| Plain Node evidence and CLI matrix, inert connector, and process spawn | 16 evidence expectations, 42 argument expectations, and 516 regular URL cases matched. Two extra URL cases reached the connector without effective TLS. Ungranted remote spawn exited 1 before connection. |
+| Scoped `npm run test:db` with the original `activate.db.test.ts` and an independent subprocess probe | 54 passed, including all 53 byte-identical pre-change tests on the new implementation. The probe reproduced the audit, status, and output findings on local Postgres and exercised the lock timeout. |
+| Unit and DB mutation runs in scratch | Assertions failed for all 24 deliberate mutations. The 13 unit mutations covered waiver shape, authorization, exclusivity, and CLI text checks. The 11 DB mutations covered the gates, audit write, and status selection. |
+
+### Results per area
+
+| Area | Result |
+|---|---|
+| CLI-only grant | `scripts/rollout.ts` is the only production caller of `activateVersion` and requires both `ALLOW_STAGING_ACTIVATION=1` and `--staging-waiver`. No implicit grant in ingest, the publisher, workflows, or the library. Existing eval refusals passed. |
+| Activation gates | Under a waiver, missing coverage, duplicates, empty comparison set, 7.5% delta on a non-bootstrap baseline, stale baseline, already-active and bootstrap-candidate refusals held. Exactly 5% passed. A real conflicting writer lock returned `busy` without an audit write. |
+| Status and field policy | Fresh CLI runs reported normal waived and eval activations correctly. The real-sample test passed sweep, validate, and waived activation. Field policy started at `{}`, with only `summary` off by default. Turning salary off stored `{ "salary": false }` and kept eligible rows visible. The snapshot masks disabled facts, which read “Not stated” where displayed. |
+| Output | The usual sweep and validation responses exposed counts without posting text. Ordinary successes from plain Node had one JSON line, and the ungranted remote refusal had one stderr line and exit 1. Scans of full suite logs found no synthetic secret or posting markers or raw Postgres URLs. Targeted subprocess captures reproduced L1ACT-2. |
+| Rollback departure | The stop was justified. The shipped constraint forbids version `0` in the audit table, and the brief forbids a schema change. Local rollback to a prior live version passed. Rollback to `0` was refused, and disabling `role_taxonomy.enabled` emptied the view. J184's requested rollback to `0` remains unresolved. |
+| Publisher departure | The stop was justified. `policy.json` has a strict sidecar schema in `pipeline/snapshot/sidecar.ts`, and the packer and ledger validate it. Adding `policyWaiver` requires a sidecar contract change under C1. Ingest, publisher, snapshot, and schema files had no row changes. |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| L1ACT-1 | must | `scripts/rollout.ts:159`, `pipeline/rollout/activate.ts:182`, `pipeline/rollout/activate.ts:253` | The CLI removes surrounding whitespace before it stores the founder's reason. With the explicit option, the library also accepts an inherited waiver and activates with `{}` in the audit row because JSON serialization omits it. Validate the evidence that will be stored and preserve the CLI reason verbatim. |
+| L1ACT-2 | must | `scripts/rollout.ts:168`, `scripts/rollout.ts:283`, `scripts/rollout.ts:350`, `db/databaseUrl.ts:88` | `status` prints the free-text waiver reason. It echoed a synthetic URL, user, password, token and posting title. Eval mismatches and stale baselines echoed input and produced two physical stderr lines. An evidence error echoed its filename, and a local connection refusal echoed the effective database user from a URL query parameter. Keep the error codes and use messages that omit these inputs. |
+| L1ACT-3 | must | `scripts/rollout.ts:265`, `db/databaseUrl.ts:13` | The resolver checks TLS using `URL`, but `pg` normalizes the connection string differently. A malformed remote URL that passed the gate had TLS disabled in the constructed driver. A non-Postgres socket scheme was also accepted. Check the PostgreSQL scheme and the driver's effective host and TLS settings before connecting. |
+| L1ACT-4 | must | `pipeline/rollout/status.ts:24` | Status infers a waiver from the marker alone. An actual pre-change activation using passing `evidence.eval` and an extra waiver-shaped property was accepted by the old code and now displays `waiver: yes`. A waived activation whose evidence was omitted as in L1ACT-1 displays `waiver: no`. |
+| L1ACT-5 | should (grouped) | `pipeline/rollout/activate.ts:169`, `scripts/rollout.ts:20` | Align library and CLI validation for control characters in synthetic waiver reasons. Keep a typed refusal when a caller supplies a primitive evidence value. Document `npm run --silent rollout -- <command>` for consumers of JSON stdout, since npm's default wrapper adds two banner lines. |
+
+### Verdict
+
+**BLOCKED.** Four musts and one grouped should. All Checker-launched processes exited, including the three local postmasters. Scratch removed.
+
+## Row CL1d (Checker, 2026-12-26)
+
+Fresh short check by Claude Sonnet 5.5 (Flash built it). Read-only on code; no network; no `.env*`, `.vercel/`, `.neon` read; no Neon connection. Counts and kinds only. Other builders' files (rollout, `db/databaseUrl.ts`, `.github`) ignored. The only file written is this section.
+
+### Commands run
+
+| Command | Purpose |
+|---|---|
+| Independent Python scripts in the scratchpad (not committed) over every `.json` and `.xml` in `pipeline/adapters/*/fixtures/` and `docs/briefs/row-d*-samples/` (HiBob excluded), 16 adapters and sample sets | Per-posting total of description-like fields (tags stripped, entities decoded, whitespace normalised, identical or contained texts counted once, plus a union count that also counts shared runs of 20+ characters once); truncated JSON repaired by closing it, truncated XML read by tolerant regex |
+| Same scripts against `git show HEAD:<path>` and `365b3f9^` (before CL1c) | Before and after maxima; longest shared run per posting with HEAD; share of each original posting still present anywhere in the tree; postings still near their full original |
+| JSON and XML parse of the 32 changed fixtures, HEAD against now | Validity |
+| Masked deep compare of the 32 changed fixtures against HEAD (description-like strings masked) | Structure: ids, titles, locations, dates, departments, statuses, array lengths unchanged |
+| Python `HTMLParser` over every HTML fragment in the changed files, now against HEAD | Balance |
+| `git diff` of the 9 changed tests | Guards |
+| `git grep` for private IPv4 ranges (corrected pattern, see CL1d-2) and for the account name and home path in `docs/repo-cleanup.md` | Redactions |
+| `npm run lint`, `npm run typecheck`, `npm test -- --maxWorkers=2`, `npm run test:db -- pipeline/adapters pipeline/seed` (all under `nice -n 10`) | Gates |
+
+### Results per probe
+
+| Probe | Result |
+|---|---|
+| Measurement, maxima per adapter, before then after (characters, union count; strict count in brackets) | ashby 412, 412 (731); bamboohr 258, 258; breezy 15, 15; greenhouse 268, 268; lever 1,490, 706; personio 2,111, 621 (2,408, 872); pinpoint 1,051, 726; recruitee 615, 615; teamtailor 280, 280; workable 551, 551; workday 132, 132 (not `real-`/`synthetic-` named); samples: d7 244, 244; d8a 1,505, 706; d8b 417, 417; d8c 296, 296; d8d 2,131, 624 (2,430, 877). Postings: 11,749 BambooHR list rows, about 440 others, same count before and after. |
+| Personio and d8d strict count over 800 | The only strict totals above 800 are the `jobDescriptionCombined` copy added to the sections (872 and 877). It shares 94% of its text with the sections (231 of 244 and 208 of 221 characters in runs of 20 or more), and the adapter's own text is 760 characters with headings. Counted once, as the brief says: 621 and 624. Not a must. |
+| 800-character shared run against HEAD | Longest run shared with the same HEAD posting: samples 637, lever 630, personio 447, pinpoint 340. Share of any HEAD posting still present anywhere in the tree: at most 660 characters. All under 800. |
+| Titles files (`real-titles.json`, `titles.sample.json`) | Only `text` and `location` keys (titles); no description. |
+| Valid JSON or XML | 29 of 29 valid files still valid. The 3 invalid files (Pinpoint, Lever, Personio `synthetic-truncated*`) were invalid at HEAD and are still. `*-404*` and header files untouched. |
+| Structure | 0 differences in 32 files (the two invalid JSON files compared by masked text, equal; Lever titles in the truncated file equal). |
+| HTML balance | Real fixtures and samples d7, d8b, d8c: 0 unbalanced. Lever and Personio real fixtures: 0 (they were 18 and 0 before CL1c). **2 fragments in `row-d8d-samples/list.sample.xml` now end in a broken tag (CL1d-1).** 15 other unbalanced fragments (9 in d8a, 6 in d8d) are byte-identical to HEAD (CL1d-2). |
+| Tests (9 changed, rollout ones ignored) | BambooHR `> 100` became exact 152. Personio: `> 800` became exact per-posting lengths (760 for the first; the second pinned in the table), `descExcerpt` pinned the same, later-section assertions replaced by assertions that the kept sections are present and the dropped ones absent. Pinpoint 1074 and 998 became 743 and 682. Lever substring expectations shortened to the kept text. Teamtailor `> 200` (three places) became exact lists (268 to 280 per item). No assertion deleted or made a no-op. |
+| Doc redactions | `docs/repo-cleanup.md`: 0 matches left for the account name and for `/Users/<name>` (HEAD had 3 and 2); 6 uses of the neutral placeholder. Private IPv4 in `docs/reviews/rows.md`: LAN address 1 replaced by `<internal-ip>`; 0 LAN addresses left, 1 well-known link-local metadata address left (CL1d-2). |
+| Production code, schema, contract | None changed by this row (changed files are fixtures, samples, tests, two docs). |
+| `npm run lint` | Exit 0, no warnings |
+| `npm run typecheck` | Exit 0 |
+| `npm test -- --maxWorkers=2` | 329 files, 17,512 tests passed, 1 skipped |
+| `npm run test:db -- pipeline/adapters pipeline/seed` | 12 files, 395 tests passed |
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| CL1d-1 | must | `docs/briefs/row-d8d-samples/list.sample.xml`, 2 description fragments | The cut left malformed HTML: one fragment ends in a tag cut after its name and one after `<span style`, followed by closing `</li></ul>` tags. HEAD had these fragments longer and well formed at the cut point. The row asked for balanced HTML. The two Personio real and synthetic files were checked for the same pattern: 0. |
+| CL1d-2 | should (one group) | Mixed | (a) 15 unbalanced HTML fragments in the d8a (9) and d8d (6) list samples, untouched and identical to HEAD (they were unbalanced before CL1c too); balance them when the samples are next rebuilt. (b) 4 postings at or below 631 characters are unchanged since before CL1c (d8a 1, d8b 2, Recruitee `synthetic-salary-cases` 1): they may be a complete short original; unprovable offline. (c) The `\b` in the brief's private-IPv4 `git grep` matches nothing on this Mac (0 at HEAD, though 14 private-range lines existed); a pattern without `\b` finds them. After the row, non-loopback lines: 1 well-known link-local metadata address in `docs/reviews/rows.md` (not a LAN address, left) and 12 test literals in 7 test files. HR1 spoke of two internal addresses in `rows.md`; only one LAN address was found there. (d) In `docs/repo-cleanup.md` the row 10 probe now searches for the neutral placeholder text and a placeholder path, so as a future probe it finds nothing; restore a real pattern in a form that holds no personal value (for example a class pattern for home paths). The file still holds 2 lines with a public GitHub handle and 1 line with the founder's full name and a machine-name placeholder, outside this row's two redactions. |
+
+### Verdict
+
+**BLOCKED.** One must (CL1d-1), one grouped should. Every count is a measurement of mine, not the Builder's; the 800 cap holds for all postings once the Personio combined copy is counted once. Fix CL1d-1 (rebuild the two cut fragments to a tag boundary) and a short re-check of that file is enough.
+
+## Row CL1d (Lead acceptance, 2026-12-26)
+
+Built by Flash, check by Sonnet 5.5: BLOCKED on one must (two description fragments of `row-d8d-samples/list.sample.xml` cut mid-tag), fixed by the same builder in one targeted round and verified by the Lead with a read-only scan (no open tag left before a closing list tag; 24 test files pass): ACCEPTED (J117, J187). Every posting of the real and synthetic fixtures and the samples now carries at most 800 characters of description text in total (the highest is 726, the Personio, Pinpoint and Lever multi-section postings shortened from the last section backwards), the home-path and one LAN address redactions are done in two docs, and the Personio, BambooHR and Teamtailor tests pin exact lengths. Shoulds in backlog 280. The HR1 history check that found these (Personio fixtures, docs samples) needs the rewrite to be redone on this tree.
