@@ -583,18 +583,19 @@ describe('D8a-2 and D8a-4 through the whole adapter', () => {
     expect(parsed(result).postings[0].descriptionText).toBe('');
   });
 
-  test.each([
-    ['the epoch', '1970-01-01T00:00:00.000+00:00', true],
-    ['the last millisecond of year 9999', '9999-12-31T23:59:59.999+00:00', true],
-    ['the first millisecond of year 10000', '10000-01-01T00:00:00.000+00:00', false],
-    ['the first millisecond of year 10000 reached through an offset', '9999-12-31T23:59:59.999-00:01', false],
-    ['before the epoch', '1969-12-31T23:59:59.999+00:00', false],
-  ])('publishedAt %s', async (_name, publishedAt, healthy) => {
+  // Year 9999 is a valid feed date (schema) but lies more than one day ahead of the observation clock: the mapping shows no date (backlog 255 e).
+  test.each<[string, string, boolean, Date | null]>([
+    ['the epoch', '1970-01-01T00:00:00.000+00:00', true, new Date('1970-01-01T00:00:00.000Z')],
+    ['the last millisecond of year 9999', '9999-12-31T23:59:59.999+00:00', true, null],
+    ['the first millisecond of year 10000', '10000-01-01T00:00:00.000+00:00', false, null],
+    ['the first millisecond of year 10000 reached through an offset', '9999-12-31T23:59:59.999-00:01', false, null],
+    ['before the epoch', '1969-12-31T23:59:59.999+00:00', false, null],
+  ])('publishedAt %s', async (_name, publishedAt, healthy, posted) => {
     const r = rig({ routes: { [BOARD_URL]: json(boardOf([ashbyJob(1, { publishedAt })])) } });
     const { result, classification } = await r.poll();
     if (healthy) {
       expect(classification).toMatchObject({ outcome: 'healthy', count: 1 });
-      expect(parsed(result).postings[0].postedAt).toEqual({ value: new Date(publishedAt), precision: 'exact' });
+      expect(parsed(result).postings[0].postedAt).toEqual(posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' });
     } else {
       expect(result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed' } });
       expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });

@@ -13,6 +13,8 @@
  * `Acme` and `acme` as one board, UNVERIFIED, and two rows would fetch it twice); `evidence` and `approvedBy` are required; no LinkedIn address in `evidence` or `website` (principle 9);
  * a Workday board must sit on a tenant of the adapter's curated list (J128 h) and its evidence must name the tenant and `tenants.json`.
  */
+import { findTenant as findBambooHrTenant } from '../adapters/bamboohr/tenants.ts';
+import { findTenant as findBreezyTenant } from '../adapters/breezy/tenants.ts';
 import { tenantOf } from '../adapters/workday/tenants.ts';
 import { ADAPTER_ROWS } from '../runner/registry.ts';
 
@@ -75,6 +77,8 @@ export const ISSUE_CODES = [
   'bad_approved_on',
   'workday_tenant_not_listed',
   'workday_evidence',
+  'bamboohr_tenant_not_listed',
+  'breezy_tenant_not_listed',
 ] as const;
 export type SeedIssueCode = (typeof ISSUE_CODES)[number];
 
@@ -169,10 +173,17 @@ function validateBoard(board: unknown, path: string, issues: SeedIssue[]): SeedB
   if (row !== undefined && slugOk) {
     const allowed = row.hostsFor(slug as string);
     const given = board.host;
+    const tenantGate = row.ats === 'bamboohr'
+      ? { code: 'bamboohr_tenant_not_listed' as const, label: 'BambooHR', listed: findBambooHrTenant(slug as string) !== undefined }
+      : row.ats === 'breezy'
+        ? { code: 'breezy_tenant_not_listed' as const, label: 'Breezy', listed: findBreezyTenant(slug as string) !== undefined }
+        : null;
     if (given !== undefined && typeof given !== 'string') {
       issues.push({ path: `${path}.host`, code: 'bad_host', message: 'host must be a string when present' });
     } else if (row.ats === 'workday' && allowed.length === 0) {
       issues.push({ path: `${path}.slug`, code: 'workday_tenant_not_listed', message: 'no curated Workday tenant lists this site (pipeline/adapters/workday/tenants.json); a tenant is added by a human, never by this file' });
+    } else if (tenantGate !== null && !tenantGate.listed) {
+      issues.push({ path: `${path}.slug`, code: tenantGate.code, message: `no curated ${tenantGate.label} tenant lists this site (pipeline/adapters/${row.ats}/tenants.json); a tenant is added by a human, never by this file` });
     } else if (given === undefined) {
       if (allowed.length === 1) host = allowed[0];
       else issues.push({ path: `${path}.host`, code: 'host_required', message: `${row.ats} has more than one host for this slug (${allowed.join(', ')}): name the one the board is on` });

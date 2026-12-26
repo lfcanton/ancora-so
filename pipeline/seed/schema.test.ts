@@ -324,8 +324,11 @@ describe('ats, slug and host come from the adapters', () => {
   test.each(slugs)('the %s slug %j is %s', (ats, slug, accepted) => {
     const extra: Json = ats === 'lever' ? { host: 'api.lever.co' } : ats === 'personio' ? { host: `${slug}.jobs.personio.de` } : {};
     const codes = codesOf(file(company({}, [board({ ats, slug, ...extra })])));
-    if (accepted) expect(codes).toEqual([]);
-    else expect(codes).toContain('bad_slug');
+    if (accepted) {
+      // A shape-valid slug of the curated adapters also needs to be in their tenants.json (backlog 272 d, 273 d): the only possible second code is the unlisted tenant.
+      const unlisted = ats === 'bamboohr' ? 'bamboohr_tenant_not_listed' : ats === 'breezy' ? 'breezy_tenant_not_listed' : null;
+      expect(codes.length === 0 || (unlisted !== null && codes.length === 1 && codes[0] === unlisted)).toBe(true);
+    } else expect(codes).toContain('bad_slug');
   });
   test('a slug that is not text is refused', () => {
     expect(codesOf(file(company({}, [board({ slug: 7 })])))).toContain('bad_slug');
@@ -467,6 +470,28 @@ describe('Workday: curated tenants only (J128 h)', () => {
   });
   test('a malformed Workday site is a slug error, not a tenant question', () => {
     expect(codesOf(file(company({}, [philips({ slug: 'a b' })])))).toEqual(['bad_slug']);
+  });
+});
+
+describe('BambooHR and Breezy: curated tenants only (backlog 272 d, 273 d)', () => {
+  test('a listed tenant of each is accepted and its host is derived', () => {
+    const bamboo = validateSeed(file(company({}, [board({ ats: 'bamboohr', slug: 'avolution', evidence: 'recorded sample pipeline/adapters/bamboohr/fixtures/real-list.json' })])));
+    expect(bamboo.ok).toBe(true);
+    if (bamboo.ok) expect(bamboo.seed.companies[0].boards[0].host).toBe('avolution.bamboohr.com');
+    const breezy = validateSeed(file(company({}, [board({ ats: 'breezy', slug: 'mapon', evidence: 'recorded sample pipeline/adapters/breezy/fixtures/real-list.json' })])));
+    expect(breezy.ok).toBe(true);
+    if (breezy.ok) expect(breezy.seed.companies[0].boards[0].host).toBe('mapon.breezy.hr');
+  });
+
+  test.each([
+    ['bamboohr', 'storyofams', 'storyofams.bamboohr.com', 'bamboohr_tenant_not_listed'],
+    ['breezy', 'storyofams', 'storyofams.breezy.hr', 'breezy_tenant_not_listed'],
+  ] as const)('an unlisted %s tenant %s is refused with %s, with or without an explicit host', (ats, slug, host, code) => {
+    const withoutHost = validateSeed(file(company({}, [board({ ats, slug, evidence: 'https://example.com/careers' })])));
+    expect(withoutHost.ok).toBe(false);
+    if (!withoutHost.ok) expect(withoutHost.issues).toEqual([{ path: '$.companies[0].boards[0].slug', code, message: expect.stringContaining(`pipeline/adapters/${ats}/tenants.json`) }]);
+    const withHost = validateSeed(file(company({}, [board({ ats, slug, host, evidence: 'https://example.com/careers' })])));
+    expect(withHost.ok ? [] : withHost.issues.map((issue) => issue.code)).toEqual([code]);
   });
 });
 

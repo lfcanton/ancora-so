@@ -84,7 +84,7 @@ export function createLeverAdapter(deps: GuardDeps): Adapter {
       status,
       body: {
         kind: 'parsed',
-        postings: parsed.value.map(toRawPosting),
+        postings: parsed.value.map((posting) => toRawPosting(posting, ctx.now())),
         unchanged: [],
         pagination: { pagesFetched: 1, totalReported: null, complete: true, skippedByAdapter: 0 },
         details: { required: 0, succeeded: 0 },

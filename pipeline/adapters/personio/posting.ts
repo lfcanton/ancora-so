@@ -12,8 +12,9 @@
  * - `employmentTypeRaw` is `employmentType` and `schedule` joined by ` | ` (verbatim, in that order, blanks dropped);
  * - `departmentRaw` is `department`; `teamRaw` is null;
  * - `salaryRaw` and `salary` are null (the feed has no pay);
- * - `postedAt` is `createdAt` as `exact`: it is the feed's creation time of the position, so "posted" may be older than
- *   the publication (the same caveat as Lever's `createdAt`);
+ * - `postedAt` is `createdAt` as `exact`, only when it is not more than one day ahead of the observation day
+ *   (`../common/postedDate.ts`; otherwise unknown, backlog 255 e): it is the feed's creation time of the position, so
+ *   "posted" may be older than the publication (the same caveat as Lever's `createdAt`);
  * - `listed` is always true (the feed lists published positions only; there is no other state).
  *
  * NOT MAPPED ON PURPOSE (no field on `RawPosting`): `seniority`, `yearsOfExperience`, `occupation`,
@@ -21,6 +22,7 @@
  */
 import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import type { PersonioPosition } from './parse.ts';
 
 export const PERSONIO_SOURCE = 'personio';
@@ -37,7 +39,9 @@ export function employmentOf(position: Pick<PersonioPosition, 'employmentType' |
   return parts.length === 0 ? null : parts.join(EMPLOYMENT_SEPARATOR);
 }
 
-export function toRawPosting(position: PersonioPosition): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `createdAt` more than one day ahead of its day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(position: PersonioPosition, observedAt: Date): RawPosting {
+  const posted = isPlausiblePostedDate(position.createdAt, observedAt) ? position.createdAt : null;
   return buildRawPosting({
     source: PERSONIO_SOURCE,
     externalId: position.id,
@@ -53,7 +57,7 @@ export function toRawPosting(position: PersonioPosition): RawPosting {
     departmentRaw: textOf(position.department),
     teamRaw: null,
     descriptionText: position.descriptionText,
-    postedAt: { value: position.createdAt, precision: 'exact' },
+    postedAt: posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' },
     requisitionId: null,
     listed: true,
     revision: null,

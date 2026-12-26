@@ -10,6 +10,8 @@ import { parseBoard, type LeverPosting } from './parse.ts';
 import { descriptionText, locationsOf, toRawPosting } from './posting.ts';
 
 const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+/** The observation instant of every mapping call: after every real posted date and the day before `2026-12-24`. */
+const OBSERVED = new Date('2026-12-22T10:00:00.000Z');
 function board(name: string): LeverPosting[] {
   const parsed = parseBoard(fixture(name));
   if (parsed.kind !== 'ok') throw new Error(`expected ok, got ${parsed.kind}: ${parsed.message}`);
@@ -52,7 +54,7 @@ function expectedDescription(raw: (typeof realRaw)[number]): string {
 describe('the 4 real postings, mapped in full', () => {
   test.each(REAL)('posting $index', (real) => {
     const raw = realRaw[real.index];
-    const posting = toRawPosting(board('real-postings.json')[real.index]);
+    const posting = toRawPosting(board('real-postings.json')[real.index], OBSERVED);
     const expected: RawPosting = {
       source: 'lever',
       externalId: raw.id,
@@ -81,14 +83,14 @@ describe('the 4 real postings, mapped in full', () => {
 
   test('the team is a field of its own and is never copied into the department', () => {
     for (const real of board('real-postings.json')) {
-      const posting = toRawPosting(real);
+      const posting = toRawPosting(real, OBSERVED);
       expect(posting.teamRaw).toBe(real.team);
       expect(posting.departmentRaw).toBeNull();
     }
   });
 
   test('the first real description: plain text, then both lists with their bullets, then the additional text', () => {
-    const posting = toRawPosting(board('real-postings.json')[0]);
+    const posting = toRawPosting(board('real-postings.json')[0], OBSERVED);
     const text = posting.descriptionText;
     expect(text.startsWith('A World-Changing Company')).toBe(true);
     expect(text).toContain('\n\nAdministrative Business Partner (Foundry)\n\n- Provide administrative support to a portfolio of individuals/teams across the business.\n\n- Handle sophisticated calendars');
@@ -101,13 +103,13 @@ describe('the 4 real postings, mapped in full', () => {
   });
 
   test('a posting without lists keeps just the description and the additional text', () => {
-    const text = toRawPosting(board('real-postings.json')[2]).descriptionText;
+    const text = toRawPosting(board('real-postings.json')[2], OBSERVED).descriptionText;
     expect(text).toBe(`${realRaw[2].descriptionPlain.trim()}\n\n${realRaw[2].additionalPlain.trim()}`);
   });
 
   test('every real posting survives normalisation: a description hash, team, no revision', () => {
     for (const real of board('real-postings.json')) {
-      const normalized = normalizePosting(toRawPosting(real));
+      const normalized = normalizePosting(toRawPosting(real, OBSERVED));
       expect(normalized.descHash).toMatch(/^[0-9a-f]{64}$/);
       expect(normalized.descExcerpt?.length ?? 0).toBeLessThanOrEqual(DESC_EXCERPT_MAX);
       expect(normalized.teamRaw).toBe(real.team);
@@ -144,7 +146,7 @@ describe('the content cases (synthetic, the real shape)', () => {
   const all = board('synthetic-content-cases.json');
 
   test.each(CONTENT)('$title', (expected) => {
-    const posting = toRawPosting(all.find((candidate) => candidate.id === expected.id) as LeverPosting);
+    const posting = toRawPosting(all.find((candidate) => candidate.id === expected.id) as LeverPosting, OBSERVED);
     expect(posting.titleRaw).toBe(expected.title);
     expect(posting.descriptionText).toBe(expected.description);
     expect(posting.locationRaw).toBe(expected.location === undefined ? 'Berlin, Germany' : expected.location);
@@ -157,13 +159,13 @@ describe('the content cases (synthetic, the real shape)', () => {
   });
 
   test('`unspecified` and `remote` stay as the feed wrote them (D9 maps the vocabulary)', () => {
-    expect(toRawPosting(all[3]).workplaceRaw).toBe('remote');
-    expect(toRawPosting(all[4]).workplaceRaw).toBe('unspecified');
+    expect(toRawPosting(all[3], OBSERVED).workplaceRaw).toBe('remote');
+    expect(toRawPosting(all[4], OBSERVED).workplaceRaw).toBe('unspecified');
   });
 
   test('two places become the location list and normalise to "a | b"; one place stays a single text', () => {
-    expect(normalizePosting(toRawPosting(all[5])).locationRaw).toBe('Berlin, Germany | Lisbon, Portugal');
-    expect(normalizePosting(toRawPosting(all[0])).locationRaw).toBe('Berlin, Germany');
+    expect(normalizePosting(toRawPosting(all[5], OBSERVED)).locationRaw).toBe('Berlin, Germany | Lisbon, Portugal');
+    expect(normalizePosting(toRawPosting(all[0], OBSERVED)).locationRaw).toBe('Berlin, Germany');
   });
 });
 
@@ -235,23 +237,34 @@ describe('descriptionText', () => {
   });
 });
 
+describe('a posted date more than one day ahead of the observation is no date (backlog 255 e)', () => {
+  const [first] = board('real-postings.json');
+  test.each([
+    ['one day ahead is accepted', '2026-12-23T00:00:00.000Z', new Date('2026-12-23T00:00:00.000Z')],
+    ['two days ahead is no date', '2026-12-24T00:00:00.000Z', null],
+  ])('createdAt %s', (_name, createdAt, expected) => {
+    const posting = toRawPosting({ ...first, createdAt: new Date(createdAt) }, OBSERVED);
+    expect(posting.postedAt).toEqual(expected === null ? { value: null, precision: 'unknown' } : { value: expected, precision: 'exact' });
+  });
+});
+
 describe('what the mapping does not invent', () => {
   test('no salary (the salaryRange shape is unverified), no requisition id, no revision, always listed', () => {
     for (const real of board('real-postings.json')) {
-      expect(toRawPosting(real)).toMatchObject({ salaryRaw: null, salary: null, requisitionId: null, revision: null, listed: true });
+      expect(toRawPosting(real, OBSERVED)).toMatchObject({ salaryRaw: null, salary: null, requisitionId: null, revision: null, listed: true });
     }
   });
 
   test('a salaryRange the feed might carry is ignored, never guessed', () => {
     const [first] = board('real-postings.json');
-    const posting = toRawPosting({ ...first, salaryRange: { currency: 'EUR', min: 50_000, max: 70_000, interval: 'per-year-salary' } } as LeverPosting);
+    const posting = toRawPosting({ ...first, salaryRange: { currency: 'EUR', min: 50_000, max: 70_000, interval: 'per-year-salary' } } as LeverPosting, OBSERVED);
     expect(posting.salary).toBeNull();
     expect(posting.salaryRaw).toBeNull();
   });
 
   test('a blank location is null, a blank workplace and commitment are kept for normalisation to null', () => {
     const [first] = board('real-postings.json');
-    const posting = toRawPosting({ ...first, location: '   ', workplaceType: '', commitment: ' ' });
+    const posting = toRawPosting({ ...first, location: '   ', workplaceType: '', commitment: ' ' }, OBSERVED);
     expect(posting.locationRaw).toBeNull();
     const normalized = normalizePosting(posting);
     expect(normalized.workplaceRaw).toBeNull();

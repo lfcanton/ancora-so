@@ -25,6 +25,7 @@ import { REAL_SAMPLES, type RealSample } from './testing/realSamples.ts';
 
 const SAMPLES = fileURLToPath(new URL('../../docs/briefs/', import.meta.url));
 const read = (path: string): string => readFileSync(`${SAMPLES}${path}`, 'utf8');
+const OBSERVED = new Date('2026-12-22T00:00:00Z');
 const index = loadPlaceIndex();
 
 const ok = <T,>(result: { kind: string; value?: T }): T => {
@@ -44,11 +45,11 @@ function rebuild(): RealSample[] {
       out.push(record);
     }
   };
-  for (const file of ['6180005004', '6203089004', '6231027004', '6235282004', '6247174004', '6251950004', '6283245004']) push(fromRaw(greenhousePosting(ok(parseGreenhouseDetail(read(`row-d7-samples/detail-${file}.sample.json`))))));
-  for (const offer of ok(parseLever(read('row-d8a-samples/list.sample.json')))) push(fromRaw(leverPosting(offer)));
-  for (const job of ok(parseAshby(read('row-d8b-samples/list.sample.json')))) push(fromRaw(ashbyPosting(job)));
-  for (const offer of ok(parseRecruitee(read('row-d8c-samples/list.sample.json')))) push(fromRaw(recruiteePosting(offer, new Date('2026-12-22T00:00:00Z'))));
-  for (const position of ok(parsePersonio(read('row-d8d-samples/list.sample.xml')))) push(fromRaw(personioPosting(position)));
+  for (const file of ['6180005004', '6203089004', '6231027004', '6235282004', '6247174004', '6251950004', '6283245004']) push(fromRaw(greenhousePosting(ok(parseGreenhouseDetail(read(`row-d7-samples/detail-${file}.sample.json`))), OBSERVED)));
+  for (const offer of ok(parseLever(read('row-d8a-samples/list.sample.json')))) push(fromRaw(leverPosting(offer, OBSERVED)));
+  for (const job of ok(parseAshby(read('row-d8b-samples/list.sample.json')))) push(fromRaw(ashbyPosting(job, OBSERVED)));
+  for (const offer of ok(parseRecruitee(read('row-d8c-samples/list.sample.json')))) push(fromRaw(recruiteePosting(offer, OBSERVED)));
+  for (const position of ok(parsePersonio(read('row-d8d-samples/list.sample.xml')))) push(fromRaw(personioPosting(position, OBSERVED)));
   for (const row of JSON.parse(read('row-d7-samples/titles.sample.json')) as { title: string; location?: string }[]) push(['greenhouse', row.title, row.location ?? null, [], null, null, null]);
   for (const row of JSON.parse(read('row-d8a-samples/titles.sample.json')) as { text: string; location?: string; all?: string[] }[]) push(['lever', row.text, row.location ?? null, leverLocations(row.all ?? []), null, null, null]);
   for (const row of JSON.parse(read('row-d8b-samples/titles.sample.json')) as { title: string; location?: string; secondary?: string[] }[]) push(['ashby', row.title, row.location ?? null, ashbyLocations(row.location ?? null, row.secondary ?? []), null, null, null]);

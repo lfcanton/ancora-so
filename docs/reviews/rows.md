@@ -9342,3 +9342,51 @@ Fresh short review by Sonnet 5.5 of Flash's work. Uncommitted tree, no network r
 ## Row CL1b (Lead acceptance, 2026-12-26)
 
 Built by Flash, short check by Sonnet 5.5: BLOCKED on two musts (the new e-mail pattern of the CI guard matched review prose in this log, and 19 synthetic Breezy fixtures still carried the street address redacted in `real-list.json`); ONE fix round by the same builder; the Lead verified by reading the guard step (the exclusion is present) and by a JSON scan of the Breezy fixtures (25 JSON files, no `streetAddress.custom` other than `Street 1`); the builder also added a guard test for it. ACCEPTED (J117, two-round cap, small mechanical fixes; J173, J174). The guard still reports the known out-of-scope hits (home paths in briefs and reviews, `docs/status.md`): they go in the history rewrite (`docs/briefs/row-history-rewrite.md`). J158 scoreboard: CL1b 2 musts at first check.
+
+## Row BK1 (Checker, 2026-12-26)
+
+Short review by Sonnet 5.5 of the uncommitted tree (Builder: Flash). Read-only on code. No network request, no `.env*`, `.vercel/`, `.neon` or `.pgdata` read. "Old code" below means: a scratch copy of the tree outside the repo, with only the changed source file put back to its HEAD version and the new tests kept. The scratch copy and its own throw-away Postgres are removed; no process of mine is left running.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, no warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` (FULL) | 323 files, 17038 passed, 1 skipped, 0 failed |
+| `npm run check:stories` | 50 of 50 components have a story |
+| `npm run db:generate` | "No schema changes, nothing to migrate"; no file changed |
+| `npm run test:db` (FULL) | 95 files: 94 passed, 1 failed = the known flake `pipeline/snapshot/scale.db.test.ts` (backlog 238, heap 813 vs 560). `cli.db.test.ts`, `importSeed.db.test.ts` and the new Pinpoint file pass (re-run alone, verbose: 64 of 64) |
+| Old-code runs, one per item (scratch copy) | see "Results": every new test fails on the old source |
+| Real-data probes (scripts in my scratchpad, not in the repo) | see "Results" |
+| `git status` | only `pipeline/` and `scripts/db-guard.ts` of the Builder, plus the new Pinpoint test. `docs/playbook.md` was already dirty in the snapshot before the row, and `docs/briefs/check-row-bk1.md` is the Lead's brief: neither is the Builder's. `lib/`, `components/`, `app/`, `prototypes/`, `seed/`, `db/`, schema, migrations, fixtures: untouched |
+
+### Results per item
+
+| Item | Change | Fails on old code? | Other checks |
+|---|---|---|---|
+| 1. 259 a, `cli.db.test.ts` | Test only: stamps are relative to the real now (`NOW = new Date()`, `AS_OF` one hour later) instead of hard-coded 2026-12-25 | Yes. The HEAD version of the test fails today (`source -- list` deep-equal) | Assertions read in full: none weakened or removed, only the stamps changed. View and code untouched. Passes alone and in the full run |
+| 2. 259 b, `checkDirect` | `scripts/db-guard.ts` decodes the host (`decodeURIComponent`, falls back to the raw host on a bad escape) before the `-pooler` test | Yes: both new cases (`%2D` and `%2d`) fail on old code, 29 others pass | Direct Neon host and local host still pass in the same table |
+| 3. 272 d / 273 d, seed gates | `schema.ts` adds `bamboohr_tenant_not_listed` and `breezy_tenant_not_listed`, same shape as Workday's, via each adapter's `findTenant` | Yes: both table cases fail on old code | `seed/boards.json` through the new validator: ok (2 boards, Ashby and Recruitee, none of the two new kinds). Listed `avolution` and `mapon` still accepted with their derived host. DB test: the unlisted board is refused before the importer, 0 board rows written |
+| 4. 272 d, ids | `parse.ts` of BambooHR and Breezy refuse an id outside `[A-Za-z0-9_-]+` as `schema_changed` naming the path | Yes: 5 new tests fail on old code (`..`, `a/b`, adapter test showing no detail request) | Real ids through the new parsers: BambooHR `56`, `59` (the only two real list ids in the repo) and Breezy 17 real 12-hex ids all parse ok. `..`, `.`, `a/b`, empty, `a b` refused. The adapter test shows only the list URL is requested |
+| 5. 256 b, Pinpoint e2e | New `pipeline/adapters/pinpoint/endToEnd.db.test.ts` (3 tests, 321 lines) | Not applicable (no source change). Mutation in scratch (`departmentRaw` and `requisitionId` forced to null): the test fails | Same shape as Workable's and Teamtailor's: real fixture, `validatePostings`, `commitObservation`, SQL read of the rows, a second identical poll with equal content and hashes, missing then closed then reopened, visible ids through `visible_postings` |
+| 6. 255 e, future dates | Greenhouse, Lever, Personio, Ashby, Recruitee map `postedAt` through `isPlausiblePostedDate(…, observedAt)`; the adapters pass `ctx.now()` | Yes: one failure in each of the five adapters' tests on old code (9 failures in all) | Probe with the real samples of each adapter, observed 2026-12-22 10:00 UTC: posted at +0 h, +14 h, +24 h accepted; +38 h, +48 h and +400 days null, in all five. No fixture changed. Shared rule file unchanged |
+| 7. 271 a, Blob | `blob.ts` sets `VERCEL_BLOB_RETRIES=0` once in `createBlobAdapter` and drops the per-call wrapper; left set for the process (the file has no dispose hook; the comment says so) | Yes: 4 tests fail on old code, including the new overlapping test (the first call ending leaves `9`, not `0`, while the second is in flight) | Two overlapping puts both read `0` and it stays `0` after both settle; the real-SDK loop test shows two 503s make exactly two requests. Public interface unchanged (`SDK_RETRIES_ENV` was already exported; only the private wrapper was removed). The only non-test caller is `scripts/publish.ts` |
+
+Changed expectations, judged one by one: the year-9999 and year-2028 rows in the Lever, Ashby, Personio and Recruitee posting and db tests become "no date" or move to 2024 because the new rule is exactly what item 6 asks for (a date more than one day ahead is unknown); the BambooHR `../../x?y` adapter test is replaced by the refusal the spec asks for (the encoder test for `bamboohrDetailUrl` stays); the Blob and `blobSdkRetry` tests now expect `0` after the call instead of the restored value, which is the item 7 design. `replay.test.ts` and `realPostings.ts` only pass a fixed observation instant to the five mappings.
+
+### Findings
+
+| # | Severity | Where | Finding |
+|---|---|---|---|
+| BK1-1 | should (grouped) | see items | (a) `pipeline/seed/schema.test.ts` slug table: the "accepted" branch now also tolerates the unlisted-tenant code for `bamboohr` and `breezy`, so the shape-only slugs `a`, `a-b-1`, `wwwx` are no longer asserted fully accepted; the new "curated tenants" block does cover the listed case, so no hole, but the table is looser. (b) The three Postgres "dates Postgres stores" tables lost their year-9999 row (it now maps to no date), so no db test stores an extreme date any more; the adapters can no longer produce one. (c) `checkDirect` got a new table beside the `REFUSED` table instead of a row in it (that one drives `purge()`); fine. (d) The repo has only two real BambooHR list ids (`56`, `59`), not seven; Breezy has 17. (e) The Blob adapter now changes `process.env` for the whole process on construction; documented, and only the publish CLI constructs it. (f) `cli.db.test.ts` takes `NOW` at module load: safe unless a run lasts more than 8 hours. |
+
+No must.
+
+### Verdict
+
+**ACCEPTED.** All seven items do what the spec says, every new test fails on the old code (item 5 shows its sensitivity by mutation instead), the real ids and the future-date table behave as required, `seed/boards.json` still validates, and every gate passes except the one known flake (`scale.db.test.ts`, backlog 238).
+
+## Row BK1 (Lead acceptance, 2026-12-26)
+
+Built by Flash, short check by Sonnet 5.5: ACCEPTED with no musts (J117), no fix round (J175). Every new test was shown to fail on the old code in a scratch copy; the clock test `cli.db.test.ts` (backlog 259 a) passes without a weakened assertion; the five adapters now read a posted date more than one day ahead as unknown (year-9999 expectations changed on purpose); the seed refuses uncurated BambooHR and Breezy tenants; the Blob adapter sets `VERCEL_BLOB_RETRIES=0` once at construction. Only `scale.db.test.ts` (backlog 238) failed in `test:db`. Shoulds in backlog 275. J158 scoreboard: BK1 0 musts at first check.

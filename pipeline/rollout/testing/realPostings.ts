@@ -34,15 +34,16 @@ export interface RealPosting {
   readonly normalized: NormalizedPosting;
 }
 
+const OBSERVED = new Date('2026-12-22T00:00:00Z');
 const keyOf = (ats: string, title: string, location: string | null): string => JSON.stringify([ats, title, location]);
 
 export function realNormalizedPostings(): RealPosting[] {
   const fulls: RawPosting[] = [];
-  for (const file of ['6180005004', '6203089004', '6231027004', '6235282004', '6247174004', '6251950004', '6283245004']) fulls.push(greenhousePosting(ok(parseGreenhouseDetail(read(`row-d7-samples/detail-${file}.sample.json`)))));
-  for (const offer of ok(parseLever(read('row-d8a-samples/list.sample.json')))) fulls.push(leverPosting(offer));
-  for (const job of ok(parseAshby(read('row-d8b-samples/list.sample.json')))) fulls.push(ashbyPosting(job));
-  for (const offer of ok(parseRecruitee(read('row-d8c-samples/list.sample.json')))) fulls.push(recruiteePosting(offer, new Date('2026-12-22T00:00:00Z')));
-  for (const position of ok(parsePersonio(read('row-d8d-samples/list.sample.xml')))) fulls.push(personioPosting(position));
+  for (const file of ['6180005004', '6203089004', '6231027004', '6235282004', '6247174004', '6251950004', '6283245004']) fulls.push(greenhousePosting(ok(parseGreenhouseDetail(read(`row-d7-samples/detail-${file}.sample.json`))), OBSERVED));
+  for (const offer of ok(parseLever(read('row-d8a-samples/list.sample.json')))) fulls.push(leverPosting(offer, OBSERVED));
+  for (const job of ok(parseAshby(read('row-d8b-samples/list.sample.json')))) fulls.push(ashbyPosting(job, OBSERVED));
+  for (const offer of ok(parseRecruitee(read('row-d8c-samples/list.sample.json')))) fulls.push(recruiteePosting(offer, OBSERVED));
+  for (const position of ok(parsePersonio(read('row-d8d-samples/list.sample.xml')))) fulls.push(personioPosting(position, OBSERVED));
 
   const out: RealPosting[] = fulls.map((raw) => ({ ats: raw.source, full: true, normalized: normalizePosting(raw) }));
   const seen = new Set(fulls.map((raw) => keyOf(raw.source, raw.titleRaw, raw.locationRaw)));

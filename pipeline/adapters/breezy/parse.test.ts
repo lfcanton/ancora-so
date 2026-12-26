@@ -100,6 +100,8 @@ describe('what is not our document (nothing here is "zero jobs")', () => {
     ['missing id', fixture('synthetic-missing-id.json'), 'schema_changed', /^postings\[0\]\.id is not a non-blank string/],
     ['blank id', feedOf([postingOf(1, { id: '  ' })]), 'schema_changed', /^postings\[0\]\.id is not a non-blank string/],
     ['numeric id', feedOf([postingOf(1, { id: 7 })]), 'schema_changed', /^postings\[0\]\.id is not a non-blank string/],
+    ['id with ..', feedOf([postingOf(1, { id: '..' })]), 'schema_changed', /^postings\[0\]\.id is not an id of letters, digits, "_" or "-"/],
+    ['id with a slash', feedOf([postingOf(1, { id: 'a/b' })]), 'schema_changed', /^postings\[0\]\.id is not an id of letters, digits, "_" or "-"/],
     ['duplicate id', fixture('synthetic-duplicate-id.json'), 'schema_changed', /^postings\[1\]\.id repeats the id of an earlier posting/],
     ['missing name', fixture('synthetic-missing-name.json'), 'schema_changed', /^postings\[0\]\.name is not a non-blank string/],
     ['blank name', feedOf([postingOf(1, { name: '   ' })]), 'schema_changed', /^postings\[0\]\.name is not a non-blank string/],
@@ -146,6 +148,11 @@ describe('what is not our document (nothing here is "zero jobs")', () => {
 describe('what is accepted (unknown keys are ignored on purpose, an empty list is a valid empty board)', () => {
   test('`[]` is a valid empty board', () => {
     expect(postingsOfText(fixture('synthetic-empty.json'))).toEqual([]);
+  });
+
+  test('posting ids of letters, digits, "_" and "-" are accepted (12 hex and numeric real shapes included)', () => {
+    const ids = ['11ae0295dd26', 'a_B-9', '7'];
+    expect(postingsOfText(feedOf(ids.map((id) => postingOf(1, { id })))).map((posting) => posting.id)).toEqual(ids);
   });
 
   test('unknown keys in a posting are ignored on purpose (a field Breezy adds must not fail every board)', () => {

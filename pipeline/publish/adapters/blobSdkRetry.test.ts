@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 describe('D14b-5-1: the real SDK request loop obeys the adapter\'s zero retries', () => {
-  test('two 503s then a 200: two publisher attempts make exactly two requests and never reach the third answer', async () => {
+  test('two 503s then a 200: two publisher attempts make exactly two requests and never reach the third answer; the zero retries stay set for the process (backlog 271 a)', async () => {
     replies = [unavailable(), unavailable(), created()];
     const blob = createBlobAdapter({ token: TOKEN });
     // What the publisher does on a transient failure: one retry, each attempt counted (PUT_RETRIES = 1, so at most two attempts).
@@ -91,18 +91,19 @@ describe('D14b-5-1: the real SDK request loop obeys the adapter\'s zero retries'
     expect(kinds).toEqual(['transient', 'transient']);
     expect(requests).toHaveLength(2); // equal to the two puts the publisher counted; the scripted 200 was never reached
     expect(replies).toHaveLength(1);
-    expect(process.env[SDK_RETRIES_ENV]).toBeUndefined();
+    expect(process.env[SDK_RETRIES_ENV]).toBe('0');
   });
 
-  test('a 200 on the first request succeeds and leaves the retries setting restored', async () => {
+  test('a 200 on the first request succeeds; construction set the retries to 0 once and leaves it set (backlog 271 a)', async () => {
     process.env[SDK_RETRIES_ENV] = '9';
     replies = [created()];
     const blob = createBlobAdapter({ token: TOKEN });
+    expect(process.env[SDK_RETRIES_ENV]).toBe('0');
     await expect(blob.put(CORE_PATH, BYTES, PUT_OPTIONS)).resolves.toEqual({
       status: 'created',
       url: `https://retrystore.public.blob.vercel-storage.com/${CORE_PATH}`,
     });
     expect(requests).toHaveLength(1);
-    expect(process.env[SDK_RETRIES_ENV]).toBe('9');
+    expect(process.env[SDK_RETRIES_ENV]).toBe('0');
   });
 });

@@ -8,7 +8,7 @@
  * Unknown extra keys, at the root (there are none on an array) and in a posting, are ignored on purpose: a field Breezy adds must not fail every board. A field we need
  * that disappears, or changes type, does.
  *
- * Per posting REQUIRED: `id` (a non-blank string, UNIQUE within the list: the external id), `name` (non-blank title), `url` (an `https://` URL on the board's own host
+ * Per posting REQUIRED: `id` (a non-blank string of `[A-Za-z0-9_-]+`, UNIQUE within the list: the external id; backlog 273 d), `name` (non-blank title), `url` (an `https://` URL on the board's own host
  * `{slug}.breezy.hr` whose path starts with `/p/`; another host is a schema change). Everything else the mapping and the stamp read is optional and, when present, a
  * string (or the object it lives in): `published_date`, `type { id, name }`, `location` and `locations[]` (each with `id`, `city`, `country { name }`, `primary`,
  * `is_remote`), `department`, `salary`. `streetAddress` and any postal data are NEVER READ: no key of this file or of the mapping names them, so they cannot reach a
@@ -121,6 +121,7 @@ function readLocation(record: Record<string, unknown>, where: string): BreezyLoc
 function readPosting(record: Record<string, unknown>, where: string, host: string): Omit<BreezyPosting, 'revision'> | Problem {
   const { id, name, url } = record;
   if (typeof id !== 'string' || id.trim() === '') return schema(`${where}.id is not a non-blank string`);
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return schema(`${where}.id is not an id of letters, digits, "_" or "-"`);
   if (typeof name !== 'string' || name.trim() === '') return schema(`${where}.name is not a non-blank string`);
   if (typeof url !== 'string') return schema(`${where}.url is not a string`);
   if (!isLinkOnHost(url, host)) return schema(`${where}.url is not an https URL on the board's own host`);

@@ -13,6 +13,8 @@
  *   `salaryRaw` stays;
  * - `listed` is `isListed`: a `false` job is passed through as `listed: false` and the pipeline treats it as
  *   ABSENT (never inserted, never counted; see the report of row D8b and `lifecycle/plan.ts`).
+ * - `postedAt` is `publishedAt` as `exact` only when it is not more than one day ahead of the observation day
+ *   (`../common/postedDate.ts`); otherwise it is unknown (backlog 255 e).
  *
  * NOT PARSED ON PURPOSE: `isRemote`, `address` (D9 reads the location text), `shouldDisplayCompensationOnJobPostings`,
  * the per-tier amounts of `compensationTiers` (a per-tier, per-location pay is not summarised into one number;
@@ -22,6 +24,7 @@ import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting, Salary } from '../../core/rawPosting.ts';
 import { finishDescription, repairText, usablePlainText } from '../common/description.ts';
 import { htmlToText } from '../common/htmlText.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import type { AshbyComponent, AshbyCompensation, AshbyPosting } from './parse.ts';
 
 export const ASHBY_SOURCE = 'ashby';
@@ -101,7 +104,9 @@ export function salaryOf(compensation: Pick<AshbyCompensation, 'summaryComponent
   return { min, max, currency: component.currencyCode, period };
 }
 
-export function toRawPosting(posting: AshbyPosting): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `publishedAt` more than one day ahead of its day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(posting: AshbyPosting, observedAt: Date): RawPosting {
+  const posted = isPlausiblePostedDate(posting.publishedAt, observedAt) ? posting.publishedAt : null;
   return buildRawPosting({
     source: ASHBY_SOURCE,
     externalId: posting.id,
@@ -117,7 +122,7 @@ export function toRawPosting(posting: AshbyPosting): RawPosting {
     departmentRaw: posting.department,
     teamRaw: posting.team,
     descriptionText: descriptionText(posting),
-    postedAt: { value: posting.publishedAt, precision: 'exact' },
+    postedAt: posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' },
     requisitionId: null,
     listed: posting.isListed,
     revision: null,

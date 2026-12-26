@@ -4,7 +4,7 @@
  *
  * Two shapes:
  * - the LIST (`GET https://{slug}.bamboohr.com/careers/list`): an OBJECT `{ meta: { totalCount }, result: [ ... ] }`. No description, no date, no URL, no pagination seen (behaviour on a large board is UNVERIFIED).
- *   A list item needs `id` (a non-blank string, UNIQUE within the list: the external id) and `jobOpeningName` (non-blank); the other fields the mapping and the stamp read are, when present, a string or null (a value
+ *   A list item needs `id` (a non-blank string of `[A-Za-z0-9_-]+`, UNIQUE within the list: the external id; anything else is refused before a detail URL is built, backlog 272 d) and `jobOpeningName` (non-blank); the other fields the mapping and the stamp read are, when present, a string or null (a value
  *   of another type is a schema change: the feed changed), except `isRemote` and `locationType`, whose real values beyond the captured ones are UNVERIFIED: they are read for what they are (`isRemote` is `true`, `false`
  *   or "not stated"; anything else is "not stated"; `locationType` is a string or a number, else null) and never fail the board.
  * - the DETAIL (`GET https://{slug}.bamboohr.com/careers/{id}/detail`): `result.jobOpening`, an object with a `jobOpeningStatus` and a `description` (a string of HTML). The sibling `result.formFields` (the
@@ -174,6 +174,7 @@ export function listStamp(item: Omit<BambooHrListItem, 'revision'>): string {
 function readItem(record: Record<string, unknown>, where: string): BambooHrListItem | Problem {
   const { id, jobOpeningName: name } = record;
   if (typeof id !== 'string' || id.trim() === '') return schema(`${where}.id is not a non-blank string`);
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return schema(`${where}.id is not an id of letters, digits, "_" or "-"`);
   if (typeof name !== 'string' || name.trim() === '') return schema(`${where}.jobOpeningName is not a non-blank string`);
 
   const labels = readTexts(record, ['departmentLabel', 'employmentStatusLabel', 'employmentType'] as const, where);

@@ -193,6 +193,14 @@ describe('the content cases (decision 4)', () => {
     expect(at(20).postedAt).toEqual({ value: new Date(0), precision: 'exact' });
   });
 
+  test.each([
+    ['one day ahead is accepted', '2026-12-23T00:00:00.000Z', new Date('2026-12-23T00:00:00.000Z')],
+    ['two days ahead is no date (backlog 255 e)', '2026-12-24T00:00:00.000Z', null],
+  ])('published_at %s', (_name, publishedAt, expected) => {
+    const [offer] = board('real-board.json');
+    expect(toRawPosting({ ...offer, publishedAt: new Date(publishedAt) }, NOW).postedAt).toEqual(expected === null ? { value: null, precision: 'unknown' } : { value: expected, precision: 'exact' });
+  });
+
   test('the tags are never the team and the department is never copied into it', () => {
     for (const posting of mapped) expect(posting.teamRaw).toBeNull();
   });

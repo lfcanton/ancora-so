@@ -15,7 +15,9 @@ function positions(text: string): PersonioPosition[] {
   if (parsed.kind !== 'ok') throw new Error(`expected ok, got ${parsed.kind}: ${parsed.message}`);
   return [...parsed.value];
 }
-const one = (spec: PositionSpec): RawPosting => toRawPosting(positions(feedOf([positionXml(1, spec)]))[0]);
+/** The observation instant of every mapping call: after every real posted date and the day before `2026-12-24`. */
+const OBSERVED = new Date('2026-12-22T10:00:00.000Z');
+const one = (spec: PositionSpec): RawPosting => toRawPosting(positions(feedOf([positionXml(1, spec)]))[0], OBSERVED);
 
 // The 2 real positions (board `socialhub`, captured 2026-12-22): the whole real feed.
 interface RealCase {
@@ -36,7 +38,7 @@ const REAL: readonly RealCase[] = [
 describe('the 2 real positions, mapped in full', () => {
   test.each(REAL)('position $index', (real) => {
     const position = positions(fixture('real-feed.xml'))[real.index];
-    const posting = toRawPosting(position);
+    const posting = toRawPosting(position, OBSERVED);
     const expected: RawPosting = {
       source: 'personio',
       externalId: real.id,
@@ -75,14 +77,14 @@ describe('the 2 real positions, mapped in full', () => {
 
   test('the real feed has no salary, work mode, team or requisition id, and the one URL serves as both links', () => {
     for (const position of positions(fixture('real-feed.xml'))) {
-      const posting = toRawPosting(position);
+      const posting = toRawPosting(position, OBSERVED);
       expect(posting.url).toBe(posting.applyUrl);
       expect(posting).toMatchObject({ salaryRaw: null, salary: null, workplaceRaw: null, teamRaw: null, requisitionId: null, locationsRaw: [], listed: true, revision: null });
     }
   });
 
   test('titles are verbatim: the star and the gender marker stay in titleRaw; "(m/w/d)" is cleaned from the clean title, "(Remote/Homeoffice)" is kept (D10b reads it)', () => {
-    const [first, second] = positions(fixture('real-feed.xml')).map(toRawPosting);
+    const [first, second] = positions(fixture('real-feed.xml')).map((position) => toRawPosting(position, OBSERVED));
     expect(first.titleRaw).toContain('*in');
     expect(second.titleRaw).toContain('(m/w/d)');
     expect(second.titleClean).not.toContain('(m/w/d)');
@@ -120,7 +122,7 @@ describe('location, department, title and posting time', () => {
   });
 
   test('additionalOffices and subcompany are ignored: locationsRaw stays [] (UNVERIFIED shapes, backlog)', () => {
-    const posting = toRawPosting(positions(fixture('synthetic-additional-offices.xml'))[0]);
+    const posting = toRawPosting(positions(fixture('synthetic-additional-offices.xml'))[0], OBSERVED);
     expect(posting).toMatchObject({ locationRaw: 'Berlin', locationsRaw: [] });
   });
 
@@ -143,6 +145,13 @@ describe('location, department, title and posting time', () => {
 
   test('postedAt is createdAt as an exact instant (an offset is converted)', () => {
     expect(one({ createdAt: '2026-12-07T16:00:37+02:00' }).postedAt).toEqual({ value: new Date('2026-12-07T14:00:37.000Z'), precision: 'exact' });
+  });
+
+  test.each([
+    ['one day ahead is accepted', '2026-12-23T00:00:00Z', new Date('2026-12-23T00:00:00.000Z')],
+    ['two days ahead is no date (backlog 255 e)', '2026-12-24T00:00:00Z', null],
+  ])('createdAt %s', (_name, createdAt, expected) => {
+    expect(one({ createdAt }).postedAt).toEqual(expected === null ? { value: null, precision: 'unknown' } : { value: expected, precision: 'exact' });
   });
 
   test('every posting is listed, with no revision: the feed has neither a state nor a change stamp', () => {

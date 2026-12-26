@@ -10,6 +10,8 @@
  *   in the docs, unverified here). D9 maps the vocabulary; `unspecified` stays as the feed wrote it;
  * - `salaryRaw` and `salary` are null: the `salaryRange` shape is unverified (absent on all 315
  *   captured postings), so it is a backlog line and never guessed;
+ * - `postedAt` is `createdAt` as `exact` only when it is not more than one day ahead of the observation
+ *   day (`../common/postedDate.ts`); otherwise it is unknown (backlog 255 e);
  * - the location is `categories.location` verbatim; `allLocations` is a list only when it has more
  *   than one distinct entry (a board with one place says it twice: `location` and `allLocations`).
  *
@@ -20,6 +22,7 @@ import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
 import { finishDescription, repairText, usablePlainText } from '../common/description.ts';
 import { htmlToText } from '../common/htmlText.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import type { LeverPosting } from './parse.ts';
 
 export const LEVER_SOURCE = 'lever';
@@ -70,7 +73,9 @@ export function locationsOf(allLocations: readonly string[]): string[] {
   return distinct.length > 1 ? distinct : [];
 }
 
-export function toRawPosting(posting: LeverPosting): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `createdAt` more than one day ahead of its day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(posting: LeverPosting, observedAt: Date): RawPosting {
+  const posted = isPlausiblePostedDate(posting.createdAt, observedAt) ? posting.createdAt : null;
   return buildRawPosting({
     source: LEVER_SOURCE,
     externalId: posting.id,
@@ -86,7 +91,7 @@ export function toRawPosting(posting: LeverPosting): RawPosting {
     departmentRaw: posting.department,
     teamRaw: posting.team,
     descriptionText: descriptionText(posting),
-    postedAt: { value: posting.createdAt, precision: 'exact' },
+    postedAt: posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' },
     requisitionId: null,
     listed: true,
     revision: null,

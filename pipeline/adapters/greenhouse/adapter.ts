@@ -128,7 +128,7 @@ export function createGreenhouseAdapter(deps: GuardDeps): Adapter {
         if (parsed.value.id !== job.id) {
           return bodyOf(indexStatus, { kind: 'schema_changed', message: `the detail of job ${job.id} answered another job id` });
         }
-        postings.push(toRawPosting(parsed.value));
+        postings.push(toRawPosting(parsed.value, ctx.now()));
         continue;
       }
       if (status === 429 || (status === 503 && response.headers.get('retry-after') !== null)) return httpError(response, false);

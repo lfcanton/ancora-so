@@ -4,6 +4,8 @@
  *
  * What the feed does not say stays null; nothing is guessed:
  * - `workplaceRaw`, `employmentTypeRaw`, `salaryRaw`, `salary` and `teamRaw` have no field;
+ * - `postedAt` is `first_published` as `exact` only when it is not more than one day ahead of the observation day
+ *   (`../common/postedDate.ts`); otherwise it is unknown (backlog 255 e);
  * - the location is `location.name` verbatim (several places in one " • " joined string); splitting
  *   it is the location parser's job (D9, D10b), not the adapter's.
  *
@@ -16,6 +18,7 @@ import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting } from '../../core/rawPosting.ts';
 import { finishDescription, MAX_DESCRIPTION_CHARS } from '../common/description.ts';
 import { decodeEntities, htmlToText } from '../common/htmlText.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import type { GreenhouseDetail } from './parse.ts';
 
 export const GREENHOUSE_SOURCE = 'greenhouse';
@@ -34,7 +37,9 @@ export function departmentOf(names: readonly string[]): string | null {
   return unique.length === 0 ? null : unique.join(' | ');
 }
 
-export function toRawPosting(detail: GreenhouseDetail): RawPosting {
+/** `observedAt` is the observation instant (`ctx.now()`): a `first_published` more than one day ahead of its day is no date (`../common/postedDate.ts`). */
+export function toRawPosting(detail: GreenhouseDetail, observedAt: Date): RawPosting {
+  const posted = detail.firstPublished !== null && isPlausiblePostedDate(detail.firstPublished, observedAt) ? detail.firstPublished : null;
   return buildRawPosting({
     source: GREENHOUSE_SOURCE,
     externalId: String(detail.id),
@@ -50,7 +55,7 @@ export function toRawPosting(detail: GreenhouseDetail): RawPosting {
     departmentRaw: departmentOf(detail.departments),
     teamRaw: null,
     descriptionText: descriptionText(detail.content),
-    postedAt: detail.firstPublished === null ? { value: null, precision: 'unknown' } : { value: detail.firstPublished, precision: 'exact' },
+    postedAt: posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' },
     requisitionId: detail.requisitionId,
     listed: true,
     revision: detail.updatedAt,

@@ -517,17 +517,18 @@ describe('D8a-2 and D8a-4 through the whole adapter', () => {
     expect(classification).toMatchObject({ outcome: 'healthy', count: 1, issues: [] });
   });
 
-  test.each([
-    ['epoch 0', 0, true],
-    ['the last millisecond of year 9999', 253_402_300_799_999, true],
-    ['the first millisecond of year 10000', 253_402_300_800_000, false],
-    ['the largest JavaScript date', 8_640_000_000_000_000, false],
-  ])('createdAt %s', async (_name, createdAt, healthy) => {
+  // Year 9999 is a valid feed date (schema) but lies more than one day ahead of the observation clock: the mapping shows no date (backlog 255 e).
+  test.each<[string, number, boolean, Date | null]>([
+    ['epoch 0', 0, true, new Date(0)],
+    ['the last millisecond of year 9999', 253_402_300_799_999, true, null],
+    ['the first millisecond of year 10000', 253_402_300_800_000, false, null],
+    ['the largest JavaScript date', 8_640_000_000_000_000, false, null],
+  ])('createdAt %s', async (_name, createdAt, healthy, posted) => {
     const r = rig({ routes: { [BOARD_URL]: json([leverPosting(1, { createdAt })]) } });
     const { result, classification } = await r.poll();
     if (healthy) {
       expect(classification).toMatchObject({ outcome: 'healthy', count: 1 });
-      expect(parsed(result).postings[0].postedAt).toEqual({ value: new Date(createdAt), precision: 'exact' });
+      expect(parsed(result).postings[0].postedAt).toEqual(posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' });
     } else {
       expect(result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed', message: 'postings[0].createdAt is not a date up to the end of year 9999' } });
       expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });

@@ -16,6 +16,8 @@
  * - `listed` is false when the offer is not `published`, when `close_at` is not a strict timestamp (freshness
  *   uncertain: hide), or when the close time is at or before the poll's clock. The pipeline treats a
  *   `listed: false` posting as ABSENT (never inserted, never counted; see the report of row D8c and `lifecycle/plan.ts`).
+ * - `postedAt` is `published_at` as `exact` only when it is not more than one day ahead of the poll's clock
+ *   (`../common/postedDate.ts`); otherwise it is unknown (backlog 255 e).
  *
  * NOT PARSED ON PURPOSE: `tags`, the translations, `city`, `country`, `state_name` and
  * `locations[].state` (D9 reads the location text), `min_hours`, `max_hours`, `experience_code`, `education_code`,
@@ -23,6 +25,7 @@
  */
 import { buildRawPosting } from '../../core/normalize.ts';
 import type { RawPosting, Salary } from '../../core/rawPosting.ts';
+import { isPlausiblePostedDate } from '../common/postedDate.ts';
 import { parseFeedTimestamp, type RecruiteeOffer, type RecruiteeSalary } from './parse.ts';
 import { offerDescription } from './text.ts';
 
@@ -147,8 +150,9 @@ export function isListed(offer: Pick<RecruiteeOffer, 'status' | 'closeAt'>, now:
   return closes.getTime() > now.getTime();
 }
 
-/** `now` is the poll's clock (`ctx.now()`), read once per fetch: it is only used for `close_at`. */
+/** `now` is the poll's clock (`ctx.now()`), read once per fetch: it is used for `close_at` and the posted-date plausibility rule. */
 export function toRawPosting(offer: RecruiteeOffer, now: Date): RawPosting {
+  const posted = offer.publishedAt !== null && isPlausiblePostedDate(offer.publishedAt, now) ? offer.publishedAt : null;
   return buildRawPosting({
     source: RECRUITEE_SOURCE,
     externalId: String(offer.id),
@@ -164,7 +168,7 @@ export function toRawPosting(offer: RecruiteeOffer, now: Date): RawPosting {
     departmentRaw: offer.department,
     teamRaw: null,
     descriptionText: offer.descriptionText,
-    postedAt: offer.publishedAt === null ? { value: null, precision: 'unknown' } : { value: offer.publishedAt, precision: 'exact' },
+    postedAt: posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' },
     requisitionId: null,
     listed: isListed(offer, now),
     revision: null,

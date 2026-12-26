@@ -707,18 +707,19 @@ describe('D8a-2, D8a-4 and D8b-1 through the whole adapter', () => {
     expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed', applyMisses: false, receiptAdvance: false });
   });
 
-  test.each([
-    ['the epoch', '1970-01-01T00:00:00Z', true],
-    ['the last second of year 9999', '9999-12-31T23:59:59Z', true],
-    ['the first second of year 10000', '10000-01-01T00:00:00Z', false],
-    ['the first extended year by offset (9999-12-31T23:59:59-00:01)', '9999-12-31T23:59:59-00:01', false],
-    ['before the epoch', '1969-12-31T23:59:59Z', false],
-  ])('createdAt %s', async (_name, createdAt, healthy) => {
+  // Year 9999 is a valid feed date (schema) but lies more than one day ahead of the observation clock: the mapping shows no date (backlog 255 e).
+  test.each<[string, string, boolean, Date | null]>([
+    ['the epoch', '1970-01-01T00:00:00Z', true, new Date('1970-01-01T00:00:00.000Z')],
+    ['the last second of year 9999', '9999-12-31T23:59:59Z', true, null],
+    ['the first second of year 10000', '10000-01-01T00:00:00Z', false, null],
+    ['the first extended year by offset (9999-12-31T23:59:59-00:01)', '9999-12-31T23:59:59-00:01', false, null],
+    ['before the epoch', '1969-12-31T23:59:59Z', false, null],
+  ])('createdAt %s', async (_name, createdAt, healthy, posted) => {
     const r = rig({ routes: { [BOARD_URL]: xml(feedOf([positionXml(1, { createdAt })])) } });
     const { result, classification } = await r.poll();
     if (healthy) {
       expect(classification).toMatchObject({ outcome: 'healthy', count: 1 });
-      expect(parsed(result).postings[0].postedAt).toEqual({ value: new Date(createdAt), precision: 'exact' });
+      expect(parsed(result).postings[0].postedAt).toEqual(posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' });
     } else {
       expect(result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed' } });
       expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });

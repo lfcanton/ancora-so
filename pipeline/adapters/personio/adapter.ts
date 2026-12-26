@@ -97,7 +97,7 @@ export function createPersonioAdapter(deps: GuardDeps): Adapter {
       status,
       body: {
         kind: 'parsed',
-        postings: parsed.value.map(toRawPosting),
+        postings: parsed.value.map((position) => toRawPosting(position, ctx.now())),
         unchanged: [],
         pagination: { pagesFetched: 1, totalReported: null, complete: true, skippedByAdapter: 0 },
         details: { required: 0, succeeded: 0 },

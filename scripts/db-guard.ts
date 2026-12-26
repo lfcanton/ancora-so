@@ -30,5 +30,11 @@ export function checkDirect(databaseUrl: string, holder = 'the purge'): void {
   } catch {
     return; // an unparsable URL is the guard's to refuse
   }
+  // Decode the host the way assertRemoteTls and the pg parser do (backlog 259 b): `%2D` is a hyphen, so `ep-x%2Dpooler` is the pooled host `ep-x-pooler`.
+  try {
+    host = decodeURIComponent(host);
+  } catch {
+    // keep the raw hostname; the check below still judges it
+  }
   if (/-pooler(\.|$)/i.test(host)) throw new Error(`refusing a pooled connection (${host}): ${holder} holds a session advisory lock and needs a direct DATABASE_URL`);
 }

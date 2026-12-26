@@ -124,14 +124,15 @@ describe('the real board (2 postings), end to end through the real classifier', 
     expect(bamboohrDetailUrl('avolution', '../x?y#z')).toBe('https://avolution.bamboohr.com/careers/..%2Fx%3Fy%23z/detail');
   });
 
-  test('a list id that could change the path asks for the encoded path of the tenant host, never another', async () => {
-    const odd = listItem(1, { id: '../../x?y' });
-    const encoded = bamboohrDetailUrl('avolution', '../../x?y');
-    const r = rig({ routes: { [LIST_URL]: json(listOf([odd])), [encoded]: json(detailOf(odd)) } });
-    const { classification } = await r.poll();
-    expect(requestsOf(r)).toEqual([LIST_URL, encoded]);
-    expect(new URL(encoded).host).toBe(HOST);
-    expect(classification).toMatchObject({ outcome: 'healthy', count: 1 });
+  test('a list id that is not [A-Za-z0-9_-]+ is schema_changed and no detail is requested (backlog 272 d): `..` cannot normalise the path to /detail', async () => {
+    for (const id of ['..', '.', '../../x?y', 'a/b']) {
+      const odd = listItem(1, { id });
+      const r = rig({ routes: { [LIST_URL]: json(listOf([odd])) } });
+      const { result, classification } = await r.poll();
+      expect(requestsOf(r), id).toEqual([LIST_URL]);
+      expect(result, id).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed', message: expect.stringContaining('result[0].id') } });
+      expect(classification, id).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });
+    }
   });
 });
 

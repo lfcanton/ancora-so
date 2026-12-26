@@ -9,6 +9,8 @@ import { parseBoard, type AshbyComponent, type AshbyCompensation, type AshbyPost
 import { descriptionText, INTERVAL_PERIODS, locationsOf, salaryOf, toRawPosting, VARIABLE_PAY_WORDS } from './posting.ts';
 
 const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+/** The observation instant of every mapping call: after every real posted date and the day before `2026-12-24`. */
+const OBSERVED = new Date('2026-12-22T10:00:00.000Z');
 function board(name: string): AshbyPosting[] {
   const parsed = parseBoard(fixture(name));
   if (parsed.kind !== 'ok') throw new Error(`expected ok, got ${parsed.kind}: ${parsed.message}`);
@@ -46,7 +48,7 @@ const REAL: readonly RealCase[] = [
 describe('the 6 real jobs, mapped in full', () => {
   test.each(REAL)('job $index', (real) => {
     const raw = realRaw[real.index];
-    const posting = toRawPosting(board('real-board.json')[real.index]);
+    const posting = toRawPosting(board('real-board.json')[real.index], OBSERVED);
     const expected: RawPosting = {
       source: 'ashby',
       externalId: raw.id,
@@ -74,7 +76,7 @@ describe('the 6 real jobs, mapped in full', () => {
 
   test('the team is a field of its own and is never copied into the department (or the other way)', () => {
     for (const real of board('real-board.json')) {
-      const posting = toRawPosting(real);
+      const posting = toRawPosting(real, OBSERVED);
       expect(posting.teamRaw).toBe(real.team);
       expect(posting.departmentRaw).toBe(real.department);
     }
@@ -82,20 +84,20 @@ describe('the 6 real jobs, mapped in full', () => {
 
   test('the work mode is workplaceType, never isRemote: isRemote true with Hybrid is Hybrid', () => {
     const raws = JSON.parse(fixture('real-board.json')).jobs as { isRemote: boolean; workplaceType: string }[];
-    const mapped = board('real-board.json').map(toRawPosting);
+    const mapped = board('real-board.json').map((posting) => toRawPosting(posting, OBSERVED));
     expect(raws.map((raw) => [raw.isRemote, raw.workplaceType])).toEqual([[false, 'OnSite'], [true, 'Remote'], [true, 'Hybrid'], [true, 'Hybrid'], [true, 'Remote'], [true, 'Hybrid']]);
     expect(mapped.map((posting) => posting.workplaceRaw)).toEqual(['OnSite', 'Remote', 'Hybrid', 'Hybrid', 'Remote', 'Hybrid']);
   });
 
   test('the title is verbatim (the leading space stays in titleRaw) and titleClean trims it', () => {
-    const [, , , padded] = board('real-board.json').map(toRawPosting);
+    const [, , , padded] = board('real-board.json').map((posting) => toRawPosting(posting, OBSERVED));
     expect(padded.titleRaw).toBe(' Software Engineer, Security, Cloud');
     expect(padded.titleClean).toBe('Software Engineer, Security, Cloud');
   });
 
   test('the salary summary is the scrapeable one, never the tier summary (it carries equity words)', () => {
     const raws = JSON.parse(fixture('real-board.json')).jobs as { compensation: { compensationTierSummary: string; scrapeableCompensationSalarySummary: string | null } }[];
-    const mapped = board('real-board.json').map(toRawPosting);
+    const mapped = board('real-board.json').map((posting) => toRawPosting(posting, OBSERVED));
     expect(raws.filter((raw) => raw.compensation.compensationTierSummary.includes('Equity'))).toHaveLength(5);
     for (const [index, posting] of mapped.entries()) {
       expect(posting.salaryRaw).toBe(raws[index].compensation.scrapeableCompensationSalarySummary);
@@ -107,7 +109,7 @@ describe('the 6 real jobs, mapped in full', () => {
 
   test('every real job survives normalisation: a description hash, team, no revision, the structured salary kept only for one-tier pay', () => {
     for (const real of board('real-board.json')) {
-      const normalized = normalizePosting(toRawPosting(real));
+      const normalized = normalizePosting(toRawPosting(real, OBSERVED));
       expect(normalized.descHash).toMatch(/^[0-9a-f]{64}$/);
       expect(normalized.descExcerpt?.length ?? 0).toBeLessThanOrEqual(DESC_EXCERPT_MAX);
       expect(normalized.teamRaw).toBe(real.team);
@@ -121,7 +123,7 @@ describe('the 6 real jobs, mapped in full', () => {
   });
 
   test('the multi-place job normalises to "a | b | c" and a single place stays a single text', () => {
-    const mapped = board('real-board.json').map(toRawPosting).map(normalizePosting);
+    const mapped = board('real-board.json').map((posting) => toRawPosting(posting, OBSERVED)).map(normalizePosting);
     expect(mapped[1].locationRaw).toBe('New York, NY (HQ) | San Francisco, CA | Remote (US)');
     expect(mapped[0].locationRaw).toBe('London, UK');
   });
@@ -129,7 +131,7 @@ describe('the 6 real jobs, mapped in full', () => {
 
 describe('the content cases (synthetic, the real shape)', () => {
   const all = board('synthetic-content-cases.json');
-  const mapped = all.map(toRawPosting);
+  const mapped = all.map((posting) => toRawPosting(posting, OBSERVED));
 
   test('HTML-only description: the HTML twin through htmlToText', () => {
     expect(mapped[0].descriptionText).toBe('About\nPlain & simple.\n- One\n- Two');
@@ -266,7 +268,7 @@ describe('descriptionText', () => {
 
 describe('salary (decisions 6 and D8b-6): one unambiguous Salary component in ONE pay tier with no variable-pay words, or nothing; salaryRaw is the feed text', () => {
   const all = board('synthetic-salary-cases.json');
-  const mapped = all.map(toRawPosting);
+  const mapped = all.map((posting) => toRawPosting(posting, OBSERVED));
 
   interface SalaryCase {
     readonly index: number;
@@ -343,10 +345,10 @@ describe('salary (decisions 6 and D8b-6): one unambiguous Salary component in ON
   test('the per-tier pay is not summarised: a single clean tier lets the Salary component through, and the tiers\' own amounts are never read', () => {
     const [first] = board('real-board.json');
     const noTier = { ...first, compensation: { salarySummary: '£92K - £126K', summaryComponents: (first.compensation as AshbyCompensation).summaryComponents, tiers: [] } };
-    expect(toRawPosting(noTier).salary).toBeNull();
-    expect(toRawPosting(noTier).salaryRaw).toBe('£92K - £126K');
+    expect(toRawPosting(noTier, OBSERVED).salary).toBeNull();
+    expect(toRawPosting(noTier, OBSERVED).salaryRaw).toBe('£92K - £126K');
     const noComponents = { ...first, compensation: { salarySummary: '£92K - £126K', summaryComponents: [], tiers: (first.compensation as AshbyCompensation).tiers } };
-    expect(toRawPosting(noComponents).salary).toBeNull();
+    expect(toRawPosting(noComponents, OBSERVED).salary).toBeNull();
   });
 
   // D8b-6: the words that mark variable pay, in one of the three places the rule reads (the tier's summary, its title, a Salary component's summary).
@@ -391,22 +393,33 @@ describe('salary (decisions 6 and D8b-6): one unambiguous Salary component in ON
 
   test('a salary changes the stored salary text only: salaryRaw is what the input hash sees, not the structured salary', () => {
     const [first] = board('real-board.json');
-    const base = normalizePosting(toRawPosting(first));
-    const moreText = normalizePosting(toRawPosting({ ...first, compensation: { ...(first.compensation as NonNullable<typeof first.compensation>), salarySummary: '£95K - £126K' } }));
+    const base = normalizePosting(toRawPosting(first, OBSERVED));
+    const moreText = normalizePosting(toRawPosting({ ...first, compensation: { ...(first.compensation as NonNullable<typeof first.compensation>), salarySummary: '£95K - £126K' } }, OBSERVED));
     expect(moreText.inputHash).not.toBe(base.inputHash);
+  });
+});
+
+describe('a posted date more than one day ahead of the observation is no date (backlog 255 e)', () => {
+  const [first] = board('real-board.json');
+  test.each([
+    ['one day ahead is accepted', '2026-12-23T00:00:00.000Z', new Date('2026-12-23T00:00:00.000Z')],
+    ['two days ahead is no date', '2026-12-24T00:00:00.000Z', null],
+  ])('publishedAt %s', (_name, publishedAt, expected) => {
+    const posting = toRawPosting({ ...first, publishedAt: new Date(publishedAt) }, OBSERVED);
+    expect(posting.postedAt).toEqual(expected === null ? { value: null, precision: 'unknown' } : { value: expected, precision: 'exact' });
   });
 });
 
 describe('what the mapping does not invent', () => {
   test('no requisition id, no revision', () => {
     for (const real of board('real-board.json')) {
-      expect(toRawPosting(real)).toMatchObject({ requisitionId: null, revision: null });
+      expect(toRawPosting(real, OBSERVED)).toMatchObject({ requisitionId: null, revision: null });
     }
   });
 
   test('a blank location is null, a blank workplace and employment type are kept for normalisation to null', () => {
     const [first] = board('real-board.json');
-    const posting = toRawPosting({ ...first, location: '   ', workplaceType: '', employmentType: ' ' });
+    const posting = toRawPosting({ ...first, location: '   ', workplaceType: '', employmentType: ' ' }, OBSERVED);
     expect(posting.locationRaw).toBeNull();
     const normalized = normalizePosting(posting);
     expect(normalized.workplaceRaw).toBeNull();
@@ -416,8 +429,8 @@ describe('what the mapping does not invent', () => {
 
   test('publishedAt is the posted date, exact, never a change stamp', () => {
     const [first] = board('real-board.json');
-    expect(toRawPosting(first).postedAt).toEqual({ value: new Date('2026-12-19T06:47:34.720Z'), precision: 'exact' });
-    expect(toRawPosting(first).revision).toBeNull();
+    expect(toRawPosting(first, OBSERVED).postedAt).toEqual({ value: new Date('2026-12-19T06:47:34.720Z'), precision: 'exact' });
+    expect(toRawPosting(first, OBSERVED).revision).toBeNull();
   });
 });
 

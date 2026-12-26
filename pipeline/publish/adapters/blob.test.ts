@@ -35,6 +35,7 @@ import {
   blobUrlOf,
   classifyBlobError,
   createBlobAdapter,
+  SDK_RETRIES_ENV,
   type BlobAdapterOptions,
 } from './blob.ts';
 
@@ -143,6 +144,36 @@ describe('SDK error mapping (never exists from an unrecognised error)', () => {
   test('a thrown non-Error value is refused, never exists', async () => {
     sdk.put.mockRejectedValue('a string');
     await expect(adapter().put('plain/file.json', BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'refused' });
+  });
+});
+
+describe('backlog 271 a: overlapping calls keep every attempt at zero SDK retries', () => {
+  test('two overlapping puts: the first ending while the second is in flight does not clear the variable; both SDK attempts read 0, and it stays 0 after both settle', async () => {
+    process.env[SDK_RETRIES_ENV] = '9'; // a caller's value is overridden once at construction and left set for the process
+    const seen: (string | undefined)[] = [];
+    const releases: (() => void)[] = [];
+    sdk.put.mockImplementation((path: string) => {
+      seen.push(process.env[SDK_RETRIES_ENV]);
+      return new Promise((resolve) => {
+        releases.push(() => resolve({ url: `${ORIGIN}/${path}`, pathname: path }));
+      });
+    });
+    const blob = adapter();
+    const otherPath = `s/v1/core/${'c'.repeat(64)}.json.gz`;
+    const first = blob.put(CORE_PATH, BYTES, PUT_OPTIONS);
+    const second = blob.put(otherPath, BYTES, PUT_OPTIONS);
+    expect(seen).toEqual(['0', '0']);
+
+    releases[0]?.();
+    await expect(first).resolves.toEqual({ status: 'created', url: `${ORIGIN}/${CORE_PATH}` });
+    // While the second call is still in flight: the old per-call restore deleted the variable here, so its next SDK request would use the default 10 retries.
+    expect(process.env[SDK_RETRIES_ENV]).toBe('0');
+    expect(seen).toEqual(['0', '0']);
+
+    releases[1]?.();
+    await expect(second).resolves.toEqual({ status: 'created', url: `${ORIGIN}/${otherPath}` });
+    expect(seen).toEqual(['0', '0']);
+    expect(process.env[SDK_RETRIES_ENV]).toBe('0');
   });
 });
 
@@ -267,8 +298,8 @@ describe('del and list', () => {
   });
 });
 
-describe('D14b-5-1 (backlog 269 a): the SDK never retries inside itself; every attempt reaches the publisher', () => {
-  test('every SDK call runs with VERCEL_BLOB_RETRIES=0 and restores the previous value (absent or set)', async () => {
+describe('D14b-5-1 (backlog 269 a, 271 a): the SDK never retries inside itself; every attempt reaches the publisher', () => {
+  test('construction sets VERCEL_BLOB_RETRIES=0 once; every SDK call sees 0 and it stays 0 for the process (no per-call restore)', async () => {
     const seen: (string | undefined)[] = [];
     const record = async (value: unknown): Promise<never> => {
       seen.push(process.env.VERCEL_BLOB_RETRIES);
@@ -283,35 +314,31 @@ describe('D14b-5-1 (backlog 269 a): the SDK never retries inside itself; every a
     sdk.list.mockImplementation(async () => record({ blobs: [], hasMore: false }));
     sdk.head.mockImplementation(async () => record({ size: 3 }));
     const previous = process.env.VERCEL_BLOB_RETRIES;
-    delete process.env.VERCEL_BLOB_RETRIES;
+    process.env.VERCEL_BLOB_RETRIES = '7'; // a caller's value is overridden once, at construction, and left set
     try {
       const blob = adapter();
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
       await blob.put(CORE_PATH, BYTES, PUT_OPTIONS);
       expect(seen.at(-1)).toBe('0');
-      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
       await blob.del(['x']);
       expect(seen.at(-1)).toBe('0');
-      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
       await blob.list('s/v1/', null);
       expect(seen.at(-1)).toBe('0');
-      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
       await blob.exists(CORE_PATH);
       expect(seen.at(-1)).toBe('0');
-      expect(process.env.VERCEL_BLOB_RETRIES).toBeUndefined();
-
-      process.env.VERCEL_BLOB_RETRIES = '7';
-      await blob.put(CORE_PATH, BYTES, PUT_OPTIONS);
-      expect(seen.at(-1)).toBe('0');
-      expect(process.env.VERCEL_BLOB_RETRIES).toBe('7');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
 
       sdk.put.mockRejectedValueOnce(new BlobServiceNotAvailable());
       await expect(blob.put(CORE_PATH, BYTES, PUT_OPTIONS)).rejects.toMatchObject({ kind: 'transient' });
-      expect(process.env.VERCEL_BLOB_RETRIES).toBe('7');
+      expect(process.env.VERCEL_BLOB_RETRIES).toBe('0');
     } finally {
       if (previous === undefined) delete process.env.VERCEL_BLOB_RETRIES;
       else process.env.VERCEL_BLOB_RETRIES = previous;
     }
-    expect(seen.length).toBe(5);
+    expect(seen.length).toBe(4);
     expect(seen.every((value) => value === '0')).toBe(true);
   });
 });

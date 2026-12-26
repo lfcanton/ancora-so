@@ -81,6 +81,17 @@ describe('the local-only guard (the same one as scripts/ingest.ts)', () => {
     }
   });
 
+  test.each<[string, string, RegExp | null]>([
+    ['a direct Neon host', 'postgres://u:pw@ep-cool-123456.eu-central-1.aws.neon.tech/neondb', null],
+    ['a local host', 'postgres://u:pw@localhost/db', null],
+    ['a pooled Neon host', 'postgres://u:pw@ep-cool-123456-pooler.eu-central-1.aws.neon.tech/neondb', /refusing a pooled connection/],
+    ['a pooled Neon host with a percent-encoded hyphen (backlog 259 b)', 'postgres://u:pw@ep-x%2Dpooler.eu-central-1.aws.neon.tech/neondb', /refusing a pooled connection/],
+    ['a pooled host with a lower-case percent escape', 'postgres://u:pw@ep-x%2dpooler.eu-central-1.aws.neon.tech/neondb', /refusing a pooled connection/],
+  ])('checkDirect: %s', (_name, url, refusal) => {
+    if (refusal === null) expect(() => checkDirect(url)).not.toThrow();
+    else expect(() => checkDirect(url)).toThrow(refusal);
+  });
+
   test.each(REFUSED)('purge(): %s exits 1 with one line on stderr, prints nothing, and never connects', async (_name, url) => {
     const stdout = sink();
     const stderr = sink();

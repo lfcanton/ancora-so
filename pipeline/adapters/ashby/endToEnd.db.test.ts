@@ -753,9 +753,9 @@ describe('AC-F3: a failing board commits nothing but the fetch row', () => {
 });
 
 describe('D8a-4: the dates Postgres stores', () => {
-  const CASES: ReadonlyArray<readonly [string, string, string]> = [
+  const CASES: ReadonlyArray<readonly [string, string, string | null]> = [
     ['the epoch (0)', '1970-01-01T00:00:00.000+00:00', '1970-01-01T00:00:00.000Z'],
-    ['the last millisecond of year 9999', '9999-12-31T23:59:59.999+00:00', '9999-12-31T23:59:59.999Z'],
+    ['the last millisecond of year 9999 (more than one day ahead of the observation clock: no date, backlog 255 e)', '9999-12-31T23:59:59.999+00:00', null],
     ['an offset: 08:47+02:00 is 06:47Z', '2026-12-19T08:47:34.000+02:00', '2026-12-19T06:47:34.000Z'],
     ['an offset into 1970 from the evening before', '1969-12-31T23:30:00.000-00:30', '1970-01-01T00:00:00.000Z'],
   ];

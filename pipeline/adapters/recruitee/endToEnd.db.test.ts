@@ -890,11 +890,11 @@ describe('AC-F3: a failing board commits nothing but the fetch row', () => {
 });
 
 describe('D8a-4: the dates Postgres stores', () => {
-  const CASES: ReadonlyArray<readonly [string, string, string]> = [
+  const CASES: ReadonlyArray<readonly [string, string, string | null]> = [
     ['the epoch (0)', '1970-01-01 00:00:00 UTC', '1970-01-01T00:00:00.000Z'],
-    ['the last second of year 9999', '9999-12-31 23:59:59 UTC', '9999-12-31T23:59:59.000Z'],
+    ['the last second of year 9999 (more than one day ahead of the observation clock: no date, backlog 255 e)', '9999-12-31 23:59:59 UTC', null],
     ['a real value', '2026-12-21 13:20:28 UTC', '2026-12-21T13:20:28.000Z'],
-    ['29 February of a leap year', '2028-02-29 12:00:00 UTC', '2028-02-29T12:00:00.000Z'],
+    ['29 February of a past leap year', '2024-02-29 12:00:00 UTC', '2024-02-29T12:00:00.000Z'],
   ];
 
   test.each(CASES)('%s commits at its exact instant, and the replay changes nothing', async (_name, publishedAt, expected) => {

@@ -391,6 +391,13 @@ describe('a BambooHR board (D28b)', () => {
     expect((error as SeedTermsError).missing).toEqual(['bamboohr']);
     expect(await fingerprint()).toBe(before);
   });
+
+  test('an UNLISTED tenant is refused by the validator, before the importer: the named error, nothing written (backlog 272 d)', async () => {
+    const unlisted = validateSeed({ version: 1, companies: [company('Acme', 'acme.com', [board({ ats: 'bamboohr', slug: 'storyofams', evidence: 'recorded sample' })])] });
+    expect(unlisted.ok).toBe(false);
+    if (!unlisted.ok) expect(unlisted.issues.map((issue) => issue.code)).toContain('bamboohr_tenant_not_listed');
+    expect(await count('boards')).toBe(0);
+  });
 });
 
 describe('a Breezy board (D28c)', () => {
@@ -410,6 +417,13 @@ describe('a Breezy board (D28c)', () => {
     expect(error).toBeInstanceOf(SeedTermsError);
     expect((error as SeedTermsError).missing).toEqual(['breezy']);
     expect(await fingerprint()).toBe(before);
+  });
+
+  test('an UNLISTED tenant is refused by the validator, before the importer: the named error, nothing written (backlog 273 d)', async () => {
+    const unlisted = validateSeed({ version: 1, companies: [company('Acme', 'acme.com', [board({ ats: 'breezy', slug: 'storyofams', evidence: 'recorded sample' })])] });
+    expect(unlisted.ok).toBe(false);
+    if (!unlisted.ok) expect(unlisted.issues.map((issue) => issue.code)).toContain('breezy_tenant_not_listed');
+    expect(await count('boards')).toBe(0);
   });
 });
 

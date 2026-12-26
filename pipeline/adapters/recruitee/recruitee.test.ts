@@ -714,17 +714,18 @@ describe('D8a-2, D8a-4 and D8b-1 through the whole adapter', () => {
     expect(parsed(result).postings[0].salary).toBeNull();
   });
 
-  test.each([
-    ['the epoch', '1970-01-01 00:00:00 UTC', true],
-    ['the last second of year 9999', '9999-12-31 23:59:59 UTC', true],
-    ['the first second of year 10000', '10000-01-01 00:00:00 UTC', false],
-    ['before the epoch', '1969-12-31 23:59:59 UTC', false],
-  ])('published_at %s', async (_name, publishedAt, healthy) => {
+  // Year 9999 is a valid feed date (schema) but lies more than one day ahead of the observation clock: the mapping shows no date (backlog 255 e).
+  test.each<[string, string, boolean, Date | null]>([
+    ['the epoch', '1970-01-01 00:00:00 UTC', true, new Date('1970-01-01T00:00:00.000Z')],
+    ['the last second of year 9999', '9999-12-31 23:59:59 UTC', true, null],
+    ['the first second of year 10000', '10000-01-01 00:00:00 UTC', false, null],
+    ['before the epoch', '1969-12-31 23:59:59 UTC', false, null],
+  ])('published_at %s', async (_name, publishedAt, healthy, posted) => {
     const r = rig({ routes: { [BOARD_URL]: json(boardOf([recruiteeOffer(1, { published_at: publishedAt })])) } });
     const { result, classification } = await r.poll();
     if (healthy) {
       expect(classification).toMatchObject({ outcome: 'healthy', count: 1 });
-      expect(parsed(result).postings[0].postedAt).toEqual({ value: new Date(`${publishedAt.slice(0, 10)}T${publishedAt.slice(11, 19)}.000Z`), precision: 'exact' });
+      expect(parsed(result).postings[0].postedAt).toEqual(posted === null ? { value: null, precision: 'unknown' } : { value: posted, precision: 'exact' });
     } else {
       expect(result).toMatchObject({ kind: 'ok', body: { kind: 'schema_changed' } });
       expect(classification).toMatchObject({ outcome: 'failed', reason: 'schema_changed' });

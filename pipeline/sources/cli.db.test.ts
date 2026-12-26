@@ -20,8 +20,9 @@ afterAll(async () => {
   await db?.drop();
 });
 
-const AS_OF = '2026-12-25T12:00:00.000Z';
-const NOW = new Date('2026-12-25T11:00:00.000Z');
+// Backlog 259 a: the CLI opens its own connection, where `jb.as_of` is unset and `visible_postings` uses the real clock. The stamps are relative to the real now: the board is healthy 1 h before AS_OF (and now), or the fixture expires once 8 h pass.
+const NOW = new Date();
+const AS_OF = new Date(NOW.getTime() + 60 * 60 * 1000).toISOString();
 const TITLE = 'Senior Product Designer';
 const HASH = computeInputHash({ titleRaw: TITLE, departmentRaw: 'Design' });
 
@@ -42,7 +43,7 @@ beforeEach(async () => {
   await session.query(`SELECT set_config('jb.as_of', $1, false)`, [AS_OF]);
   for (const [id, ats, host] of [[1, 'greenhouse', 'boards-api.greenhouse.io'], [2, 'lever', 'api.lever.co']] as const) {
     await insert('companies', { id, name: `Company ${id}`, canonical_domain: `c${id}.example` });
-    await insert('boards', { id, company_id: id, ats, slug: `b${id}`, host, tier: 'active', last_healthy_fetch_at: '2026-12-25T11:00:00Z' });
+    await insert('boards', { id, company_id: id, ats, slug: `b${id}`, host, tier: 'active', last_healthy_fetch_at: NOW.toISOString() });
     await insert('postings', { id, board_id: id, external_id: `e${id}`, url: `https://c${id}.example/jobs/${id}`, title_raw: TITLE, department_raw: 'Design', input_hash: HASH });
     await insert('classifications', { posting_id: id, version: 'v1', input_hash: HASH, status: 'classified', role_family: 'design', role: 'product', role_confidence: '0.900' });
   }
