@@ -1,0 +1,1 @@
+The bodies of the original captures were removed from the public tree (J174); the adapter fixtures under `pipeline/adapters/bamboohr/fixtures/` carry the shapes the tests use. Headers are kept as evidence.

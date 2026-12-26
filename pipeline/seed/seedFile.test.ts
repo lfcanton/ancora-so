@@ -33,7 +33,7 @@ describe('seed/boards.json', () => {
     expect(result.seed.companies.length).toBeGreaterThan(0);
     for (const company of result.seed.companies) {
       for (const board of company.boards) {
-        const named = /docs\/briefs\/row-d[0-9a-z-]+-samples\/[\w.-]+\.(?:json|xml)/.exec(board.evidence)?.[0];
+        const named = /(?:docs\/briefs\/row-d[0-9a-z-]+-samples|pipeline\/adapters\/[a-z0-9]+\/fixtures)\/[\w.-]+\.(?:json|xml)/.exec(board.evidence)?.[0];
         expect(named, `${company.canonicalDomain}/${board.slug}: the evidence names no recorded sample file`).toBeDefined();
         const file = path.join(ROOT, named as string);
         expect(existsSync(file), `${named} does not exist`).toBe(true);

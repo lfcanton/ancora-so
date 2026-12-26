@@ -141,7 +141,7 @@ R1 is the **minimal public page** (J6):
 - **Exclusions:** no LinkedIn, and no copied descriptions.
 - **Data credits:** GeoNames (CC BY 4.0) and Wikidata (CC0, company facts, J41).
 - **Privacy notice:** the GDPR Art. 13 disclosures (AC-B2).
-- **Footer:** no "by svolta" byline in R1 (J21 removes it until svolta launches or the site moves to Vercel Pro).
+- **Footer:** no byline naming the founder's other product in R1 (J21 removes it until the founder's other product launches or the site moves to Vercel Pro).
 
 ## 5. Alerts (R2, designed now)
 
@@ -253,6 +253,6 @@ These are defined with their states in `docs/architecture.md` §4–§5: **AC-F1
 
 **Answered with the red-team results:**
 - J20 O1: if the legal check fails, J9 criterion 3 is dropped.
-- J21 O2: no "by svolta" byline for now.
+- J21 O2: no byline naming the founder's other product for now.
 - J22 O1: Upstash Redis on its free tier.
 - J23 O1: Phase 2 signed.

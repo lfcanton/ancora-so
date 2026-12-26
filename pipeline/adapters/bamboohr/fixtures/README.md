@@ -2,7 +2,7 @@
 
 Which of these files are REAL (recorded 2026-12-25, one `GET` per shape, User-Agent `ancora/1.0 (+https://ancora.so/about)`, no cookie, no key; the `set-cookie` and CSP header lines were scrubbed) and which are SYNTHETIC (written by a script from the real files with one thing changed, for a case the real board did not show). The sample tenant is `avolution` (Avolution, 2 postings open at the time, neither a design role: the corpus is far too small to say anything about titles). Bodies are verbatim; `*.headers.txt` hold the response headers, status line first.
 
-The real recordings are also in `docs/briefs/row-d28b-samples/` (the brief's copy); these are the files the tests read.
+The original response headers remain in `docs/briefs/row-d28b-samples/`; these fixtures are the files the tests read. Street addresses replaced, J174: none were present in the real detail fixtures; the bare UK postcode is kept.
 
 ## Real
 

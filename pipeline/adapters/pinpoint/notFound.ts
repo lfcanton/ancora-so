@@ -1,5 +1,5 @@
 /**
- * `isDefinitiveNotFound` for Pinpoint (D28a-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-25, `docs/briefs/row-d28a-samples/not-found-tenant.*`): an unknown tenant host answers
+ * `isDefinitiveNotFound` for Pinpoint (D28a-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-25; the body is `fixtures/real-tenant-404.html`, the headers remain in `docs/briefs/row-d28a-samples/not-found-tenant.headers.txt`): an unknown tenant host answers
  * `404 text/html; charset=utf-8`, `cache-control: no-cache`, a UUID `x-request-id`, an `x-pinpoint-version` header (a build id and a timestamp) and 11,990 bytes of the vendor's own HTML error page, whose
  * `<title>` is `404 Not Found | Pinpoint`.
  *

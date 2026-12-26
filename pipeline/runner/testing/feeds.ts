@@ -31,7 +31,7 @@ export const GREENHOUSE: FeedBoard = {
   slug: 'figma',
   host: 'boards-api.greenhouse.io',
   url: 'https://boards-api.greenhouse.io/v1/boards/figma/jobs',
-  postings: 7,
+  postings: 6,
   routes() {
     const routes: Record<string, FakeRoute> = { [this.url]: json(read('row-d7-samples/list.sample.json')) };
     for (const id of GH_IDS) routes[`https://boards-api.greenhouse.io/v1/boards/figma/jobs/${id}`] = json(read(`row-d7-samples/detail-${id}.sample.json`));

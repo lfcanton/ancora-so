@@ -1,5 +1,5 @@
 /**
- * `isDefinitiveNotFound` for Breezy HR (D28c-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-26, `docs/briefs/row-d28c-samples/unknown-tenant.*`):
+ * `isDefinitiveNotFound` for Breezy HR (D28c-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-26; the body is `fixtures/real-tenant-404.html`, the headers remain in `docs/briefs/row-d28c-samples/unknown-tenant.headers.txt`):
  * an unknown tenant host answers `404 text/html; charset=utf-8`, `server: envoy`, `x-robots-tag: noindex`, `cache-control: public, max-age=300`, 3,265 bytes of HTML whose
  * `<title>` is `Career portal not found | Breezy HR`.
  *

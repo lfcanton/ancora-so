@@ -334,7 +334,7 @@ describe('a Workday board (S3i, J124 O1, D27a: the seeded Workday terms row)', (
 });
 
 describe('a Workable board (D26a)', () => {
-  const workable = () => seedOf(company('AirHelp', 'airhelp.com', [board({ ats: 'workable', slug: 'airhelp', evidence: 'recorded sample docs/briefs/row-d26a-samples/list.sample.json' })]));
+  const workable = () => seedOf(company('AirHelp', 'airhelp.com', [board({ ats: 'workable', slug: 'airhelp', evidence: 'recorded sample pipeline/adapters/workable/fixtures/real-list.json' })]));
 
   test('is accepted with its seeded ats_terms row (no seed/boards.json change: a sample states no domain), its host derived, and the summary carries the row\'s date and note', async () => {
     const summary = await importSeed(client, workable());
@@ -354,7 +354,7 @@ describe('a Workable board (D26a)', () => {
 });
 
 describe('a Pinpoint board (D28a)', () => {
-  const pinpoint = () => seedOf(company('Pinpoint', 'pinpointhq.com', [board({ ats: 'pinpoint', slug: 'workwithus', evidence: 'recorded sample docs/briefs/row-d28a-samples/list.sample.json' })]));
+  const pinpoint = () => seedOf(company('Pinpoint', 'pinpointhq.com', [board({ ats: 'pinpoint', slug: 'workwithus', evidence: 'recorded sample pipeline/adapters/pinpoint/fixtures/real-feed.json' })]));
 
   test('is accepted with its seeded ats_terms row, its host derived from the slug, and the summary carries the row\'s date and note', async () => {
     const summary = await importSeed(client, pinpoint());
@@ -374,7 +374,7 @@ describe('a Pinpoint board (D28a)', () => {
 });
 
 describe('a BambooHR board (D28b)', () => {
-  const bamboohr = () => seedOf(company('Avolution', 'avolution.com', [board({ ats: 'bamboohr', slug: 'avolution', evidence: 'recorded sample docs/briefs/row-d28b-samples/list.sample.json' })]));
+  const bamboohr = () => seedOf(company('Avolution', 'avolution.com', [board({ ats: 'bamboohr', slug: 'avolution', evidence: 'recorded sample pipeline/adapters/bamboohr/fixtures/real-list.json' })]));
 
   test('is accepted with its seeded ats_terms row, its host derived from the slug, and the summary carries the row\'s date and note', async () => {
     const summary = await importSeed(client, bamboohr());
@@ -394,7 +394,7 @@ describe('a BambooHR board (D28b)', () => {
 });
 
 describe('a Breezy board (D28c)', () => {
-  const breezy = () => seedOf(company('Mapon', 'mapon.lv', [board({ ats: 'breezy', slug: 'mapon', evidence: 'recorded sample docs/briefs/row-d28c-samples/list.sample.json' })]));
+  const breezy = () => seedOf(company('Mapon', 'mapon.lv', [board({ ats: 'breezy', slug: 'mapon', evidence: 'recorded sample pipeline/adapters/breezy/fixtures/real-list.json' })]));
 
   test('is accepted with its seeded ats_terms row, its host derived from the slug, and the summary carries the row\'s date and note', async () => {
     const summary = await importSeed(client, breezy());
@@ -414,7 +414,7 @@ describe('a Breezy board (D28c)', () => {
 });
 
 describe('a Teamtailor board (D26b)', () => {
-  const teamtailor = () => seedOf(company('Bakken & Bæck', 'bakkenbaeck.com', [board({ ats: 'teamtailor', slug: 'bakkenbaeck', evidence: 'recorded sample docs/briefs/row-d26b-samples/list.sample.xml' })]));
+  const teamtailor = () => seedOf(company('Bakken & Bæck', 'bakkenbaeck.com', [board({ ats: 'teamtailor', slug: 'bakkenbaeck', evidence: 'recorded sample pipeline/adapters/teamtailor/fixtures/real-feed.xml' })]));
 
   test('is accepted with its seeded ats_terms row (no seed/boards.json change: a sample states no domain), its host derived from the slug, and the summary carries the row\'s date and note', async () => {
     const summary = await importSeed(client, teamtailor());

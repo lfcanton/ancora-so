@@ -24,7 +24,7 @@ Coverage priority:
 
 - **Free phase:** product design and UX only.
 - **Once it makes money:** every tech role, such as product, marketing, research and engineering.
-- **Brand:** not designer-specific. The site has its own name, with no svolta branding in R1. The "by svolta" byline (J16) is removed until svolta launches or the site moves to Vercel Pro (J21).
+- **Brand:** not designer-specific. The site has its own name, with no branding from the founder's other product in R1. The byline naming the founder's other product (J16) is removed until the founder's other product launches or the site moves to Vercel Pro (J21).
 - **Built in from day one:** the data model and classifier taxonomy are role-agnostic (role family → role). v1 switches on the design family only.
 
 ## Premise questions

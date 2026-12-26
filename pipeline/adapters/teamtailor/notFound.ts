@@ -1,5 +1,5 @@
 /**
- * `isDefinitiveNotFound` for Teamtailor (D26b-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-25, `docs/briefs/row-d26b-samples/not-found-tenant.*`): an unknown tenant host
+ * `isDefinitiveNotFound` for Teamtailor (D26b-4, contracts C2 "404/410 on the board URL"). One captured answer (2026-12-25; the body is `fixtures/real-tenant-404.html`, the headers remain in `docs/briefs/row-d26b-samples/not-found-tenant.headers.txt`): an unknown tenant host
  * answers `404 text/html; charset=utf-8`, `server: nginx`, `x-request-id` (a UUID), 837 bytes of HTML whose `<title>` is `Teamtailor — 404 the page you are looking for could not be found`.
  *
  * THE EVIDENCE: the exact URL we asked for (the adapter hands a body only when the final URL equals the requested one; it follows no redirect), the media type token exactly `text/html`, the RAW body

@@ -64,14 +64,14 @@ Read: CLAUDE.md, playbook F1-F18, `docs/status.md`, `docs/reviews/rows.md` accep
 - F2/F6: rotation 909d to a009 happened while the F0 Builder was running. The a009 first message says its completion "notifies the OLD Lead", and the old thread's last run failed at 10:58. Rotation was mid-row.
 - Rotation side effect: the last run of 9a5a (05:33), 909d (10:58) and a009 (17:48) ended `failed` ("provider event stream closed") seconds after the launch and archive calls. Harmless so far, but it makes old-thread status unreliable for a later audit.
 - J89 launch profile: Granola and Notion tools are present in this session. Either the founder has not toggled them or the SDK ignores the toggle (unverified which). The Haiku thread "Disable claude.ai MCPs per project" (13:37) did not change this for subagents.
-- D10 Shared Mac: wrapper `scripts/with-browser-slot.sh` exists, `npm run e2e` uses it, `playwright.config.ts` has `workers: 2`. The wrapper came with W3a2 (15:01); earlier rows ran browser tests before it existed (the load 11-12 event). Svolta runs headless Chromium now (pid 80278) with no `/tmp/svolta-browser.lock*` folder present, so I cannot tell whether svolta uses the slots (unverified).
+- D10 Shared Mac: wrapper `scripts/with-browser-slot.sh` exists, `npm run e2e` uses it, `playwright.config.ts` has `workers: 2`. The wrapper came with W3a2 (15:01); earlier rows ran browser tests before it existed (the load 11-12 event). The founder's other product runs headless Chromium now (pid 80278) with no `/tmp/svolta-browser.lock*` folder present, so I cannot tell whether it uses the slots (unverified).
 - F10: `git worktree list` shows only `main`; rows ran in series. Builder and Checker overlapped about 1 min on W4a (Builder ended 18:21, Checker started 18:20); no browser work involved (unverified).
 - M15: no fallback was needed. Executed models match the table: Flash builders, Sonnet checkers on Flash work, gpt-6.2-sol for gates and red-teams.
 - `docs/status.md` says "Last update ~18:50", written before 18:42. Small false timestamp (principle 1 spirit).
 
 ### 4. Machine
 - Load at audit: 3.56 / 5.56 / 6.89 (uptime), 4.51 / 5.40 / 6.71 a minute later. Under the 8 guard.
-- Slot locks: none present. Orphaned `playwright`, `chromium` or `next` of this project: none. Processes seen belong to the svolta project (`scripts/dev.ts` at 3.8 GB, a Playwright headless shell, a journeys script, all under 2 min old). I stopped nothing.
+- Slot locks: none present. Orphaned `playwright`, `chromium` or `next` of this project: none. Processes seen belong to the founder's other product (`scripts/dev.ts` at 3.8 GB, a Playwright headless shell, a journeys script, all under 2 min old). I stopped nothing.
 - Worktrees of this repo: one (main). Within budget.
 
 ### 5. Review loops
@@ -81,5 +81,5 @@ Read: CLAUDE.md, playbook F1-F18, `docs/status.md`, `docs/reviews/rows.md` accep
 
 ### 6. Top 3 actions
 1. **Lead decides:** stop `t3_thread_wait` loops. After launching a Builder or Checker, write the status line and end the turn; the child's finish notifies the Lead (F4). Do not rotate a Lead while a Builder runs; rotate right after a commit.
-2. **Needs a J decision:** the shared-Mac wait is the biggest cost. Options: lower the load guard's cost by running fix rounds as in section 1, ask svolta to hold its heavy runs while a job-board e2e is queued, or raise the guard above 8 (a money-free, but cross-project, call).
+2. **Needs a J decision:** the shared-Mac wait is the biggest cost. Options: lower the load guard's cost by running fix rounds as in section 1, ask the founder's other product to hold its heavy runs while a job-board e2e is queued, or raise the guard above 8 (a money-free, but cross-project, call).
 3. **Lead decides:** add a short "usual musts" checklist to `docs/briefs/builder-row.md`: focus after any activation, one source for each breakpoint shared by two components, no wall-clock in tests, never show a state that is pending as final. It targets the repeated classes in section 5.

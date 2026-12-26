@@ -15,20 +15,20 @@ Date: 2026-12-19. Status: **v2, signed by the founder (J23). The red-team findin
 | Classifier | Claude Haiku 5.5 via the Anthropic API, at $0.10 / $0.50 per million input/output tokens (Anthropic model table as of 2026-11-03; recheck the pricing page in the Phase 4 spike) | The cheapest current model. The eval decides whether it stays (AC-Q6). |
 | Places | GeoNames `cities15000` (CC BY 4.0) | Offline normalisation of countries and cities. |
 | Email (R2) | Resend free: 100 emails a day, 3,000 a month ([docs](https://resend.com/docs/knowledge-base/account-quotas-and-limits)) | Enough for an alert pilot. |
-| Styling | **Tailwind 4** with `prefix(jb)`; every token in `styles/tokens.css` (`@theme`), named by the sister system's roles (J55, design-system §0) | One token file per product, so the two systems merge into a shared package by swapping it. |
+| Styling | **Tailwind 4** with `prefix(jb)`; every token in `styles/tokens.css` (`@theme`), named by the roles of the founder's other product (J55, design-system §0) | One token file per product, so the two systems merge into a shared package by swapping it. |
 | Quality | Vitest, Playwright, Storybook. The token check (ESLint) blocks arbitrary utility values, raw palette classes and literals in inline styles. CI fails on a component without a story | | As the brief's working rules require. |
 
 **Constraints to respect:**
-- **Vercel Hobby** is "personal or non-commercial" use only ([terms](https://vercel.com/terms)). Any monetisation means moving to Pro first. For that reason the "by svolta" byline is off in R1 (J21).
+- **Vercel Hobby** is "personal or non-commercial" use only ([terms](https://vercel.com/terms)). Any monetisation means moving to Pro first. For that reason the byline naming the founder's other product is off in R1 (J21).
 - **GitHub Actions:** scheduled workflows in a public repository are disabled after 60 days without activity ([docs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)). The weekly report commit keeps it active (bot commit counts: **unverified**), and the report flags any disabled workflow. Schedules start late under load, so freshness is always shown as measured, never as scheduled.
 
 ## 2. Repository layout
 
 ```
 app/                 Next.js routes
-components/primitives/ Sister-compatible primitives (Button, Tabs, Field, Menu, Row, RowList, Section, Surface, Line, EmptyState, Chip, Tag, Count, Mark, TextLink, Tooltip, Checkbox, Page, Toolbar)
+components/primitives/ Primitives compatible with the founder's other product (Button, Tabs, Field, Menu, Row, RowList, Section, Surface, Line, EmptyState, Chip, Tag, Count, Mark, TextLink, Tooltip, Checkbox, Page, Toolbar)
 components/          Job Board components composed of primitives (FilterRail, AskField, JobRow, Peek, …); catalogue in Storybook
-styles/tokens.css    The only file with raw values: Tailwind 4 @theme, jb prefix, sister role names
+styles/tokens.css    The only file with raw values: Tailwind 4 @theme, jb prefix, role names shared with the founder's other product
 pipeline/adapters/   One file per applicant tracking system (ATS); each returns RawPosting[]
 pipeline/core/       Normalise, classify, cluster, state machines, leases, snapshot, drain
 db/                  Drizzle schema, migrations, the visible_postings view

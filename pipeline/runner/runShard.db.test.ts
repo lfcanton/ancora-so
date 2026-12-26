@@ -50,17 +50,17 @@ describe('(a) the happy path of each ATS shape: claim, fetch, validate, commit, 
     const first = await rig.shard();
     expect(first).toMatchObject({ claimed: 5, committed: 5, alreadyApplied: 0, staleLease: 0, skipped: [], outcomes: { healthy: 5 } });
     expect(first.failed).toEqual([]);
-    expect(first.lifecycle).toMatchObject({ inserted: 25, opened: 25 });
+    expect(first.lifecycle).toMatchObject({ inserted: 24, opened: 24 });
     expect(first.versions).toEqual({ active: '0', candidates: [] });
     // the bootstrap label has no mapper in this build: nothing could be written for it, and the summary says so
     expect(first.classification).toMatchObject({ swept: 0, written: 0, activeUnmapped: true });
     expect(await rig.visibleExternalIds()).toEqual([]);
 
     const perBoard = await rig.rows(`SELECT b.ats, count(*)::int AS n FROM postings p JOIN boards b ON b.id = p.board_id GROUP BY b.ats ORDER BY b.ats`);
-    expect(perBoard).toEqual([{ ats: 'ashby', n: 6 }, { ats: 'greenhouse', n: 7 }, { ats: 'lever', n: 4 }, { ats: 'personio', n: 2 }, { ats: 'recruitee', n: 6 }]);
+    expect(perBoard).toEqual([{ ats: 'ashby', n: 6 }, { ats: 'greenhouse', n: 6 }, { ats: 'lever', n: 4 }, { ats: 'personio', n: 2 }, { ats: 'recruitee', n: 6 }]);
     expect(await rig.rows(`SELECT count(*)::int AS n FROM postings WHERE cluster_key IS NULL AND lifecycle = 'open'`)).toEqual([{ n: 0 }]);
-    // Greenhouse is index-then-detail: the index plus seven details; the others one request each
-    expect(first.requests).toBe(1 + 7 + 4);
+    // Greenhouse is index-then-detail: the index plus six details; the others one request each
+    expect(first.requests).toBe(1 + 6 + 4);
     expect(first.bytes).toBeGreaterThan(50_000);
 
     // stage the candidate version (a full sweep, the rollout's own step), run again: the boards are due, the candidate stays complete
@@ -72,7 +72,7 @@ describe('(a) the happy path of each ATS shape: claim, fetch, validate, commit, 
     expect(second.versions).toEqual({ active: '0', candidates: [LABEL] });
     // the second poll of the Greenhouse board is the index alone: every posting travelled as presence
     expect(second.requests).toBe(5);
-    expect((await validateVersion(rig.session, { candidate: LABEL })).coverage).toMatchObject({ openPostings: 25, covered: 25, missing: 0, duplicates: 0 });
+    expect((await validateVersion(rig.session, { candidate: LABEL })).coverage).toMatchObject({ openPostings: 24, covered: 24, missing: 0, duplicates: 0 });
 
     // activate it (the bootstrap switch: nothing was ever visible) and read what the page would read
     await rig.syncViewClock(10 * MINUTE);
@@ -211,7 +211,7 @@ describe('(a2) the tier machine reads the verdict of the titles (AC-P6, backlog 
   test('a board whose in-scope postings are ALL unchanged keeps its sighting: the verdict reads the STORED titles of the unchanged ids', async () => {
     await rig.addCompany(1);
     await rig.addBoard({ id: 1, feed: GREENHOUSE });
-    // the recorded index lists seven jobs; the first poll fetches every detail and stores them
+    // the recorded index lists six jobs; the first poll fetches every detail and stores them
     Object.assign(rig.routes, GREENHOUSE.routes());
     await rig.shard();
     // the details are now owned by the store: turn every title in the store into an in-scope one and every other board column stays; then poll again with an index that matches
@@ -220,7 +220,7 @@ describe('(a2) the tier machine reads the verdict of the titles (AC-P6, backlog 
     rig.clock.advance(25 * HOUR);
     const second = await rig.shard({ runId: 'run-2' });
     expect(second).toMatchObject({ committed: 1, requests: 1 }); // the index alone: every posting is presence only
-    // seven unchanged ids, no full posting in the observation: the sighting can come only from the stored titles
+    // six unchanged ids, no full posting in the observation: the sighting can come only from the stored titles
     expect(await rig.rows(`SELECT tier, last_in_scope_seen_at FROM boards`)).toEqual([{ tier: 'active', last_in_scope_seen_at: rig.clock.now() }]);
   });
 });

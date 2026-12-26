@@ -89,7 +89,7 @@ describe('the real samples of the five ATS through the runner', () => {
     }
     console.log(`REAL SAMPLES (shard overhead with nothing due: ${overhead} statements, label ${RULES_VERSION})\n${JSON.stringify(rows)}`);
     expect(rows).toHaveLength(15);
-    expect(rows.slice(0, 5).reduce((sum, row) => sum + (row.inserted as number), 0)).toBe(25);
+    expect(rows.slice(0, 5).reduce((sum, row) => sum + (row.inserted as number), 0)).toBe(24);
   });
 
   test('the cost per board does not grow with the number of postings, and the detection query is an index probe per posting (25, 1,200 and 5,000 postings)', async () => {

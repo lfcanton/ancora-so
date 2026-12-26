@@ -117,7 +117,7 @@ describe('(C) the purge beside ingest, a sweep and an activation', () => {
       // the activation's own session reads the view at the controlled clock too (a session setting, not a database one)
       await activator.query(`SELECT set_config('jb.as_of', $1, false)`, [new Date(now().getTime() + 10 * RIG_MINUTE).toISOString()]);
       const livePostings = Number((await rig.session.query(`SELECT count(*)::int AS n FROM postings WHERE lifecycle = 'open'`)).rows[0]?.n);
-      expect(livePostings).toBe(25);
+      expect(livePostings).toBe(24);
       const activeBefore = (await rig.session.query(`SELECT version FROM active_policy_version`)).rows[0]?.version;
       const openBefore = JSON.stringify((await rig.session.query(`SELECT id, external_id, title_raw, input_hash, cluster_key FROM postings WHERE lifecycle = 'open' ORDER BY id`)).rows);
 

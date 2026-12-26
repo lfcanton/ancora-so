@@ -37,5 +37,5 @@
 | 21 | AC gaps: loading-state timing, sheet focus trap, and 404 page content | Phase 3 design specs |
 | 22 | 410 responses cached at the edge | Done in v2 (AC-D2: at most 1 h) |
 | 23 | Company dedup across ATSs by domain | Done in v2 (`canonical_domain`) |
-| 24 | svolta byline vs Vercel Hobby's non-commercial clause | Decided: **J21 O2**, byline removed for now |
+| 24 | byline naming the founder's other product vs Vercel Hobby's non-commercial clause | Decided: **J21 O2**, byline removed for now |
 | 25 | Postgres indexes and extensions | Done in v2 (arch §3) |

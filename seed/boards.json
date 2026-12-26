@@ -9,7 +9,7 @@
         {
           "ats": "ashby",
           "slug": "ramp",
-          "evidence": "recorded sample docs/briefs/row-d8b-samples/list.sample.json (GET api.ashbyhq.com/posting-api/job-board/ramp, 2026-12-22); the postings link to jobs.ashbyhq.com/ramp and to ramp.com",
+          "evidence": "recorded sample pipeline/adapters/ashby/fixtures/real-board.json (GET api.ashbyhq.com/posting-api/job-board/ramp, 2026-12-22); the postings link to jobs.ashbyhq.com/ramp and to ramp.com",
           "approvedBy": "agent",
           "approvedOn": "2026-12-24"
         }
@@ -23,7 +23,7 @@
         {
           "ats": "recruitee",
           "slug": "aaff",
-          "evidence": "recorded sample docs/briefs/row-d8c-samples/list.sample.json (GET aaff.recruitee.com/api/offers/, 2026-12-22); the offers name company_name \"aaff B.V.\", country_code NL and link to www.aaff.nl",
+          "evidence": "recorded sample pipeline/adapters/recruitee/fixtures/real-board.json (GET aaff.recruitee.com/api/offers/, 2026-12-22); the offers name company_name \"aaff B.V.\", country_code NL and link to www.aaff.nl",
           "approvedBy": "agent",
           "approvedOn": "2026-12-24"
         }

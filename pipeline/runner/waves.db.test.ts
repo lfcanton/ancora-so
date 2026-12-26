@@ -279,8 +279,8 @@ describe('the recorded feeds through waves (AC-P4, AC-P3 kept)', () => {
     const first = await rig.shard({ maxBoards: 2 }, rig.deps({ claim: async (pool, input) => { const boards = await claimBoards(pool, input); recorded.push(...boards); return boards; } }));
     expect(first.waves.map((wave) => wave.claimed)).toEqual([2, 2, 1]);
     expect(first).toMatchObject({ claimed: 5, committed: 5, alreadyApplied: 0, staleLease: 0, skipped: [], failed: [], leasesUnreleased: [] });
-    expect(first.lifecycle).toMatchObject({ inserted: 25, opened: 25 });
-    expect(first.requests).toBe(1 + 7 + 4); // the same requests as in one wave
+    expect(first.lifecycle).toMatchObject({ inserted: 24, opened: 24 });
+    expect(first.requests).toBe(1 + 6 + 4); // the same requests as in one wave
     const before = await stateOf();
     const sameBoards = async (): Promise<ClaimedBoard[]> => {
       const out: ClaimedBoard[] = [];

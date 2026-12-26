@@ -42,7 +42,7 @@ Stop at the end of each phase in the brief and wait for his go. Within a phase, 
 
 ## Shared Mac (D10 O1, 2026-12-20)
 
-This repo shares the Mac with the svolta build factory; browser tests were the biggest load (24 Playwright processes, load 11–12). Every agent, Builder and Checker included, follows these five rules:
+This repo shares the Mac with the build factory of the founder's other product; browser tests were the biggest load (24 Playwright processes, load 11–12). Every agent, Builder and Checker included, follows these five rules:
 
 1. **Workers.** Playwright runs with at most 2 workers (`workers: 2` in `playwright.config.ts`, and `--workers=2` in any script that overrides it). Vitest runs with `--maxWorkers=2`.
 2. **Browser slots.** Each browser test run (Playwright, `build-storybook` plus its e2e, any headless Chromium probe) takes one of the Mac's two shared slots before it starts and gives it back when it ends. Slots are folders: `/tmp/svolta-browser.lock` and `/tmp/svolta-browser.lock.2`. Take a slot with `mkdir` on a free slot folder (atomic), write your PID to `<slot>/pid`, and touch the folder every 30 s while the run lasts. With both taken, wait and retry every 30 s. Never delete a slot another process holds; take one over only when its `pid` file names a process that is no longer alive. When the run ends remove your slot folder, also on failure or interrupt (`trap EXIT`). All of this lives in one wrapper, `scripts/with-browser-slot.sh`, and every Playwright run goes through it (`npm run e2e` does).

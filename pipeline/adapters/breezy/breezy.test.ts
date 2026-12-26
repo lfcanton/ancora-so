@@ -1,7 +1,7 @@
 // Row D28c: the Breezy HR adapter through the REAL guardedFetch, classifyFetch, validatePostings and normalizePosting, with fakeFetch and a fake clock. Every fixture is
 // asserted twice: the FetchResult the adapter returned AND what the classifier makes of it. Tables of cases in data; no timer, no network, no wall clock. The robots gate,
 // the challenge hold and the 2 s pace are in `etiquette.test.ts`.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { FetchResult } from '../../core/adapter.ts';
 import type { FetchClassification } from '../../core/classifyFetch.ts';
@@ -25,6 +25,8 @@ function parsed(result: FetchResult) {
 }
 const requestsOf = (r: Rig) => r.fetcher.calls;
 const realRig = (options: Parameters<typeof rig>[0] = {}) => rig({ routes: { [FEED_URL]: text(fixture('real-list.json')) }, ...options });
+
+test('every streetAddress.custom in the fixtures is Street 1 (J174)', () => expect(readdirSync(new URL('./fixtures/', import.meta.url)).flatMap((name) => { try { const walk = (v: unknown): unknown[] => typeof v !== 'object' || v === null ? [] : Array.isArray(v) ? v.flatMap(walk) : Object.entries(v).flatMap(([k, x]) => k === 'streetAddress' && typeof x === 'object' && x !== null && 'custom' in x && (x as { custom?: unknown }).custom !== 'Street 1' ? [x] : walk(x)); return walk(JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'))); } catch { return []; } })).toEqual([]));
 
 describe('the real list (17 postings), end to end through the real classifier', () => {
   test('17 postings: ONE request, nothing unchanged, no total, a complete pagination, healthy with count 17', async () => {
@@ -375,7 +377,7 @@ describe('the body cap: 2 MiB per request, exact, streamed', () => {
   test('the cap is 2 MiB, above the real 17,705-byte list and the etiquette default (5 MiB is higher still); it holds MAX_POSTINGS at about 1 KB each', () => {
     expect(CAP).toBe(2 * 1024 * 1024);
     expect(CAP).toBeLessThan(makeEtiquettePolicy().maxResponseBytes);
-    expect(Buffer.byteLength(fixture('real-list.json'))).toBe(17_705);
+    expect(Buffer.byteLength(fixture('real-list.json'))).toBe(17_163); // street addresses replaced (J174)
     expect(MAX_POSTINGS * 1_040).toBeLessThan(CAP);
     expect(CAP).toBeGreaterThanOrEqual(2 * MAX_POSTINGS * 1_040);
   });

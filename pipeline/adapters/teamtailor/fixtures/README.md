@@ -1,6 +1,6 @@
 # Teamtailor fixtures (row D26b)
 
-Recorded 2026-12-25 from `bakkenbaeck.teamtailor.com` with the production User-Agent (the captures are copies of `docs/briefs/row-d26b-samples/`; headers scrubbed, one `*.headers.txt` per body). Everything named `real-*` is a byte-for-byte capture; everything named `synthetic-*` is MADE UP by the row's builders (`../testing/support.ts`) in the real feed's shape, to put one fault or one variant in front of the parser. A synthetic fixture proves the adapter's rule, never the vendor's behaviour.
+Recorded 2026-12-25 from `bakkenbaeck.teamtailor.com` with the production User-Agent (the original response headers remain in `docs/briefs/row-d26b-samples/` (headers scrubbed, one `*.headers.txt` per body)). Everything named `real-*` is a byte-for-byte capture; everything named `synthetic-*` is MADE UP by the row's builders (`../testing/support.ts`) in the real feed's shape, to put one fault or one variant in front of the parser. A synthetic fixture proves the adapter's rule, never the vendor's behaviour.
 
 ## Real captures
 

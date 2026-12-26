@@ -1,5 +1,5 @@
 /**
- * Not-found rules for BambooHR (D28b-6, contracts C2 "404/410 on the board URL"). Two captured answers (2026-12-25, `docs/briefs/row-d28b-samples/`):
+ * Not-found rules for BambooHR (D28b-6, contracts C2 "404/410 on the board URL"). Two captured answers (2026-12-25; the 404 body is `fixtures/real-detail-404.json`, the headers remain in `docs/briefs/row-d28b-samples/`):
  *
  * - a posting id that does not exist (the DETAIL): `404 application/json`, body `{"type":"not_found","title":"Resource not found.","details":"Looks like the id you provided doesn't exist.","meta":[]}`;
  * - a tenant that does not exist OR whose careers page is switched off (the LIST and the detail alike): NOT a 404 but `302` to `https://www.bamboohr.com` with an HTML body. A wrong slug and a switched-off

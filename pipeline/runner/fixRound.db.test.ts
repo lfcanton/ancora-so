@@ -169,7 +169,7 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
     const summary = await rig.shard({}, rig.deps({ fetch: slow, claimPolicy: makeClaimPolicy({ leaseMs: 6 * MINUTE, minRemainingLeaseMs: MINUTE }) }));
     const until = new Date('2026-12-22T10:06:00.000Z').getTime(); // the lease started at T0 and lasts 6 minutes
     expect(sentAt.length).toBeGreaterThan(1);
-    expect(sentAt.length).toBeLessThan(8); // the index and seven details would be eight
+    expect(sentAt.length).toBeLessThan(7); // the index and six details would be seven
     for (const at of sentAt) expect(at + 20_000, 'a request was sent with less than its budget before the commit margin').toBeLessThanOrEqual(until - 30_000);
     // before D15c-1 the adapter read "no time left" as "the deadline will abort" and sent one more request, which the dispatch deadline refused (`dropped` / `lease_deadline`). Now it stops itself at 0 and returns
     // what it has. In this test every request takes 90 s, so the last one (sent with 60 s of the lease left) ends AFTER the lease: the commit is fenced out (`stale_lease`), exactly as a poll that outlives its lease
@@ -194,7 +194,7 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
     expect(summary.convergence.converging.boards + summary.convergence.stalled.length).toBe(1); // a capped run is converging or stalled (D27d), never a failed board of the headline when it saved something
     expect(await rig.rows(`SELECT outcome FROM fetches`)).toEqual([{ outcome: 'failed' }]);
     expect(await rig.rows(`SELECT consecutive_failures, last_healthy_fetch_at FROM boards`)).toEqual([{ consecutive_failures: 0, last_healthy_fetch_at: null }]);
-    expect(((await rig.rows(`SELECT count(*)::int AS n FROM postings`))[0] as { n: number }).n).toBeLessThan(7);
+    expect(((await rig.rows(`SELECT count(*)::int AS n FROM postings`))[0] as { n: number }).n).toBeLessThan(6);
     expect(await leases()).toEqual([]);
   });
 
@@ -202,7 +202,7 @@ describe('D15a-2: no request leaves after the lease deadline', () => {
     await rig.addCompany(1);
     await rig.addBoard({ id: 1, feed: GREENHOUSE });
     Object.assign(rig.routes, GREENHOUSE.routes());
-    expect(await rig.shard()).toMatchObject({ committed: 1, dropped: [], requests: 8 });
+    expect(await rig.shard()).toMatchObject({ committed: 1, dropped: [], requests: 7 });
   });
 });
 
