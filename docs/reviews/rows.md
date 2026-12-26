@@ -8519,3 +8519,151 @@ B1 to B5 are my guesses at the Builder's kind of mutation: the Builder's list of
 ## Row D14b-2 (Lead acceptance, 2026-12-26)
 
 Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-2.md`): ACCEPTED with no musts, two shoulds (J117), no fix round. Gates: lint, typecheck, 15,686 unit tests, `db:generate` no drift, `test:db` all green but the known clock test. Real corpus end to end over 7 generations; connection killed before every statement of 8 ledger writes; `lock_timeout` proven; 40 generations of churn across midnight and a Madrid-zone pool equal to the D14b-1 simulator; migration down with data; 11 of 11 mutations caught. Migration 0016 (not applied to Neon). Shoulds in backlog 264; J162.
+
+## Row D14b-3 (Checker, 2026-12-26)
+
+Full check by Opus 5.5 (Codex has no quota, Gemini cannot open a session). The Builder was Sonnet 5.5, the same family, so I reproduced every probe with my own code and did not trust the Builder's report. Clock: 2026-12-26, 01:53 to 02:25 CET. I only read the code; the only file I wrote in the repo is this section. The row is only under `pipeline/publish/` (the 12 untracked files of `git status`); nothing in `lib/`, `app/`, `components/`, `pipeline/snapshot/` or `db/` changed, and there is no migration. I ignored `docs/playbook.md`. No network request. All probes and mutations ran in a scratch copy outside the repo (no `.env*`, `.neon`, `.vercel`), with my own clusters (`JB_PGDATA` under `/tmp/cr3`), only through `scripts/test-db.mjs`; every cluster was stopped by its own runner, and nothing is left running.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `npm run lint` | exit 0, 0 warnings |
+| `npm run typecheck` | exit 0 |
+| `npm test -- --maxWorkers=2` | 294 files, 15,714 passed, 1 skipped |
+| `npm run check:stories` | 50 of 50 |
+| `npm run db:generate` | "No schema changes, nothing to migrate": no drift |
+| `npm run test:db` (FULL, in the repo, 768 s) | 89 of 90 files, 1,918 of 1,920 tests pass, 1 skipped. The only failure is the known `pipeline/sources/cli.db.test.ts:95` (clock, backlog 259 a). The loosened race test and the soak pass |
+| CAS script vs design: my own extraction of the ```` ```lua ```` block of `d14b-design.md` §4.1 against `casScript.ts` | byte-equal (382 bytes; no CR, no backslash, no `${`) |
+| My probes (scratch copy): `zzfaults` (31-case fault table, kill at all 108 ledger statements, 30 race rounds, 3 deterministic races, governor lines, health, busy fence, quota, Redis outage), `zzreal` (real corpus, 7 runs; 5 recorded feeds, 3 runs), `zzmonth` (372 runs) | all pass, except the findings below |
+| Mutations: 11 runs (6 in the Builder's style, 5 of mine) of `governor.test.ts`, `publish.db.test.ts`, `publishFaults.db.test.ts` and my fault table plus governor lines | 11 of 11 killed |
+
+**My fakes (not `testing/fakes.ts`).** A Blob behind a `Proxy` that records every property read (any `head`, `get` or `exists` would be a violation; none was read). At every `put`, a separate session checks with my own SQL that the newest `blob_ops` row for the path is `started` and that the blob row is `staged`, never `uploaded`. It also checks that the name is the SHA-256 of the gunzipped bytes, that a core is never put before every pack it names exists, and that the options are exactly §4.1 plus S2b. A Redis with my own Lua-free CAS model in BigInt (cut first, then `g`, an absent key moves). At every pointer move it checks the generation is `fenced`/`served`, its core `uploaded`, and the move is not ahead of `snapshot_pointer` and never backwards; at `snapshot:intent` the generation must already be fenced. My invariant check after every step (the publisher's `after` hook) does these:
+- reads Postgres with my own SQL;
+- reads the served pointer back from my Blob (gunzip, hash, `CoreBlob`, every pack, every member's detail);
+- requires that every reference of a generation is `uploaded`, that no `staged` or `abandoned` generation has references, and that `blob_ops` equals my call log row for row.
+
+### Real-data results
+
+- **Real corpus (D10c, 25 published), 7 runs**, invariants after every step: 0 violations.
+  - r1: pack + core.
+  - r2 (same data): core only.
+  - r3 (a new posting): core only, 26 members.
+  - r4 `reconcileOnly`: 0 Blob calls, the same pointer.
+  - r5 (the next UTC day): seals 1 pack.
+  - r6 (3 closed): 24 members.
+  - r7: core only.
+  
+  The served details equal the builder's own (`loadSource` over the `CompositeStore`). The window is 8, equal to my 8 puts. Redis per run: `hget`, `set` intent, `eval`, `set`, `set`.
+- **Five recorded feeds through the real runner**: 4 members, served 3 times (pack + core, then core, core), 0 violations.
+- **My fault table, 31 cases** (run 1 served, run 2 with the fault on a sealing day, run 3 and run 4 clean). Every case left no wrong pointer, run 3 served, and run 4 had nothing to repair. The cases:
+  - a pack transient once (retried, served);
+  - a pack transient twice, a pack refused, a core transient twice: each `upload_failed` with no core put;
+  - quota on the first pack, on the second pack, on the core: `blob_quota`, with no further Blob call;
+  - a lost acknowledgement on the core and on a pack: the retry is answered "exists", counted, served;
+  - a non-port error in `put`: `PublishFailure`, the message carries no secret;
+  - a crash after each of build, pack, governor, intent and upload: the next run is a normal run;
+  - a crash after the fence and after `pointer_intent`: the next run's step 0 reports `repaired` g2 with cas 1;
+  - a crash after the CAS: `marked`;
+  - a crash after `served` and after `report`;
+  - `eval` failing 3 times, the intent `set` failing 3 times: `redis_unavailable`, then repaired;
+  - a lost acknowledgement on the `eval`: served;
+  - `hget` failing 3 times at step 0, or Redis down for the whole run: `redis_unavailable`, 0 Blob calls;
+  - the attempt `set` failing: served, `reported.attempt` false;
+  - revalidate failing: served, `revalidated` false;
+  - an activation between upload and fence: `abandoned`/`policy_moved`, Redis untouched;
+  - an activation during the build: `policy_moved`, 0 Blob calls;
+  - a newer cut fencing while we upload: `abandoned`/`lost`;
+  - a double fault (a lost `eval` acknowledgement, then 3 `hget` failures): `abandoned`/`cas_refused` while Redis serves it, `marked` next run.
+  
+  `snapshot:attempt` held the outcome of every typed outcome.
+- **Postgres killed before each of the 108 ledger statements of run 2** (my own `pg_terminate_backend` switch): 36 served, 72 crashes (57 `Error`, 9 `SnapshotError` from the sidecar half of the build, 6 `PublishFailure`). There was no wrong pointer at any kill, and the next run served every time.
+- **Races, 30 rounds** (same cut, two cuts, a slow publisher paused at a varying step). There was no wrong pointer and no backwards move, the newest cut always ended served, and every follow-up run served. Tally:
+
+  | Kind | Outcomes |
+  |---|---|
+  | Same cut | served + `lost` (10 of 10) |
+  | Two cuts | both served 8, `lost` + served 2 |
+  | Slow | `lost` + served 5, `cas_refused` + served 3, both served 2 |
+
+  In 9 of the 10 slow rounds, one publisher `put` a pack that the other had already marked `uploaded` (D14b-3-5 a). **Three deterministic races** in which the newest cut got the LOWER `g` reproduce D14b-3-1.
+- **Governor with a seeded `blob_ops`.** A `del` with n = 5,000 inside the window and 900 puts 32 days old never counted. Results:
+
+  | Window | Served age | Outcome | Exit | Puts |
+  |---|---|---|---|---|
+  | 1,200 | | served, no alert | 0 | |
+  | 1,201 | | alert | 0 | |
+  | 1,450 | | alert, not degraded | 0 | |
+  | 1,451 | 229 min | `budget_stop`/cadence | 0 | 0 |
+  | 1,451 | 230 min | served, `sweepPaused` | 0 | |
+  | 1,599 + 1 planned | | served | 0 | |
+  | 1,600 + 1 planned | | `budget_stop`/`hard_cap` | 3 | 0 |
+
+  Attempt and health were written in every case.
+- **A month, 372 runs at 12 a day** with churn (15 new, 5 changed, 4 closed a day; packs and rolling at 40), 287 s:
+  - all 372 served;
+  - at EVERY run, my own count of puts strictly inside the 744 h before the run equals `governor.window`, 0 mismatches;
+  - 407 puts (372 cores + 35 packs), window at the end 407, maximum window 406 (no alert);
+  - Redis 84.0 billed a day.
+- **Quota across runs:** 1 counted `put` per run while the store refuses (3 runs), served on recovery. **Redis outage:** run 2 lost only the `eval`, and runs 3 to 5 lost Redis entirely: `redis_unavailable` with 0 Blob calls. Run 6 repaired g2 with cas 1 and served g3.
+- **Secrets.** My fakes put a Blob token, a URL with credentials, a Redis URL with a password, and a Bearer value into every error they throw. Not one reached a log line, a thrown message, a stack or a `PublishResult`, across all probes. The publisher logs only the class name and kind.
+
+### Mutations
+
+| Mutation | Killed by |
+|---|---|
+| G1 hard cap `>=` | unit, Builder DB, mine |
+| G2 the core before the packs | Builder (11), mine (31) |
+| G3 a quota answer does not stop the loop | Builder (5), mine (3) |
+| G4 no retry of a transient `put` | Builder (6), mine (3) |
+| G5 `del` counted as advanced (`ledger.ts`) | Builder, mine |
+| G6 degraded age 4 h instead of 3 h 50 min | unit (the constant), mine (the 229/230 min boundary); the Builder's DB cadence test (2 h against 4 h) does not catch it |
+| M1 (mine) step 0 compares `g` before `cut_us` | Builder (the step-0 ordering test) |
+| M2 (mine) the CAS runs before the fence | Builder (25), mine (31) |
+| M3 (mine) the `blob_ops` row is written only after a successful `put` | Builder (6), mine (31) |
+| M4 (mine) step 0 repairs from a stale pointer (the previous generation's) | Builder (3), mine (4) |
+| M5 (mine) a CAS answer of 0 is never checked against Redis (a lost acknowledgement becomes `cas_refused`) | Builder, mine |
+
+The Builder's list of 21 was not in my brief, so G1 to G6 are my reconstruction of its kind of mutation.
+
+### Findings
+
+| ID | Severity | Where | Finding |
+|---|---|---|---|
+| D14b-3-1 | **should, fix before D14b-5** (the Lead may raise it) | `publish.ts:284`, `:295-299`; `ledger.ts:246` (order), `:400` (`markServed` by `g`) | **A race can stop publishing for good.** Step 0 takes "Postgres" from `readLatestFenced` (`fenced_at DESC, g DESC`), not from `snapshot_pointer` as design §4.7 step 0 says. Two publishers: B (older cut, higher `g`) fences and serves first; A (newest cut, lower `g`, its fence `at` taken at or before B's) fences second and wins the CAS. `markServed(A)` is then false (B has the higher `g`), and `readLatestFenced` returns B. Every following run sees Redis "ahead" and stops `redis_ahead` at step 0, before any build, `reconcileOnly` included. Reproduced with an equal `now` and with A's `now` 1 s earlier, which is the natural real-clock case (`at` is taken before the fence waits for the pointer row lock). It does not happen when A's `now` is later. The ledger ends `g2 fenced, g3 served` while Redis serves g2. The data then ages honestly (delayed, then excluded), but nothing repairs it. Not a must under J117: no pointer is wrong (Redis serves the newest fenced cut, all its files `uploaded`), and it needs two publishers at once, which the Actions concurrency group excludes. Fix: step 0 compares Redis with the generation named by `snapshot_pointer.g`; `markServed` and "last fenced" order by the cut |
+| D14b-3-2 | should | `publish.ts:221` | **`health: null` on stops before a build overwrites the last good `snapshot:health`** (seen after `policy_moved` at the build, after `reconcileOnly`, and on every run of the D14b-3-1 wedge). My judgement is **should, not must**. AC-PUB-18 holds literally, and a null is "unknown", never a false value. A skipped publish (`budget_stop`) still has its build, so its health is real. A Redis outage cannot overwrite anyway. D21 is blind only until the next build (forever only inside D14b-3-1). Fix: on a stop with no build, keep the last health (or write the served generation's), and state that in the D21 contract |
+| D14b-3-3 | should | `publish.ts:220`, `:372-373` | **`snapshot:attempt` has no `reason` and no exit code.** A degraded cadence wait (exit 0) and the hard cap (exit 3) both write `budget_stop` with `degraded: true`, so D21 alerts on both and cannot tell which. Add `reason` and `exit_code`. Add the two new outcomes, `redis_ahead` and `upload_failed`, to the D21 alert list of §4.9 |
+| D14b-3-4 | should | `publish.ts:433` | **A fence `busy` (an activation holds the policy row past `lock_timeout`; `activateVersion` holds it while it builds its report) escapes as a thrown `LedgerError`.** No attempt and no health are written, and the generation is left `staged` (reproduced; the next run serves). It is a typed, expected condition: make it an outcome (for example `abandoned`/`busy`) so AC-PUB-18 covers it |
+| D14b-3-5 | should (grouped: two publishers at once, or a double fault or a contract break no real single run produces) | `publish.ts:418-419`, `:256-264`, `:369`; design §4.9 | (a) **Two publishers that seal the same pack:** the second one `put`s a path the first already marked `uploaded`, because the staged set is read at intent (9 of 10 slow race rounds). The store refuses an overwrite, so it is "exists": counted, no corruption. A state recheck before each `put` closes it. (b) A lost `eval` acknowledgement followed by 3 `hget` failures reports `abandoned`/`cas_refused` while Redis serves the generation; the next run says `marked`. (c) Transient retries are outside `planned`, so a run at window + planned = 1,600 can pass 1,600 by its retries (the 400 reserve covers it). (d) The quota is not remembered across runs: 1 failed, counted `put` per run while Blob is gone (design-consistent; up to 12 a day). (e) D21's "`intent.g > current.g`" check compares `g`, but the order is by cut: after a reversed-order race it can stand with no fault. (f) The adapter's `exists` kind is trusted without the file. That is the D14b-5 contract: answer `exists` only after a `head` confirmed it |
+
+### The Builder's disagreements
+
+1. **The second run cannot be 0 uploads because the core holds `generation`: agree.** AC-PUB-6 and §4.6 budget one core per publish, and `cut_at` must move for freshness. The brief's "0 uploads" was wrong.
+2. **Two outcomes added (`redis_ahead`, `upload_failed`): accept,** with D14b-3-3 for D21.
+3. **`budget_stop` shared by the cadence wait and the hard cap: acceptable only with D14b-3-3** (a reason in the attempt).
+4. **Redis 84 commands a day: confirmed** (84.0 measured: `hget`, intent, `eval` billed 3, attempt, health = 7 a run). S2b's 72 forgot the step-0 read. Correct the budget line: +12 a day against about 16,000 a day of the Free quota, negligible.
+5. **Health on early stops: should,** D14b-3-2.
+6. **`markServed` false when a lower `g` takes the newest cut: harmless alone, but it is half of D14b-3-1;** fix it with it.
+7. **An empty ledger with a populated Redis proceeds: accept.** That is design §4.8 ("ledger lost: as the first publish"), and the CAS orders by cut, so the new cut wins over any old `g`.
+8. **Unexpected port errors rethrown by class name only: accept** (`PublishFailure: the blob port failed unexpectedly (TypeError)`, no secret; the crash path writes no attempt, which the probe's 3 h rule covers).
+
+**The 4.5 min soak (`publishSoak.db.test.ts`):** gate it behind an env flag (for example `JB_SOAK=1`). My equivalent took 287 s, more than a third of the 768 s full suite on 2 workers, on a shared Mac. Keep a 3-day version (36 runs) in the default suite, and run the full month in each D14b row's check and before D14b-5's staging run.
+
+### Checked and fine
+
+- **Steps 0 to 9 run in the design's order.** Packs go up before the core, and a core is never put before its packs exist. An `uploaded` path is never put again by a single publisher. A refused `put` is retried once only when transient, and a quota answer stops every further Blob call. "Already exists" is counted and treated as uploaded.
+- **Every Blob call has its `blob_ops` row BEFORE the call.** Failed, quota and unfinished calls count. `del` is not advanced, and there is no `head`, no `get` and no read of `exists`.
+- **The lines are exactly 1,200, 1,450 and 1,600, with 3 h 50 min,** and exit 3 is used only for the hard cap. The CAS script is byte-equal to the design and correct: cut first, then `g`, equal cut with a lower or equal `g` refused, absent key moves; my BigInt model agrees on every proposal. `cut_us` is the ms-precision `cut_at` × 1,000, the same instant the fence compares, safe below 2^53.
+- **Same-publisher flow and the sweep.** The fence refuses a reference that is not `uploaded`. The sweep (D14b-4) is step 10, after the report of the same run, so it cannot interleave with this run's fence. D14b-4 must keep it there and never run it concurrently with a publish.
+- **The rest of the publisher's contract.**
+  - `policy_moved` at the build costs no Blob operation.
+  - A moved identity or a lost race is `abandoned` with Redis untouched.
+  - A revalidate failure is never fatal.
+  - The publisher reads no environment and no clock but `now()`.
+  - `readGeneration` verifies every file's hash before packing.
+
+**Verdict: ACCEPTED** (no must under J117). D14b-3-1 is the one to fix before D14b-5, or fold into the D14b-4 brief: it is small (step 0 reads `snapshot_pointer`), and it removes the only path I found to a permanent stop. D14b-3-2 to -5 go to the backlog, and the soak flag is the Lead's call.
+
+## Row D14b-3 (Lead acceptance, 2026-12-26)
+
+Built by Sonnet 5.5, full check by Opus 5.5 (`docs/briefs/check-row-d14b-3.md`): ACCEPTED with no musts, five shoulds (J117), no fix round. Gates: lint, typecheck, 15,714 unit tests, `db:generate` no drift, `test:db` green but the known clock test. Real corpus over 7 runs and the 5 feeds; a 31-case fault table; a Postgres kill before each of the 108 ledger statements of a run; 30 race rounds; a simulated month where the Checker's own op count equalled the governor's window; no wrong pointer, no secret in any log. 11 of 11 mutations caught. Shoulds in backlog 265, fixed as Part A of D14b-4; J163.
