@@ -117,7 +117,7 @@ Visible seven days ago: unavailable (visibility is not stored: the view is the c
 
 A posting that closed and then reopened is not counted, because no close event is stored: only postings that are closed now count, in the week of their last close.
 
-Postings reopened: unavailable (no reopening is stored: it is logged in the run summary only (AC-F4), which the workflow artifact will carry (D17)).
+Postings reopened: unavailable (no reopening is stored: it is logged in the ingest run summary only (AC-F4), shown in the ingest job summary for 90 days (D17); it is not in the report artifact).
 
 ## Money
 
@@ -166,7 +166,7 @@ Tables the purge does not purge (the growth figures the purge reports):
 | robots_cache | 310 | 96.0 KiB |
 
 Hosts in the robots.txt cache: 310.
-Rows purged: unavailable (rows purged are stored nowhere: the purge prints its summary, which the workflow artifact will keep (D17)).
+Rows purged: unavailable (rows purged are stored nowhere: the purge prints its summary to its job summary only (D17); the report artifact does not include it).
 
 ## Classification version
 
@@ -176,9 +176,9 @@ Active version: rules-role-1+fields-1, since 2026-12-10 09:00 UTC. Activations t
 
 These need an account, a network or a row that is not built. Each says what supplies it.
 
-- **GitHub Actions minutes used:** unavailable (needs the GitHub API (a network call and a token); the workflow that delivers the report reads it (D17)).
-- **Disabled workflows:** unavailable (needs the GitHub API (a network call and a token); the workflow that delivers the report reads it (D17)).
+- **GitHub Actions minutes used:** unavailable (needs the GitHub API (a network call and a token), which the D17 workflow does not call).
+- **Disabled workflows:** unavailable (needs the GitHub API (a network call and a token), which the D17 workflow does not call).
 - **Snapshot generation and last publish:** unavailable (the publish and the served pointer are row D14b; nothing is published yet).
 - **Automated freshness sample (AC-F5):** unavailable (the sampler is row D22).
 - **Coverage measurement:** unavailable (the method is not defined yet (backlog 147)).
-- **Rows purged by the weekly purge:** unavailable (the purge prints its summary and stores it nowhere; the workflow artifact will keep it (D17)).
+- **Rows purged by the weekly purge:** unavailable (the purge prints its summary to its job summary only (D17); the report artifact does not include it).

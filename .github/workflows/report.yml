@@ -1,0 +1,54 @@
+name: Weekly report
+
+on:
+  schedule:
+    - cron: '23 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: "github.repository == 'lfcanton/ancora'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run live freshness sample
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+        run: |
+          set -euo pipefail
+          npm_config_loglevel=silent npm run freshness -- --live --out "$RUNNER_TEMP/freshness.json" --markdown "$RUNNER_TEMP/freshness.md" --checklist "$RUNNER_TEMP/freshness-checklist.md"
+
+      - name: Run weekly report
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+        run: |
+          set -euo pipefail
+          report_file="$RUNNER_TEMP/weekly-report.md"
+          npm_config_loglevel=silent npm run report -- --freshness "$RUNNER_TEMP/freshness.json" > "$report_file"
+          cat "$report_file" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4 # TODO pin SHA (needs network)
+        with:
+          name: weekly-report
+          path: ${{ runner.temp }}/weekly-report.md
+          retention-days: 30

@@ -1,0 +1,161 @@
+name: Ingest
+
+on:
+  schedule:
+    - cron: '7 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: "github.repository == 'lfcanton/ancora'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shard-count: ${{ steps.plan.outputs.shard-count }}
+    steps:
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Plan shards
+        id: plan
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+        run: |
+          set -euo pipefail
+          plan_json="$(npm_config_loglevel=silent npm run plan:shards)"
+          node - "$plan_json" <<'NODE' >> "$GITHUB_OUTPUT"
+          const raw = process.argv[2] ?? '';
+          let plan;
+          try {
+            if (raw.trim() === '') throw new Error('empty output');
+            if (raw.trim().split('\n').length !== 1) throw new Error('expected one line');
+            plan = JSON.parse(raw.trim());
+          } catch (error) {
+            console.error(`plan:shards did not print one valid JSON line: ${error instanceof Error ? error.message : 'invalid JSON'}`);
+            process.exit(1);
+          }
+          const fail = (message) => {
+            console.error(`plan:shards output is not a valid plan: ${message}`);
+            process.exit(1);
+          };
+          if (plan === null || typeof plan !== 'object' || Array.isArray(plan)) fail('expected a JSON object');
+          if (!Number.isInteger(plan.shardCount)) fail('shardCount must be an integer');
+          if (plan.shardCount < 1 || plan.shardCount > 8) fail('shardCount must be between 1 and 8');
+          if (!Array.isArray(plan.matrix)) fail('matrix must be an array');
+          if (plan.matrix.length === 0) fail('matrix must not be empty');
+          if (plan.matrix.length !== plan.shardCount) fail('matrix length must equal shardCount');
+          plan.matrix.forEach((shard, index) => {
+            if (!Number.isInteger(shard)) fail(`matrix[${index}] must be an integer`);
+            if (shard < 0 || shard > plan.shardCount - 1) fail(`matrix[${index}] must be between 0 and ${plan.shardCount - 1}`);
+          });
+          if (new Set(plan.matrix).size !== plan.matrix.length) fail('matrix must not contain duplicate shards');
+          console.log(`matrix=${JSON.stringify(plan.matrix)}`);
+          console.log(`shard-count=${plan.shardCount}`);
+          NODE
+
+  ingest:
+    if: "github.repository == 'lfcanton/ancora'"
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run ingest shard
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ needs.plan.outputs.shard-count }}
+        run: |
+          set -euo pipefail
+          summary="$(npm_config_loglevel=silent npm run ingest)"
+          printf '%s\n' "$summary"
+          {
+            echo '### Ingest shard summary'
+            echo ''
+            echo '```json'
+            printf '%s\n' "$summary"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    if: "${{ !cancelled() && needs.plan.result == 'success' && github.repository == 'lfcanton/ancora' }}"
+    needs: [plan, ingest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run publish
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
+          REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+          SNAPSHOT_REVALIDATE_URL: ${{ vars.SNAPSHOT_REVALIDATE_URL }}
+          SNAPSHOT_DIR: ${{ runner.temp }}/ancora-snapshot
+        run: |
+          set +e
+          summary="$(npm_config_loglevel=silent npm run publish)"
+          code=$?
+          set -e
+          if [ -n "$summary" ]; then
+            printf '%s\n' "$summary"
+            {
+              echo '### Publish summary'
+              echo ''
+              echo '```json'
+              printf '%s\n' "$summary"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case "$code" in
+            0) exit 0 ;;
+            3) echo "::error::publish hit the governor's hard budget stop (exit 3)" ; exit 3 ;;
+            4) echo "::error::publish hit a Blob quota refusal (exit 4)" ; exit 4 ;;
+            1|5|6|7|8|9|10|11) echo "::error::publish failed with exit code $code" ; exit "$code" ;;
+            *) echo "::error::publish returned an unknown exit code $code" ; exit 1 ;;
+          esac

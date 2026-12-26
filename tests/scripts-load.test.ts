@@ -33,3 +33,18 @@ describe('scripts/*.ts entry points load with plain node', () => {
     }, 90_000);
   }
 });
+
+describe('scripts/check-workflows.mjs loads and runs with plain node (row D17)', () => {
+  it('exits 0 with an empty environment and reports the checked workflows', () => {
+    const result = spawnSync(process.execPath, ['scripts/check-workflows.mjs'], {
+      cwd: root,
+      env: {} as NodeJS.ProcessEnv,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toMatch(/check:workflows: 4 workflow files pass \(ci\.yml, ingest\.yml, purge\.yml, report\.yml\)/);
+  });
+});

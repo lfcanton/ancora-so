@@ -275,7 +275,7 @@ function buildPostings(raw: PostingsRaw): PostingsReport {
     visibleSevenDaysAgo: na('visibility is not stored: the view is the current state only, so a count "as of seven days ago" would be today\'s postings under an older clock; the generation health records (D14b) will carry it'),
     firstSeen: metric(ok(raw.firstSeen.current), ok(raw.firstSeen.previous)),
     closedStillClosed: metric(ok(raw.closedStillClosed.current), ok(raw.closedStillClosed.previous)),
-    reopened: na('no reopening is stored: it is logged in the run summary only (AC-F4), which the workflow artifact will carry (D17)'),
+    reopened: na('no reopening is stored: it is logged in the ingest run summary only (AC-F4), shown in the ingest job summary for 90 days (D17); it is not in the report artifact'),
   };
 }
 
@@ -300,7 +300,7 @@ function buildRetention(raw: RetentionRaw): RetentionReport {
     growth: raw.growth,
     biggest: raw.biggest,
     database: { bytes: raw.databaseBytes, limitBytes: DB_SIZE_LIMIT_BYTES, pct: round((raw.databaseBytes / DB_SIZE_LIMIT_BYTES) * 100, 1) },
-    rowsPurged: na('rows purged are stored nowhere: the purge prints its summary, which the workflow artifact will keep (D17)'),
+    rowsPurged: na('rows purged are stored nowhere: the purge prints its summary to its job summary only (D17); the report artifact does not include it'),
   };
 }
 
@@ -430,12 +430,12 @@ function needsHuman(report: Omit<WeeklyReport, 'needsHuman'>): NeedsHumanItem[] 
 // ---------------------------------------------------------------------------------------------------------------------------------------
 
 export const UNAVAILABLE: readonly UnavailableItem[] = [
-  { id: 'actions_minutes', label: 'GitHub Actions minutes used', reason: 'needs the GitHub API (a network call and a token); the workflow that delivers the report reads it (D17)' },
-  { id: 'disabled_workflows', label: 'Disabled workflows', reason: 'needs the GitHub API (a network call and a token); the workflow that delivers the report reads it (D17)' },
+  { id: 'actions_minutes', label: 'GitHub Actions minutes used', reason: 'needs the GitHub API (a network call and a token), which the D17 workflow does not call' },
+  { id: 'disabled_workflows', label: 'Disabled workflows', reason: 'needs the GitHub API (a network call and a token), which the D17 workflow does not call' },
   { id: 'snapshot_publish', label: 'Snapshot generation and last publish', reason: 'the publish and the served pointer are row D14b; nothing is published yet' },
   { id: 'freshness_sample', label: 'Automated freshness sample (AC-F5)', reason: 'the sampler is row D22' },
   { id: 'coverage_measurement', label: 'Coverage measurement', reason: 'the method is not defined yet (backlog 147)' },
-  { id: 'rows_purged', label: 'Rows purged by the weekly purge', reason: 'the purge prints its summary and stores it nowhere; the workflow artifact will keep it (D17)' },
+  { id: 'rows_purged', label: 'Rows purged by the weekly purge', reason: 'the purge prints its summary to its job summary only (D17); the report artifact does not include it' },
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------------------------

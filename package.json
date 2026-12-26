@@ -13,6 +13,7 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "scripts/with-browser-slot.sh storybook build",
     "check:stories": "node scripts/check-stories.mjs",
+    "check:workflows": "node scripts/check-workflows.mjs",
     "lighthouse": "scripts/with-browser-slot.sh nice -n 10 node scripts/lighthouse.mjs",
     "db:start": "node scripts/pg-local.mjs start",
     "db:stop": "node scripts/pg-local.mjs stop",
@@ -71,6 +72,7 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.21.0",
     "typescript": "6.0.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "2.8.1"
   }
 }

@@ -1,0 +1,46 @@
+name: Purge
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: purge
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    if: "github.repository == 'lfcanton/ancora'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run retention purge
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ALLOW_REMOTE_DB: ${{ vars.ALLOW_REMOTE_DB }}
+        run: |
+          set -euo pipefail
+          summary="$(npm_config_loglevel=silent npm run purge)"
+          printf '%s\n' "$summary"
+          {
+            echo '### Purge summary'
+            echo ''
+            echo '```json'
+            printf '%s\n' "$summary"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
