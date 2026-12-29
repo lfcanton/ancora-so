@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { waitForHydratedElement } from './hydration';
 
 const BASE_URL = 'http://localhost:3100';
 const OPEN_JOB_PATH = '/jobs/p1-senior-product-designer';
@@ -92,23 +93,33 @@ function curlResponse(
   return { status, headers, statusLine };
 }
 
+const ROW_LINK = '[data-roles-list] a[data-row-link]';
+
+/**
+ * The row link for one href, resolved once. Callers wait on this locator and
+ * click this same locator, so the node that was hydrated is the node clicked.
+ */
+function rowLinkFor(page: Page, href: string | null): Locator {
+  return page.locator(`${ROW_LINK}[href="${href}"]`);
+}
+
+/**
+ * Waits until React has hydrated that exact row link, then returns it for the
+ * click. A click on server HTML before hydration is lost on the desktop peek
+ * path (R11: the handler is what opens the panel), so every row click waits.
+ */
+async function hydratedRowLink(
+  page: Page,
+  href: string | null,
+): Promise<Locator> {
+  const link = rowLinkFor(page, href);
+  await waitForHydratedElement(link);
+  return link;
+}
+
+/** Page-level readiness for code that navigates without clicking a row. */
 async function waitForHydration(page: Page) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const link = document.querySelector(
-            '[data-roles-list] a[data-row-link]',
-          );
-          if (!link) return false;
-          return Object.keys(link).some(
-            (key) =>
-              key.startsWith('__reactProps$') || key.startsWith('__reactFiber$'),
-          );
-        }),
-      { timeout: 20_000 },
-    )
-    .toBe(true);
+  await waitForHydratedElement(page.locator(ROW_LINK).first());
 }
 
 async function softNavigate(page: Page, href: string) {
@@ -161,13 +172,11 @@ for (const viewport of [
     // URL becomes the job URL with the list filters, list state stays mounted.
     // Use a programmatic click so Playwright's auto-scroll does not move the
     // page before the navigation starts.
-    await page.evaluate((href) => {
-      const link = document.querySelector<HTMLAnchorElement>(
-        `[data-roles-list] a[data-row-link][href="${href}"]`,
-      );
-      link?.focus({ preventScroll: true });
-      link?.click();
-    }, hrefs[0]);
+    const openLink = await hydratedRowLink(page, hrefs[0]);
+    await openLink.evaluate((node) => {
+      (node as HTMLAnchorElement).focus({ preventScroll: true });
+      (node as HTMLAnchorElement).click();
+    });
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(hrefs[0]);
     expect(new URL(page.url()).search).toBe(listSearch);
     await expect(page.locator('[data-peek]')).toBeVisible();
@@ -233,8 +242,11 @@ for (const viewport of [
     ).toBeVisible();
     expect(apiRequests).toEqual([]);
 
-    // Close button: same replace and focus return.
-    await links.first().click();
+    // Close button: same replace and focus return. After Escape the list is
+    // back (re-rendered); one href-specific locator serves the readiness wait
+    // and the click.
+    const reopenLink = await hydratedRowLink(page, hrefs[0]);
+    await reopenLink.click();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(hrefs[0]);
     await expect(page.locator('[data-peek]')).toBeVisible();
     await page.getByRole('button', { name: 'Close details' }).click();
@@ -255,7 +267,8 @@ for (const viewport of [
     // and focuses the row that was open.
     await page.goto(listPath);
     await waitForList(page);
-    await links.first().click();
+    const backLink = await hydratedRowLink(page, hrefs[0]);
+    await backLink.click();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(hrefs[0]);
     await page.keyboard.press('j');
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(hrefs[1]);
@@ -306,7 +319,8 @@ test('Back then Forward into a peek keeps the filtered list state (W4b-2)', asyn
     if (request.url().includes('/api/roles')) apiRequests.push(request.url());
   });
 
-  await links.first().click();
+  const peekLink = await hydratedRowLink(page, hrefs[0]);
+  await peekLink.click();
   await expect
     .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(hrefs[0]);
@@ -452,7 +466,8 @@ test('header link while the peek is open leaves no stale peek', async ({
     .locator('[data-roles-list] a[data-row-link]')
     .first()
     .getAttribute('href');
-  await page.locator('[data-roles-list] a[data-row-link]').first().click();
+  const headerTestLink = await hydratedRowLink(page, firstHref);
+  await headerTestLink.click();
   await expect
     .poll(() => new URL(page.url()).pathname, { timeout: 20_000 })
     .toBe(firstHref);
@@ -539,9 +554,11 @@ test('peek compressed title keeps the full line height and never clips descender
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?q=Senior%20Product%20Designer');
   await waitForList(page);
-  await page
-    .locator('[data-roles-list] a[data-row-link][href="/jobs/p1-senior-product-designer"]')
-    .click();
+  const titleLink = await hydratedRowLink(
+    page,
+    '/jobs/p1-senior-product-designer',
+  );
+  await titleLink.click();
   await expect(page.locator('[data-peek]')).toBeVisible();
   await expect(page.locator('[data-peek]')).toHaveAttribute(
     'data-peek-ready',
@@ -617,7 +634,8 @@ test('peek route direct load is the full job page and below 900 px the row opens
     .locator('[data-roles-list] a[data-row-link]')
     .first()
     .getAttribute('href');
-  await page.locator('[data-roles-list] a[data-row-link]').first().click();
+  const phoneLink = await hydratedRowLink(page, firstHref);
+  await phoneLink.click();
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(firstHref);
   await expect(page.locator('[data-job-page]')).toBeVisible();
   await expect(page.locator('[data-peek]')).toHaveCount(0);
@@ -829,7 +847,12 @@ test('axe: 0 serious/critical on closed, unavailable, unknown and peek states, l
       if (width >= 900) {
         await page.goto('/?roles=product&levels=Senior');
         await waitForList(page);
-        await page.locator('[data-roles-list] a[data-row-link]').first().click();
+        const axeHref = await page
+          .locator(ROW_LINK)
+          .first()
+          .getAttribute('href');
+        const axeLink = await hydratedRowLink(page, axeHref);
+        await axeLink.click();
         await expect(page.locator('[data-peek]')).toBeVisible();
         const peekResults = await new AxeBuilder({ page }).analyze();
         const seriousPeek = peekResults.violations.filter(

@@ -11,6 +11,30 @@ test.beforeEach(async ({ page }) => {
   await page.setExtraHTTPHeaders({ 'x-vercel-ip-country': 'DE' });
 });
 
+// The Filters button is a sheet opener below 900 px. The server cannot know the
+// viewport, so it must already be in the server HTML (CSS hides it from 900 px
+// up). Added in JS after hydration it shifted the list under a tap and the tap
+// on a row link was lost (CI-FIX1).
+test('server HTML already has the Filters button in the chips row, hidden from 900 px by CSS', async ({
+  page,
+}) => {
+  const response = await page.request.get('/?roles=product&levels=Senior', {
+    headers: { 'x-vercel-ip-country': 'DE' },
+  });
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  const start = html.indexOf('data-filter-chips');
+  expect(start, 'chips row is server-rendered').toBeGreaterThan(-1);
+  const row = html.slice(start, start + 20_000);
+  const labelAt = row.indexOf('Filters</button>');
+  expect(labelAt, 'Filters button is in the server HTML').toBeGreaterThan(-1);
+  const buttonOpen = row.lastIndexOf('<button', labelAt);
+  const tag = row.slice(buttonOpen, row.indexOf('>', buttonOpen));
+  expect(/class="([^"]*)"/.exec(tag)?.[1]).toContain('min-[900px]:hidden');
+  // Disabled until hydrated, so a tap before its handler exists is not lost.
+  expect(tag).toMatch(/\sdisabled(=|\s|$)/);
+});
+
 async function listHeading(page: Page): Promise<Locator> {
   return page.locator('[data-roles-list] [data-section="group"] h2');
 }
@@ -353,6 +377,9 @@ test.describe('roles page', () => {
           content:
             'html { overflow-y: scroll !important; } ::-webkit-scrollbar { width: 15px; height: 15px; }',
         });
+        // The list must be rendered first: on a short page there is no
+        // scrollbar to measure yet.
+        await waitForRows(classic);
         const scrollbarWidth = await classic.evaluate(
           () => window.innerWidth - document.documentElement.clientWidth,
         );
@@ -384,6 +411,16 @@ test.describe('roles page', () => {
           `exactly one of rail or Filters button at ${width}`,
         ).toBe(true);
 
+        // The header's rail toggle follows the viewport like the rail does, not
+        // the header's own width (885 to 899 px here at 900 to 914 px): visible
+        // exactly while the rail is.
+        const railToggle = classic.locator('[data-site-header-rail-toggle]');
+        if (width < 900) {
+          await expect(railToggle, `header toggle at ${width}`).toBeHidden();
+        } else {
+          await expect(railToggle, `header toggle at ${width}`).toBeVisible();
+        }
+
         if (width < 900) {
           expect(railVisible).toBe(false);
           expect(buttonVisible).toBe(true);
@@ -407,12 +444,89 @@ test.describe('roles page', () => {
             .toBe('Senior');
         }
         console.log(
-          `[roles] classic scrollbars ${width}px (shell ${Math.round(shellWidth)}): rail=${railVisible} filters-button=${buttonVisible}`,
+          `[roles] classic scrollbars ${width}px (shell ${Math.round(shellWidth)}): rail=${railVisible} filters-button=${buttonVisible} header-toggle=${await railToggle.isVisible()}`,
         );
       }
       await context.close();
     } finally {
       await browser.close();
+    }
+  });
+
+  // A page viewport is a whole number of CSS pixels, but a zoomed or scaled
+  // browser window is not: 899.5 px sits between `max-width: 899px` and
+  // `min-width: 900px`. Chromium snaps an iframe's box to whole pixels, so a
+  // plain iframe of 899.5 px still gets a 900 px viewport. With `zoom: 2` the
+  // snapped box is 1799 px and the inner viewport is 1799 / 2 = 899.5 CSS px,
+  // as in a zoomed browser window. The real page runs inside it; the test
+  // proves the fractional width with media queries before it asserts anything.
+  test('fractional viewport widths agree on one side of 900 px: the rail, the Filters button and the sheet', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/about');
+    for (const [width, below] of [
+      [899.5, true],
+      [900, false],
+      [900.5, false],
+    ] as const) {
+      await page.evaluate(
+        ({ frameWidth }) => {
+          document.querySelector('iframe[data-fractional]')?.remove();
+          const frame = document.createElement('iframe');
+          frame.setAttribute('data-fractional', '');
+          frame.src = '/';
+          frame.style.cssText = `position:fixed;top:0;left:0;border:0;zoom:2;width:${frameWidth}px;height:844px;z-index:9999;background:#fff`;
+          document.body.append(frame);
+        },
+        { frameWidth: width },
+      );
+      const frameLocator = page.frameLocator('iframe[data-fractional]');
+      const railToggle = frameLocator.locator('[data-site-header-rail-toggle]');
+      const rail = frameLocator.locator('#filters');
+      const filtersButton = frameLocator
+        .locator('[data-filter-chips]')
+        .getByRole('button', { name: 'Filters' });
+      if (below) {
+        await expect(filtersButton).toBeVisible();
+        await expect(rail).toBeHidden();
+        // The header toggle is for a rail the visitor can see: not here.
+        await expect(railToggle).toBeHidden();
+        // Enabled means hydrated. The press is a keyboard activation: Playwright's
+        // pointer hit-test is unreliable inside a zoomed iframe. The sheet, not
+        // the already-open rail, must open.
+        await expect(filtersButton).toBeEnabled();
+        await filtersButton.focus();
+        await page.keyboard.press('Enter');
+        const dialog = frameLocator.getByRole('dialog', { name: 'Filters' });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('checkbox', { name: /Senior/ })).toBeVisible();
+      } else {
+        await expect(rail).toBeVisible();
+        await expect(filtersButton).toBeHidden();
+        await expect(railToggle).toBeVisible();
+        await expect(frameLocator.getByRole('dialog', { name: 'Filters' })).toHaveCount(0);
+      }
+      const media = await frameLocator.locator('html').evaluate((root, expected) => {
+        const view = root.ownerDocument.defaultView!;
+        return {
+          // Proves the iframe really runs at the fractional width.
+          exactWidth:
+            view.matchMedia(`(min-width: ${expected}px)`).matches &&
+            !view.matchMedia(`(min-width: ${expected + 0.1}px)`).matches,
+          atLeast900: view.matchMedia('(min-width: 900px)').matches,
+          sheetQuery: view.matchMedia('not all and (min-width: 900px)').matches,
+          legacyQuery: view.matchMedia('(max-width: 899px)').matches,
+          viewportWidth: root.getBoundingClientRect().width,
+        };
+      }, width);
+      expect(media.exactWidth, `iframe viewport is ${width} CSS px`).toBe(true);
+      expect(media.atLeast900, `min-width: 900px at ${width}`).toBe(!below);
+      expect(media.sheetQuery, `sheet query at ${width}`).toBe(below);
+      console.log(
+        `[roles] fractional ${width}px: viewport=${media.viewportWidth} below=${below} rail=${below ? 'hidden' : 'visible'} filters-button=${below ? 'visible' : 'hidden'} header-toggle=${below ? 'hidden' : 'visible'} max-width:899px=${media.legacyQuery}`,
+      );
     }
   });
 

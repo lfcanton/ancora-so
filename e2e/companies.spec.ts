@@ -590,6 +590,11 @@ for (const viewport of [
   test(`axe reports 0 serious/critical on Companies stories at ${viewport.width}`, async ({
     page,
   }) => {
+    // 36 stories in one test, about 1 s each on the CI runner (the networkidle
+    // quiet window alone is 500 ms; the first CI run got through 29 stories in
+    // the default 30 s, then timed out inside waitForLoadState). 90 s is 2.5x
+    // the measured need. Per-story axe checks are unchanged.
+    test.setTimeout(90_000);
     const stories = [
       'product-coveragelist--all-groups',
       'product-coveragelist--search-match',

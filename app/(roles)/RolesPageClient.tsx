@@ -901,7 +901,8 @@ export function RolesPageClient({
               onFiltersChange: applyFilters,
               facets,
               regionFromLocation: locationDefaultRegion,
-              railFolded: !railOpen || isPhone,
+              railFolded: !railOpen,
+              filtersBelowRail: true,
               onOpenRail: openFilters,
             }}
           />

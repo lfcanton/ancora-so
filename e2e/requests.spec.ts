@@ -123,6 +123,8 @@ test('report on an open job shows sent once, carries no cookie and merges on a s
   expect(response?.status()).toBe(200);
   await expect(page.locator('[data-facts-body]')).toBeVisible();
   const trigger = page.getByRole('button', { name: 'Report as closed' });
+  // The trigger is disabled in the server HTML and enabled once React has
+  // attached its handler: the product's own readiness signal.
   await expect(trigger).toBeEnabled();
   await expect(page.locator('[data-report-note]')).toHaveCount(0);
   await expect(trigger).not.toHaveAttribute('aria-describedby');
@@ -258,6 +260,9 @@ test('closed and unknown ids answer ignored, store nothing in the UI and never s
   // honest error copy and never "sent".
   await page.goto('/jobs/p1-senior-product-designer');
   await expect(page.locator('[data-facts-body]')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Report as closed' }),
+  ).toBeEnabled();
   let interceptedBody: unknown = null;
   await page.route('**/api/report-closed', async (route) => {
     const raw = route.request().postData();
@@ -321,6 +326,9 @@ test('a failed network (route abort) shows the error copy and never sent', async
 }) => {
   await page.goto('/jobs/p17-packaging-product-designer');
   await expect(page.locator('[data-facts-body]')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Report as closed' }),
+  ).toBeEnabled();
   await page.route('**/api/report-closed', (route) => route.abort());
   await page.getByRole('button', { name: 'Report as closed' }).click();
   const status = page.locator('[data-report-status="error"]');
@@ -454,6 +462,9 @@ test('320 px has no horizontal scroll on the job page report state and ReportClo
   await page.setExtraHTTPHeaders({ 'x-forwarded-for': '203.0.113.110' });
   await page.goto('/jobs/p17-packaging-product-designer');
   await expect(page.locator('[data-facts-body]')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Report as closed' }),
+  ).toBeEnabled();
   await page.getByRole('button', { name: 'Report as closed' }).click();
   await expect(page.locator('[data-report-status="sent"]')).toHaveText(
     SENT_COPY,

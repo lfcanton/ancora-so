@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { useRef, useState } from 'react';
+import { renderToString } from 'react-dom/server';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -126,6 +127,58 @@ describe('FilterChips rendering', () => {
   test('empty filters render no chips and no Filters button unless the rail is folded', () => {
     render(<Harness initial={allRolesFilters()} />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  test('filtersBelowRail renders the Filters button in the first render and hides it from 900 px up, so a phone never gets it late', () => {
+    const { container, rerender } = render(
+      <FilterChips
+        filters={allRolesFilters()}
+        onFiltersChange={() => {}}
+        facets={SAMPLE_FACETS}
+        filtersBelowRail
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Filters' });
+    expect(button.className).toContain('jb:min-[900px]:hidden');
+    expect(container.querySelectorAll('[data-filter-chips] button')).toHaveLength(1);
+    rerender(
+      <FilterChips
+        filters={allRolesFilters()}
+        onFiltersChange={() => {}}
+        facets={SAMPLE_FACETS}
+        filtersBelowRail
+        railFolded
+      />,
+    );
+    // A folded rail keeps the button at every width.
+    expect(screen.getByRole('button', { name: 'Filters' }).className).not.toContain(
+      'min-[900px]:hidden',
+    );
+  });
+
+  test('the server render has the Filters button disabled until hydrated, so a tap before its handler exists is not lost', () => {
+    const html = renderToString(
+      <FilterChips
+        filters={allRolesFilters()}
+        onFiltersChange={() => {}}
+        facets={SAMPLE_FACETS}
+        filtersBelowRail
+      />,
+    );
+    const tag = /<button[^>]*>(?:(?!<\/button>)[\s\S])*Filters<\/button>/.exec(html)?.[0] ?? '';
+    expect(tag, 'Filters button is in the server HTML').not.toBe('');
+    expect(tag).toMatch(/^<button[^>]*\sdisabled(=|\s|>)/);
+    render(
+      <FilterChips
+        filters={allRolesFilters()}
+        onFiltersChange={() => {}}
+        facets={SAMPLE_FACETS}
+        filtersBelowRail
+      />,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Filters' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 
   test('region suffix appears only for the default region from location, never for Worldwide', () => {

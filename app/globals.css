@@ -674,7 +674,12 @@
   box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
 }
 
-@container site-header (max-width: 899px) {
+/* The rail toggle follows the same VIEWPORT boundary as the rail, the Filters
+   button and the sheet: the exact complement of min-width: 900px, the same
+   query as the rail-hide rule below and RAIL_SHEET_MEDIA_QUERY. It must not
+   measure the header: with a classic 15 px scrollbar the header is narrower
+   than the viewport, and the toggle would hide while the rail is still shown. */
+@media not all and (min-width: 900px) {
   [data-site-header-rail-toggle] {
     display: none;
   }
@@ -794,8 +799,11 @@
 /* Rail show/hide, the single-column grid and the full-page peek follow the
    viewport at RAIL_SHEET_BREAKPOINT (900), the same media query the sheet and
    the Filters button use, so classic scrollbars cannot leave a gap where
-   neither the rail nor the Filters button is reachable. */
-@media (max-width: 899px) {
+   neither the rail nor the Filters button is reachable. It is written as the
+   exact complement of min-width: 900px (not max-width: 899px) so a fractional
+   viewport width such as 899.5 px lands on the same side as the Filters
+   button (hidden by min-width: 900px) and the sheet's JS media query. */
+@media not all and (min-width: 900px) {
   [data-app-shell-grid][data-has-rail][data-has-peek] {
     grid-template-columns: minmax(0, 1fr);
     padding: 0;
