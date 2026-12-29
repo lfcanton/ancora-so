@@ -4,6 +4,28 @@
 @source "../app";
 @source "../components";
 
+/* Inter Fallback (CI-FIX1, CLS): Inter is a web font with font-display: swap.
+   Wherever the stack reaches Inter (no -apple-system / SF Pro: Linux, Windows,
+   Android), the text first renders in the fallback and re-lays out when Inter
+   arrives, and the whole list moves under the reader (CLS 0.121 on the Linux
+   Lighthouse run; one wrapped line = 20 px). This face is a local Arial or its
+   metric twin, scaled to Inter's metrics, so both fonts take the same room:
+     size-adjust = (Inter xWidthAvg 978 / Arial xWidthAvg 913) = 107.12%
+     ascent      = 1984 / 2048 / 1.0712 = 90.44%
+     descent     = 494 / 2048 / 1.0712 = 22.52%   line-gap = 0
+   (the figures next/font derives from the same capsize metrics). It sits right
+   after Inter in --font-sans, so on Apple platforms, where SF Pro wins, it is
+   never used, and where none of these locals exist the stack falls through to
+   system-ui as before. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
+
 /* The root keeps browser scroll anchoring: with overflow-anchor: none on
    html/body, the Roles bar's 44 px transient shrink on entering its frozen
    compact hidden layout clamped the document scroll 44 px short of the footer

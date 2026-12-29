@@ -226,7 +226,7 @@ Job Board's own values. Contrast is computed against WCAG 2.2 on the **worst bac
 | `fuse.fill` | #9aa0a8 | #6c717a | Decorative; the time is always text |
 | `scrim` | #23262b33 | #00000080 | Behind the sheet |
 | `shadow.float` | 0 12px 32px scrim | same | Floating surfaces only |
-| Font | `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui` | | Weights 400 and 500. Inter self-hosted as woff2, Latin, 400/500, `font-display: swap` (R23) |
+| Font | `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Inter Fallback", system-ui` | | Weights 400 and 500. Inter self-hosted as woff2, Latin, 400/500, `font-display: swap` (R23). `"Inter Fallback"` is a metric-matched local Arial/Liberation Sans/Arimo (`size-adjust 107.12%`, `ascent-override 90.44%`, `descent-override 22.52%`, `line-gap-override 0%`, from the metrics Next ships) so the swap to Inter does not shift the layout on platforms without SF Pro (CI-FIX1 round 5; never used on Apple platforms) |
 | Type | 12/16 · 13/20 · 14/20 · 15/22 · 24/32 | | Meta and headers · rows and controls · body · section · page title |
 | Space | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 40 · 48 | | Gutter 20 (16 on phones) |
 | Radius | 6 · 8 · 12 · pill | | Rule 1 |
