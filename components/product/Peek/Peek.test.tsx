@@ -125,6 +125,15 @@ describe('Peek shell and nav row', () => {
     );
   });
 
+  test('data-peek-keys-ready is set once the J/K listener is installed, so a press right after it is handled', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const root = document.querySelector('[data-peek]');
+    expect(root?.getAttribute('data-peek-keys-ready')).toBe('true');
+    await user.keyboard('j');
+    expect(state()).toMatchObject({ nextCalls: 1 });
+  });
+
   test('renders an aside named Role details with the facts heading, nav, position and actions', () => {
     render(<Harness />);
     const aside = screen.getByRole('complementary', { name: 'Role details' });

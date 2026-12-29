@@ -270,10 +270,11 @@ for (const viewport of [
     const backLink = await hydratedRowLink(page, hrefs[0]);
     await backLink.click();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe(hrefs[0]);
-    // J/K is a key handler of the open peek: wait until the peek is ready and
-    // shows its position before pressing, or the key can land before it listens.
+    // J/K is a key handler of the open peek, installed in a passive effect after
+    // the layout effect that sets data-peek-ready. Wait for the marker set right
+    // after that listener, and for the position it navigates from.
     await expect(page.locator('[data-peek]')).toHaveAttribute(
-      'data-peek-ready',
+      'data-peek-keys-ready',
       'true',
     );
     await expect(page.locator('[data-peek-position]')).toHaveText(`1 of ${total}`);

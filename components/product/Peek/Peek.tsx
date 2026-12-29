@@ -422,7 +422,16 @@ export function Peek(props: PeekProps) {
       }
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    // Readiness marker for J/K: set in this passive effect, right after the
+    // listener exists (data-peek-ready is set earlier, in a layout effect, and
+    // does not mean the keys are live). A re-run of this effect removes and sets
+    // it in the same flush, so it never reads as missing while the listener is.
+    const markedRoot = getRoot();
+    markedRoot?.setAttribute('data-peek-keys-ready', 'true');
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      markedRoot?.removeAttribute('data-peek-keys-ready');
+    };
   }, [close, getRoot, index, onNext, onPrev, total, positionHidden]);
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
