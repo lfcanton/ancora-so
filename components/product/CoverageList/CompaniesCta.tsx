@@ -119,7 +119,10 @@ export function CompaniesCta({
     <div
       ref={rootRef}
       data-companies-cta=""
-      className={['jb:mb-(--jb-stack-block)', className].filter(Boolean).join(' ')}
+      // Row Q4: with the bar's rest inset (12) and root pad (2), this 2 px
+      // top margin keeps the outer hairline clear of the sticky bar while the
+      // search-to-card gap stays stack-block 16 (12 + 2 + 2).
+      className={['jb:mt-(--jb-spacing-2) jb:mb-(--jb-stack-block)', className].filter(Boolean).join(' ')}
     >
       <AlertCard
         variant="cta"

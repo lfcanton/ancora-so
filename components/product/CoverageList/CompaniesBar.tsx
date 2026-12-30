@@ -78,10 +78,13 @@ export function CompaniesBar({
       className={[
         'jb:sticky jb:top-(--jb-header-height) jb:z-(--jb-z-index-sticky)',
         'jb:-mx-(--jb-page-gutter) jb:-mt-(--jb-page-top) jb:min-w-[0px]',
-        // Row W8 / backlog 83: compensate the rest (16/16) vs stuck (12/12)
-        // padding difference on the root, as StickyBar does, so the page
-        // below the bar never jumps when it sticks.
-        stuck ? 'jb:pb-(--jb-stack-related)' : '',
+        // Row W8 / backlog 83: keep the bar footprint constant at rest and
+        // stuck, as StickyBar does, so the page below never jumps. Row Q4:
+        // the rest surface ends at bar-inset and the root carries the rest
+        // of the block gap below it, so the CTA card's outer hairline is
+        // never painted under the sticky bar's surface (surface 64/60 +
+        // root 2/6 = 66 px both ways).
+        stuck ? 'jb:pb-(--jb-spacing-6)' : 'jb:pb-(--jb-spacing-2)',
         className,
       ]
         .filter(Boolean)
@@ -94,7 +97,7 @@ export function CompaniesBar({
           'jb:relative jb:overflow-hidden jb:rounded-t-card jb:bg-surface-panel jb:px-(--jb-page-gutter)',
           stuck
             ? 'jb:py-(--jb-bar-inset)'
-            : 'jb:pt-(--jb-page-top) jb:pb-(--jb-stack-block)',
+            : 'jb:pt-(--jb-page-top) jb:pb-(--jb-bar-inset)',
         ].join(' ')}
       >
         <div className="jb:flex jb:min-w-[0px] jb:items-center jb:gap-(--jb-stack-related)">
