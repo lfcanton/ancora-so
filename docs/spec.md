@@ -236,6 +236,7 @@ These are defined with their states in `docs/architecture.md` §4–§5: **AC-F1
 - **AC-A1** Accessibility: WCAG 2.2 AA contrast, full keyboard use of the filters and the sheet, visible focus, and labelled controls.
 - **AC-A2** No raw colour, spacing or type values outside tokens (lint rule). Every shared component has a catalogue story.
 - **AC-A3** Every bug found by hand gets an end-to-end journey test (Playwright) before its fix merges.
+- **AC-A4** Theme choice (J203): a three-state control, System, Light and Dark. With no choice made, the default is System (`prefers-color-scheme`). A choice is stored only on the device (one local key with the three values), is never sent to the server, never appears in any request, log or metric, and identifies nobody; it is set only by the user's own action, like the J14 marker. The saved theme is applied before the first paint, with no flash of the other theme and with no layout shift, including on the first server-rendered response (inline script in `<head>` that sets `data-theme` on the root element; if storage is unavailable or throws, System applies and the control still works for the session). "System" removes the saved choice. The control is a labelled, keyboard-operable group (arrow keys, visible focus), announces the state, and works at 320 px. The legal check that J14 requires before launch also covers this stored value (L5).
 
 ## 7. Decisions for this phase
 

@@ -9,6 +9,7 @@ The one stable list of GitHub Actions secret and variable names that `.github/wo
 | secret | `KV_REST_API_URL` | GitHub Actions secret and Vercel env | Upstash Redis REST URL (A4) |
 | secret | `KV_REST_API_TOKEN` | GitHub Actions secret and Vercel env | Upstash Redis REST token (A4) |
 | secret | `REVALIDATE_SECRET` | GitHub Actions secret and Vercel env | bearer for the authenticated revalidate endpoint (A6) |
+| secret | `VERCEL_AUTOMATION_BYPASS_SECRET` | GitHub Actions secret and Vercel env | optional `x-vercel-protection-bypass` value for the staging preview's revalidate endpoint (J201) |
 | variable | `ALLOW_REMOTE_DB` | GitHub Actions variable (`1`) | not a secret: allows the pipeline to use the remote database (A2) |
 | variable | `SNAPSHOT_REVALIDATE_URL` | GitHub variable (`vars.SNAPSHOT_REVALIDATE_URL`) | exact https URL of `/api/revalidate` (A10, `docs/briefs/row-d14b-5.md`) |
 | env | `SNAPSHOT_SOURCE` | Vercel Production env | `live` reads the published snapshot instead of the fixture (D14b-5, `docs/briefs/row-l1.md` A9) |
