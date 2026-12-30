@@ -7,11 +7,18 @@ import { Peek } from '../Peek';
  * The one "rail is a sheet" breakpoint: below this viewport width AppShell's
  * rail gives way to the FilterSheet and the chip row shows its Filters button.
  * FilterSheet, RolesPageClient and their tests read this constant, never a
- * second literal; app/globals.css uses the same 900 px viewport media query
- * for the shell's rail, grid and peek rules.
+ * second literal.
+ *
+ * The media query is the exact complement of `min-width: 900px`, not
+ * `max-width: 899px`: at a fractional viewport width between 899 and 900 px
+ * (browser zoom, a scaled display) `max-width: 899px` matches nothing while
+ * `min-width: 900px` does not match either, so the rail, the Filters button
+ * (hidden by `min-[900px]`) and the sheet would each pick a different side.
+ * app/globals.css hides the rail with the same `not all and (min-width: 900px)`
+ * query, and the Filters button hides with `min-[900px]`: one boundary.
  */
 export const RAIL_SHEET_BREAKPOINT = 900;
-export const RAIL_SHEET_MEDIA_QUERY = `(max-width: ${RAIL_SHEET_BREAKPOINT - 1}px)`;
+export const RAIL_SHEET_MEDIA_QUERY = `not all and (min-width: ${RAIL_SHEET_BREAKPOINT}px)`;
 
 export interface AppShellProps {
   /** Usually a SiteHeader; rendered above the grid as the page's header landmark. */

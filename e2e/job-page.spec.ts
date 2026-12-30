@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { waitForHydratedElement } from './hydration';
 
 const OPEN_JOB_PATH = '/jobs/p1-senior-product-designer';
 const SPARSE_JOB_PATH = '/jobs/p17-packaging-product-designer';
@@ -304,6 +305,10 @@ test('keyboard path: header, breadcrumb, primary, report and company links are r
   page,
 }) => {
   await page.goto(OPEN_JOB_PATH);
+  // Disabled in the server HTML, so it is not a tab stop until hydrated.
+  await expect(
+    page.getByRole('button', { name: 'Report as closed' }),
+  ).toBeEnabled();
   const seen: string[] = [];
   let primaryRing = '';
   for (let step = 0; step < 20; step += 1) {
@@ -364,10 +369,13 @@ test('row link from the Roles page below 900 px opens the full job page and Back
   await page.setViewportSize({ width: 390, height: 844 });
   const search = '?roles=product&levels=Senior&modes=hybrid&countries=DE';
   await page.goto(`/${search}`);
-  const rowLink = page.locator(
-    '[data-row] a[data-row-link][href="/jobs/p1-senior-product-designer"]',
-  );
+  const rowLinkSelector =
+    '[data-row] a[data-row-link][href="/jobs/p1-senior-product-designer"]';
+  const rowLink = page.locator(rowLinkSelector);
   await expect(rowLink).toBeVisible();
+  // The exact link that is clicked, hydrated: a click on server HTML before
+  // React attaches its handlers is not a click the product has to survive.
+  await waitForHydratedElement(rowLink);
   await rowLink.click();
   await expect(page).toHaveURL(/\/jobs\/p1-senior-product-designer$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -383,10 +391,44 @@ test('row link from the Roles page below 900 px opens the full job page and Back
   ]) {
     await expect(page.getByRole('button', { name: chip })).toBeVisible();
   }
-  await expect(page.locator('[data-row] a[data-row-link]').first()).toBeVisible();
+  await expect(rowLink).toBeVisible();
   console.log(
     `[job-page] row journey: href=/jobs/p1-senior-product-designer backSearch=${new URL(page.url()).search}`,
   );
+});
+
+test('row link below 900 px is a real link: with JavaScript off a click still navigates to the full job page', async ({
+  browser,
+}) => {
+  // A native navigation needs no handler. With JavaScript disabled the page is
+  // exactly the server HTML, so this is the "not yet hydrated" case, proven.
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 390, height: 844 },
+    extraHTTPHeaders: { 'x-vercel-ip-country': 'DE' },
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto('/?roles=product&levels=Senior');
+    const rowLink = page.locator(
+      '[data-row] a[data-row-link][href="/jobs/p1-senior-product-designer"]',
+    );
+    await expect(rowLink).toBeVisible();
+    await expect(rowLink).toHaveAttribute(
+      'href',
+      '/jobs/p1-senior-product-designer',
+    );
+    await rowLink.click();
+    await expect(page).toHaveURL(/\/jobs\/p1-senior-product-designer$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'Senior Product Designer',
+    );
+    console.log(
+      '[job-page] row link with JavaScript off: href=/jobs/p1-senior-product-designer navigates natively',
+    );
+  } finally {
+    await context.close();
+  }
 });
 
 test('axe: 0 serious/critical at 1280 and 390, light and dark', async ({

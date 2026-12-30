@@ -117,7 +117,53 @@ test('FilterRail geometry: rail padding, 28 px rows and triggers, 44 px touch ro
   expect(panelStyle.borderRadius).toEqual(['12px', '12px', '12px', '12px']);
   expect(panelStyle.backgroundColor).toBe('rgb(255, 255, 255)');
   expect(panelStyle.borderWidth).toEqual(['1px', '1px', '1px', '1px']);
-  expect(Math.round(panelStyle.rect.width)).toBe(244);
+  // The panel is exactly as wide as its trigger (244: rail 264 less 12 + 8
+  // padding) unless its widest label needs more, up to the 272 cap. The label
+  // font is the platform UI font by design (--font-sans starts with -apple-system
+  // and SF Pro Text, Inter is the fallback), so "Middle East & Africa" measures
+  // 208.8 px on macOS (content 234.8 wide, floored to 244) and wider on a Linux
+  // runner (panel 250 on the first CI run). The content width is measured with
+  // `width: max-content` and the floor and cap lifted, so a fixed `width` on the
+  // panel can never pass as "natural". Then assert the rule on the same engine.
+  const panelWidths = await panel.evaluate((node) => {
+    const element = node as HTMLElement;
+    const previous = {
+      width: element.style.width,
+      minWidth: element.style.minWidth,
+      maxWidth: element.style.maxWidth,
+    };
+    const cap = parseFloat(getComputedStyle(element).maxWidth);
+    const width = element.getBoundingClientRect().width;
+    element.style.width = 'max-content';
+    element.style.minWidth = '0px';
+    element.style.maxWidth = 'none';
+    const natural = element.getBoundingClientRect().width;
+    element.style.width = previous.width;
+    element.style.minWidth = previous.minWidth;
+    element.style.maxWidth = previous.maxWidth;
+    return { width, natural, cap, restored: element.getBoundingClientRect().width };
+  });
+  expect(panelWidths.cap).toBe(272);
+  expect(panelWidths.restored).toBe(panelWidths.width);
+  const panelWidth = Math.round(panelStyle.rect.width);
+  expect(panelWidth).toBeGreaterThanOrEqual(244);
+  expect(panelWidth).toBeLessThanOrEqual(272);
+  expect(panelWidth).toBe(
+    Math.round(Math.min(Math.max(244, panelWidths.natural), panelWidths.cap)),
+  );
+  if (panelWidths.natural <= 244) {
+    expect(panelWidth).toBe(244);
+  }
+  // The design was measured on macOS: there the fixture's panel is exactly 244,
+  // whatever the measured content width says. A font regression that grows the
+  // content past the trigger width (a 250 px panel) must fail here, not pass
+  // through the clamp rule above.
+  if (process.platform === 'darwin') {
+    expect(panelWidth, 'macOS Country panel is exactly 244').toBe(244);
+  }
+  console.log(
+    `[geometry] Country panel width=${panelWidths.width} natural=${panelWidths.natural.toFixed(1)} cap=${panelWidths.cap}`,
+  );
   const openTriggerStyle = await boxAndStyle(countryTrigger);
   expect(openTriggerStyle.backgroundColor).toBe('rgb(255, 255, 255)');
   expect(openTriggerStyle.boxShadow).toContain('rgb(227, 230, 234)');

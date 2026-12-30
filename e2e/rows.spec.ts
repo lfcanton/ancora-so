@@ -647,11 +647,25 @@ test('Row link with href and onClick: unmodified click and Enter call the handle
   await expect(opened).toHaveAttribute('data-link-action-opened', '2');
   expect(new URL(page.url()).hash).toBe('');
 
+  // Control and middle clicks open a new tab on every platform; the popup is
+  // closed by the listener above and this page must stay where it is.
   await link.click({ modifiers: ['Control'] });
-  await link.click({ modifiers: ['Meta'] });
   await link.click({ button: 'middle' });
   await expect(opened).toHaveAttribute('data-link-action-opened', '2');
   expect(new URL(page.url()).hash).toBe('');
+
+  // Meta (Command) opens a new tab only on macOS. Chromium on Linux and Windows
+  // gives Meta+click no meaning, so the browser follows the href in this tab.
+  // Either way the click must reach the browser untouched (asserted below from
+  // the click log: not default-prevented) and must not call the handler.
+  const metaOpensNewTab = await page.evaluate(() =>
+    /^Mac/i.test(navigator.platform),
+  );
+  await link.click({ modifiers: ['Meta'] });
+  await expect(opened).toHaveAttribute('data-link-action-opened', '2');
+  expect(new URL(page.url()).hash).toBe(
+    metaOpensNewTab ? '' : '#link-action-target',
+  );
 
   const clicks = await page.evaluate(
     () =>

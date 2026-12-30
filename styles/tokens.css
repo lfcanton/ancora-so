@@ -81,7 +81,7 @@
   /* TODO: --color-kind-* and --color-entity-1 through --color-entity-6 are reserved in §0.1. */
 
   /* Typography (§0.2, §4) */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Inter Fallback", system-ui, sans-serif;
   --font-brand: "Montserrat", var(--jb-font-sans);
   --font-weight-regular: 400;
   --font-weight-medium: 500;

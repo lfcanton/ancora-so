@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pw from '@playwright/test';
 import lighthouse from 'lighthouse';
+import { describeShifts, layoutShiftSummary } from './lighthouse-shifts.mjs';
 
 const { chromium } = pw;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -469,6 +470,7 @@ async function runLighthouseOnce(url, baseUrl) {
       performanceScore: lhr.categories?.performance?.score ?? null,
       errorsInConsole: errors,
       lcpElement: lcpElementSummary(lhr),
+      layoutShifts: layoutShiftSummary(lhr, result.artifacts),
       renderBlocking: renderBlockingSummary(lhr),
       configSettings: {
         formFactor: config.formFactor,
@@ -685,6 +687,12 @@ async function main() {
         log(
           `[lighthouse] ${page.path} run ${run}: LCP=${formatNumber(measured.lcpMs)} ms CLS=${formatNumber(measured.cls, 3)} TBT=${formatNumber(measured.tbtMs)} ms JS=${formatNumber(measured.totalJsBytes)} B a11y=${formatNumber(measured.accessibilityScore, 2)} consoleErrors=${measured.errorsInConsole.count}`,
         );
+        // Permanent diagnostic: name the shifts in the CI log; the full list is in report.json.
+        if (measured.cls > 0.01) {
+          for (const line of describeShifts(measured.layoutShifts)) {
+            log(`[lighthouse]   layout shift ${line}`);
+          }
+        }
       }
       summaries[page.id] = summarizePage(page, rawRuns[page.id]);
     }

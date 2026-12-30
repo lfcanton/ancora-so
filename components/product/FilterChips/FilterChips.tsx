@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react';
 import { Button } from '../../primitives/Button';
+import { useHydrated } from '../../primitives/useHydrated';
 import { Chip } from '../../primitives/Chip';
 import {
   LEVEL_SECTIONS,
@@ -33,6 +34,14 @@ export interface FilterChipsProps {
   regionFromLocation?: Region | string | null;
   /** While the rail is folded, a ghost "Filters" button ends the row. */
   railFolded?: boolean;
+  /**
+   * The rail is a sheet below 900 px, so the "Filters" button must already be
+   * in the server HTML there. When true the button is always rendered and CSS
+   * hides it from 900 px up (unless `railFolded`). The viewport is unknown on
+   * the server: deciding this in JS after hydration adds the button late and
+   * shifts the page under the visitor's pointer.
+   */
+  filtersBelowRail?: boolean;
   onOpenRail?: () => void;
   /** The page's Ask search input, focused when the last chip is removed; no document query is made. */
   searchInputRef?: RefObject<HTMLInputElement | null>;
@@ -89,12 +98,17 @@ export function FilterChips({
   facets,
   regionFromLocation,
   railFolded = false,
+  filtersBelowRail = false,
   onOpenRail,
   searchInputRef,
   onSearchFocusRequest,
   className,
 }: FilterChipsProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // False in the server HTML and during hydration, true after. The Filters
+  // button is in the server HTML (see filtersBelowRail) before its handler
+  // exists; disabled until then, a tap is never silently lost.
+  const hydrated = useHydrated();
   const pendingFocusRef = useRef<number | null>(null);
   const pendingTimerRef = useRef<number | null>(null);
   const onSearchFocusRequestRef = useRef(onSearchFocusRequest);
@@ -261,12 +275,17 @@ export function FilterChips({
           onRemove={() => handleRemove(index, item.remove)}
         />
       ))}
-      {railFolded ? (
+      {railFolded || filtersBelowRail ? (
         <Button
           variant="ghost"
           icon="sliders-horizontal"
           onClick={onOpenRail}
-          className={FILTERS_TOUCH_HIT_CLASS}
+          disabled={!hydrated}
+          className={
+            railFolded
+              ? FILTERS_TOUCH_HIT_CLASS
+              : `${FILTERS_TOUCH_HIT_CLASS} jb:min-[900px]:hidden`
+          }
         >
           Filters
         </Button>

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from 'react';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
+import { useHydrated } from '../../primitives/useHydrated';
 import { NOTE_CLASSES } from './format';
 import type { ReportState } from './types';
 
@@ -50,6 +51,9 @@ export function ReportClosed({
 }: ReportClosedProps) {
   const statusRef = useRef<HTMLSpanElement>(null);
   const pressedRef = useRef(false);
+  // The trigger is in the server HTML before its handler exists: disabled
+  // until hydrated, a press is never silently lost.
+  const hydrated = useHydrated();
   const noteId = `report-note-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   useEffect(() => {
@@ -111,7 +115,7 @@ export function ReportClosed({
         ]
           .filter(Boolean)
           .join(' ')}
-        disabled={onReport === undefined}
+        disabled={onReport === undefined || !hydrated}
         aria-describedby={onReport === undefined ? noteId : undefined}
         onClick={() => {
           if (onReport === undefined) return;

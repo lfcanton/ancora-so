@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AboutCompany, wikidataCredit } from './AboutCompany';
 import { ActionsRow } from './ActionsRow';
@@ -634,6 +635,23 @@ describe('FactsBody controlled props', () => {
 });
 
 describe('ReportClosed W7 copy, focus and disabled note', () => {
+  test('the server render has the trigger disabled until hydrated, and it is enabled once React has attached', () => {
+    const html = renderToString(
+      <FactsBody job={FULL_JOB} reportState="idle" onReportClosed={() => {}} />,
+    );
+    const tag = /<button[^>]*data-report-trigger[^>]*>/.exec(html)?.[0] ?? '';
+    expect(tag, 'trigger is in the server HTML').not.toBe('');
+    expect(tag).toMatch(/\sdisabled(=|\s|>)/);
+    // After hydration (the client render) the same trigger is enabled.
+    render(
+      <FactsBody job={FULL_JOB} reportState="idle" onReportClosed={() => {}} />,
+    );
+    expect(
+      (screen.getByRole('button', { name: 'Report as closed' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
   test('fresh press moves focus to the status text in every state and never to body', () => {
     const states = [
       ['sending', 'Sending…'],

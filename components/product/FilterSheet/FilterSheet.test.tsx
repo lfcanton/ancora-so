@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { FilterState, Region } from '../../../lib/filters';
 import { Button } from '../../primitives/Button';
+import { RAIL_SHEET_MEDIA_QUERY } from '../AppShell';
 import { FilterSheet, type FilterSheetProps } from './FilterSheet';
 import {
   SAMPLE_FACETS,
@@ -115,7 +116,7 @@ describe('FilterSheet visibility and props', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(container.querySelector('[inert]')).toBeNull();
     expect(document.body.style.position).toBe('');
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 899px)');
+    expect(window.matchMedia).toHaveBeenCalledWith(RAIL_SHEET_MEDIA_QUERY);
 
     phone = true;
     const html = renderToString(

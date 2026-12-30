@@ -4,6 +4,28 @@
 @source "../app";
 @source "../components";
 
+/* Inter Fallback (CI-FIX1, CLS): Inter is a web font with font-display: swap.
+   Wherever the stack reaches Inter (no -apple-system / SF Pro: Linux, Windows,
+   Android), the text first renders in the fallback and re-lays out when Inter
+   arrives, and the whole list moves under the reader (CLS 0.121 on the Linux
+   Lighthouse run; one wrapped line = 20 px). This face is a local Arial or its
+   metric twin, scaled to Inter's metrics, so both fonts take the same room:
+     size-adjust = (Inter xWidthAvg 978 / Arial xWidthAvg 913) = 107.12%
+     ascent      = 1984 / 2048 / 1.0712 = 90.44%
+     descent     = 494 / 2048 / 1.0712 = 22.52%   line-gap = 0
+   (the figures next/font derives from the same capsize metrics). It sits right
+   after Inter in --font-sans, so on Apple platforms, where SF Pro wins, it is
+   never used, and where none of these locals exist the stack falls through to
+   system-ui as before. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
+
 /* The root keeps browser scroll anchoring: with overflow-anchor: none on
    html/body, the Roles bar's 44 px transient shrink on entering its frozen
    compact hidden layout clamped the document scroll 44 px short of the footer
@@ -674,7 +696,12 @@
   box-shadow: 0 calc(var(--jb-spacing-2) / 2) 0 0 var(--jb-color-divider);
 }
 
-@container site-header (max-width: 899px) {
+/* The rail toggle follows the same VIEWPORT boundary as the rail, the Filters
+   button and the sheet: the exact complement of min-width: 900px, the same
+   query as the rail-hide rule below and RAIL_SHEET_MEDIA_QUERY. It must not
+   measure the header: with a classic 15 px scrollbar the header is narrower
+   than the viewport, and the toggle would hide while the rail is still shown. */
+@media not all and (min-width: 900px) {
   [data-site-header-rail-toggle] {
     display: none;
   }
@@ -794,8 +821,11 @@
 /* Rail show/hide, the single-column grid and the full-page peek follow the
    viewport at RAIL_SHEET_BREAKPOINT (900), the same media query the sheet and
    the Filters button use, so classic scrollbars cannot leave a gap where
-   neither the rail nor the Filters button is reachable. */
-@media (max-width: 899px) {
+   neither the rail nor the Filters button is reachable. It is written as the
+   exact complement of min-width: 900px (not max-width: 899px) so a fractional
+   viewport width such as 899.5 px lands on the same side as the Filters
+   button (hidden by min-width: 900px) and the sheet's JS media query. */
+@media not all and (min-width: 900px) {
   [data-app-shell-grid][data-has-rail][data-has-peek] {
     grid-template-columns: minmax(0, 1fr);
     padding: 0;
