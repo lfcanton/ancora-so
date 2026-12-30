@@ -10,10 +10,12 @@ ancora is a free aggregator of product design and UX jobs, worldwide with a Euro
 
 ## Next steps
 
-0. **CI-FIX1 is done (merged into `main` as PR 9, 2026-12-29).** The Linux CI is green end to end (e2e 348, Lighthouse `/` CLS 0.005). Leftovers are in `docs/backlog.md` 285. Next: the staging preview and the Vercel reconnect (waiting on the founder's Vercel token or his click), the Redis REST pair, then the scheduled workflows (J194).
-1. Publish the first snapshot to staging and review the site with real data.
-2. Gold set and evaluation harness (D11a, D11b), then classifier activation (L4).
-3. Remaining launch work (L5): domain, scheduled workflows, monitoring and the weekly report.
+0. **Lead 24 night (2026-12-29, J198 to J204).** Done: Vercel reconnected to `ancora-so`; Redis REST pair and bypass set (GitHub secrets, never in the repo); Ingest, Purge and Weekly report enabled and two manual Ingest runs checked (J194 done); RV1 (publisher sends the bypass header) merged; **staging** is the branch `staging`, preview `https://ancora-git-staging-luis-canton.vercel.app` behind Vercel SSO with real data (161 roles, 55 companies); Production stays on the fixture and its alias `ancora-lyart.vercel.app` is public (Hobby plan). `REVALIDATE_SECRET` was rotated in Vercel and GitHub together.
+1. **QA.** `docs/reviews/qa-sweep-1.md` and the Lead triage `docs/reviews/qa-triage-1.md`: rows Q1 (rail collapse and tooltips, needs a repro on a production build first), Q2 (double click, repro first), Q3 (freshness bar: a taste call, waits for the founder), Q4 and Q5 (briefs in `docs/briefs/row-q4.md`, `row-q5.md`), Q6 (theme switch, J203, waits for the founder's OK of the control position).
+2. **Running delegated tasks:** Q5 builder (Flash). When it ends: Sonnet check, one fix round at most, commit at close (J117, J197).
+3. **Still owed to the founder:** revoke the one-day Vercel token (J105); decide the default Latin America region chip (shows 1 of 161 roles in staging); J203 control position.
+4. Backlog from the first real runs: Personio adapter "schema changed" (1 board), 16 `noLocation` held-out postings, 184 pending postings (L4 resolves them).
+5. After that: gold set and harness (D11a, D11b), classifier activation (L4), launch work (L5).
 
 ## Working repository (J192)
 
