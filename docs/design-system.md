@@ -101,7 +101,7 @@ The primitives are built with the sister's names, variants, sizes and states, **
 | `Count` | option counts, "Roles 27", Filters (2) | `as`: number | `.n` spans |
 | `Mark` | company logos and initials, status dots | `of`: source (logo), initial, status; sizes 16/24/32/44 | CompanyLogo, StatusDot |
 | `TextLink` | "Also in Amsterdam ↗", website, Glassdoor, "see all roles" | in a sentence: underlined, ↗ when leaving | linklike, also |
-| `Tooltip` | icon-only buttons, "First seen" | stays open while the trigger is focused or the trigger or the bubble is hovered; 120 ms grace to cross the gap (`TOOLTIP_CLOSE_DELAY_MS`); Escape dismisses (WCAG 1.4.13) | `title` attributes |
+| `Tooltip` | icon-only buttons, "First seen" | stays open while the trigger is keyboard-focused (`:focus-visible`) or the trigger or the bubble is hovered, a pointer press or click dismisses it, 120 ms grace to cross the gap (`TOOLTIP_CLOSE_DELAY_MS`), Escape dismisses (WCAG 1.4.13), and the bubble renders in a fixed portal on `body` so clipping ancestors never cut it off | `title` attributes |
 | `Checkbox` | filter options, Level sections (indeterminate) | states incl. indeterminate | native inputs |
 | `Page`, `Toolbar` | page frames; header actions (rail toggle) | `width`: full, reading | shell, header |
 

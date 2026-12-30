@@ -304,21 +304,36 @@ describe('FilterSheet modal behaviour', () => {
   // e2e/filter-sheet.spec.ts is the guard.
   test('Tab from Close moves on to the next control while its tooltip unmounts', async () => {
     const user = userEvent.setup();
-    render(<Harness initialOpen />);
-    const dialog = screen.getByRole('dialog', { name: 'Filters' });
-    expect(document.activeElement).toBe(dialog);
+    // jsdom's :focus-visible heuristic misses focus moved by the dialog's own
+    // Tab handler; a real browser moves focus from a keyboard Tab and marks it
+    // focus-visible, so stub that part for this unit test.
+    const originalMatches = Element.prototype.matches;
+    Element.prototype.matches = function matches(
+      this: Element,
+      selector: string,
+    ) {
+      if (selector === ':focus-visible') return true;
+      return originalMatches.call(this, selector);
+    } as unknown as typeof Element.prototype.matches;
+    try {
+      render(<Harness initialOpen />);
+      const dialog = screen.getByRole('dialog', { name: 'Filters' });
+      expect(document.activeElement).toBe(dialog);
 
-    await user.tab();
-    const closeButton = screen.getByRole('button', { name: 'Close filters' });
-    expect(document.activeElement).toBe(closeButton);
-    expect(screen.getByRole('tooltip')).toBeTruthy();
+      await user.tab();
+      const closeButton = screen.getByRole('button', { name: 'Close filters' });
+      expect(document.activeElement).toBe(closeButton);
+      expect(screen.getByRole('tooltip')).toBeTruthy();
 
-    await user.tab();
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: /All roles/ }),
-    );
-    expect(document.activeElement).not.toBe(dialog);
+      await user.tab();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: /All roles/ }),
+      );
+      expect(document.activeElement).not.toBe(dialog);
+    } finally {
+      Element.prototype.matches = originalMatches;
+    }
   });
 
   test('Escape closes an open inline Menu first and the sheet on the next press', async () => {

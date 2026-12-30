@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ComponentProps } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { RowList } from '../../primitives/RowList';
 import {
@@ -147,7 +147,9 @@ describe('JobRow', () => {
     expect(screen.getAllByText('Dec 16').length).toBeGreaterThan(0);
     expect(trigger).toBeTruthy();
     expect(screen.queryByRole('tooltip')).toBeNull();
-    fireEvent.focus(trigger);
+    act(() => {
+      trigger.focus();
+    });
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip.textContent).toContain("didn't give a date");
     fireEvent.keyDown(trigger, { key: 'Escape' });

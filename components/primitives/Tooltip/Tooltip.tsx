@@ -8,11 +8,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEventHandler,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 export const TOOLTIP_DELAY_MS = 300;
 /** Grace period that lets the pointer cross the gap from trigger to bubble. */
@@ -29,15 +32,30 @@ type TriggerProps = {
 type Placement = 'top' | 'bottom';
 
 interface Position {
-  shiftX: number;
+  left: number;
+  top: number;
   placement: Placement;
 }
 
 const useIsoLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+const subscribeNoop = () => () => {};
+const getClientMounted = () => true;
+const getServerMounted = () => false;
+
 export function tooltipRepeatsLabel(content: ReactNode, triggerLabel: string | undefined): boolean {
   return typeof content === 'string' && content === triggerLabel;
+}
+
+function matchesFocusVisible(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  try {
+    return target.matches(':focus-visible');
+  } catch {
+    // Environments without :focus-visible support keep keyboard focus working.
+    return true;
+  }
 }
 
 export interface TooltipProps {
@@ -51,12 +69,27 @@ export interface TooltipProps {
 
 export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: TooltipProps) {
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<Position>({ shiftX: 0, placement: 'top' });
+  // False on the server and during hydration; the portal mounts only after.
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    getClientMounted,
+    getServerMounted,
+  );
+  const [position, setPosition] = useState<Position>({
+    left: 0,
+    top: 0,
+    placement: 'top',
+  });
   const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const triggerRef = useRef<HTMLSpanElement>(null);
   const bubbleRef = useRef<HTMLSpanElement>(null);
-  const interaction = useRef({ trigger: false, bubble: false, focus: false });
+  const interaction = useRef({
+    trigger: false,
+    bubble: false,
+    focus: false,
+    suppressed: false,
+  });
   const reactId = useId();
   const tooltipId = `tooltip-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -77,6 +110,7 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
   const dismiss = () => {
     clearShowTimer();
     clearHideTimer();
+    interaction.current.bubble = false;
     setOpen(false);
   };
 
@@ -97,6 +131,7 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
         if (hideTimer.current !== null) {
           clearHideTimer();
         }
+        interaction.current.bubble = false;
         setOpen(false);
       }
     };
@@ -106,6 +141,9 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
 
   // Backlog 49: cap the bubble width and keep it inside the viewport by
   // shifting it horizontally and flipping it below when there is no room above.
+  // The bubble lives in a body portal with fixed positioning, so sticky bars
+  // and overflow-hidden ancestors never clip it; scroll and resize updates are
+  // coalesced into one requestAnimationFrame to avoid layout thrash.
   useIsoLayoutEffect(() => {
     if (!open) return undefined;
     const update = () => {
@@ -135,19 +173,41 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
         spaceAbove < bubbleRect.height + GAP && spaceBelow > spaceAbove
           ? 'bottom'
           : 'top';
-      setPosition({
-        shiftX: clampedLeft - centeredLeft,
-        placement,
+      const top =
+        placement === 'bottom'
+          ? triggerRect.bottom + GAP
+          : triggerRect.top - GAP - bubbleRect.height;
+      setPosition((current) =>
+        current.left === clampedLeft &&
+        current.top === top &&
+        current.placement === placement
+          ? current
+          : { left: clampedLeft, top, placement },
+      );
+    };
+    let frame: number | null = null;
+    const scheduleUpdate = () => {
+      if (typeof requestAnimationFrame !== 'function') {
+        update();
+        return;
+      }
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        update();
       });
     };
     update();
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener('scroll', scheduleUpdate, true);
     return () => {
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', scheduleUpdate);
+      window.removeEventListener('scroll', scheduleUpdate, true);
+      if (frame !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(frame);
+      }
     };
-  }, [open]);
+  }, [open, content]);
 
   if (!isValidElement(children)) return children;
 
@@ -174,6 +234,7 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
   const handleTriggerEnter = () => {
     interaction.current.trigger = true;
     clearHideTimer();
+    if (interaction.current.suppressed) return;
     if (open) return;
     clearShowTimer();
     if (delay <= 0) {
@@ -188,9 +249,16 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
 
   const handleTriggerLeave = () => {
     interaction.current.trigger = false;
+    interaction.current.suppressed = false;
     clearShowTimer();
     if (interaction.current.focus || interaction.current.bubble) return;
     scheduleHide();
+  };
+
+  const handleTriggerPress = () => {
+    if (interaction.current.trigger) interaction.current.suppressed = true;
+    interaction.current.focus = false;
+    dismiss();
   };
 
   const handleBubbleEnter = () => {
@@ -205,7 +273,8 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
     scheduleHide();
   };
 
-  const handleFocus = () => {
+  const handleFocus = (event: ReactFocusEvent<HTMLSpanElement>) => {
+    if (!matchesFocusVisible(event.target)) return;
     interaction.current.focus = true;
     clearShowTimer();
     clearHideTimer();
@@ -224,9 +293,29 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
     if (event.key === 'Escape') dismiss();
   };
 
-  const bubbleStyle = {
-    '--jb-tooltip-shift': `${position.shiftX}px`,
-  } as CSSProperties;
+  const bubbleStyle: CSSProperties = {
+    position: 'fixed',
+    left: position.left,
+    top: position.top,
+    margin: 0,
+    transform: 'none',
+  };
+
+  const bubble = (
+    <span
+      ref={bubbleRef}
+      id={tooltipId}
+      role="tooltip"
+      data-tooltip-bubble=""
+      data-placement={position.placement}
+      style={bubbleStyle}
+      onMouseEnter={handleBubbleEnter}
+      onMouseLeave={handleBubbleLeave}
+      className="jb:fixed jb:z-(--jb-z-index-tooltip) jb:w-max jb:max-w-[min(calc(var(--jb-col-xl)+var(--jb-spacing-32)*2),calc(100vw-var(--jb-spacing-32)))] jb:whitespace-normal jb:rounded-tooltip jb:border jb:border-border-float jb:bg-surface-raised jb:px-8 jb:py-4 jb:text-left jb:text-xs jb:font-medium jb:text-text-primary jb:shadow-float"
+    >
+      {content}
+    </span>
+  );
 
   return (
     <span
@@ -240,24 +329,14 @@ export function Tooltip({ content, children, delay = TOOLTIP_DELAY_MS }: Tooltip
         className="jb:inline-flex"
         onMouseEnter={handleTriggerEnter}
         onMouseLeave={handleTriggerLeave}
+        onPointerDown={handleTriggerPress}
+        onClick={handleTriggerPress}
       >
         {cloned}
       </span>
-      {open ? (
-        <span
-          ref={bubbleRef}
-          id={tooltipId}
-          role="tooltip"
-          data-tooltip-bubble=""
-          data-placement={position.placement}
-          style={bubbleStyle}
-          onMouseEnter={handleBubbleEnter}
-          onMouseLeave={handleBubbleLeave}
-          className="jb:absolute jb:bottom-full jb:left-1/2 jb:z-(--jb-z-index-tooltip) jb:mb-6 jb:w-max jb:max-w-[min(calc(var(--jb-col-xl)+var(--jb-spacing-32)*2),calc(100vw-var(--jb-spacing-32)))] jb:whitespace-normal jb:rounded-tooltip jb:border jb:border-border-float jb:bg-surface-raised jb:px-8 jb:py-4 jb:text-left jb:text-xs jb:font-medium jb:text-text-primary jb:shadow-float"
-        >
-          {content}
-        </span>
-      ) : null}
+      {open && mounted && typeof document !== 'undefined'
+        ? createPortal(bubble, document.body)
+        : null}
     </span>
   );
 }
