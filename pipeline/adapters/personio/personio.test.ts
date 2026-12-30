@@ -81,6 +81,17 @@ describe('the real feed, end to end through the real classifier', () => {
     expect(requestsOf(r)).toHaveLength(1);
   });
 
+  test('the real board with empty descriptions (row PERS1): 3 positions with empty jobDescriptions are healthy', async () => {
+    const r = rig({ routes: { [BOARD_URL]: xml(fixture('real-empty-descriptions.xml')) } });
+    const { result, classification } = await r.poll();
+    const body = parsed(result);
+    expect(requestsOf(r)).toEqual([BOARD_URL]);
+    expect(body.postings.map((posting) => posting.externalId)).toEqual(['2919702', '2919688', '2919708']);
+    expect(body.postings.map((posting) => posting.descriptionText)).toEqual(['', '', '']);
+    expect(classification).toMatchObject({ outcome: 'healthy', reason: 'healthy', count: 3, receiptAdvance: true, applyMisses: true });
+    expect(validatePostings(body.postings, { source: 'personio' }, []).ok).toBe(true);
+  });
+
   test('the feed under every accepted content type is the same board', async () => {
     for (const contentType of ['text/xml', 'application/xml', 'text/xml; charset=utf-8', 'TEXT/XML; Charset=UTF-8', 'application/xml;charset=utf-8']) {
       const r = rig({ routes: { [BOARD_URL]: xml(fixture('real-feed.xml'), { headers: { 'content-type': contentType } }) } });
@@ -683,6 +694,17 @@ describe('D8a-2, D8a-4 and D8b-1 through the whole adapter', () => {
     const { result, classification } = await polledWith(spec);
     expect(classification).toMatchObject({ outcome: 'healthy', count: 2, issues: [] });
     expect(parsed(result).postings[1].descriptionText).toBe('');
+  });
+
+  test('an empty jobDescriptions element on a position is a confirmed empty description (row PERS1): healthy, the text is empty', async () => {
+    const empty = positionXml(2)
+      .replace(/  <jobDescriptions>[\s\S]*?<\/jobDescriptions>\n/, '  <jobDescriptions></jobDescriptions>\n')
+      .replace(/  <jobDescriptionCombined>[\s\S]*?<\/jobDescriptionCombined>\n/, '');
+    const r = rig({ routes: { [BOARD_URL]: xml(feedOf([positionXml(1), empty])) }, board: { lastJobCount: 2 } });
+    const { result, classification } = await r.poll();
+    expect(classification).toMatchObject({ outcome: 'healthy', count: 2, issues: [] });
+    expect(parsed(result).postings[1].descriptionText).toBe('');
+    expect(parsed(result).postings[0].descriptionText).not.toBe('');
   });
 
   // Lesson 12: only U+FFFD survives a valid XML body (NUL and lone surrogates cannot be written in XML at all).

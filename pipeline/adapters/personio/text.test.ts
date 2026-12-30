@@ -126,6 +126,8 @@ describe('positionDescription: absent, blank and unusable (D8d-5)', () => {
   test.each([
     ['no source at all', { sections: [], combined: null }, { kind: 'absent' }],
     ['a section with no value and no combined block', { sections: [section('A', null)], combined: null }, { kind: 'absent' }],
+    ['an empty jobDescriptions element and no combined block', { sections: [], sectionsPresent: true, combined: null }, { kind: 'text', text: '' }],
+    ['a jobDescriptions element holding only a section with no value and no combined block', { sections: [section('A', null)], sectionsPresent: true, combined: null }, { kind: 'absent' }],
     ['an empty value', { sections: [section('A', '')], combined: null }, { kind: 'text', text: '' }],
     ['only white space in several sources', { sections: [section('A', ' '), section('B', '\n\t')], combined: '  ' }, { kind: 'text', text: '' }],
     ['<p></p> alone', { sections: [section('A', '<p></p>')], combined: null }, { kind: 'unusable', source: 0 }],

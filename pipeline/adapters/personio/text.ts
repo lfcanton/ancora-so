@@ -11,8 +11,11 @@
  *   convert); anything else is converted (`htmlToText`) and counts only if something remains after the core's repair (NUL
  *   dropped, a lone surrogate repaired) and the removal of U+FFFD (`usablePlainText`): USABLE. A non-blank source that
  *   yields no usable text (`<p></p>`, `<br>`, `&nbsp;`, only NUL or U+FFFD) is UNUSABLE; an identical part is kept once;
- * - at least one source must be a STRING (an empty one is a confirmed empty description); with none, the feed is
- *   `schema_changed` (an absent description must never become `''`: the commit would erase the stored text);
+ * - at least one source must be a STRING (an empty one is a confirmed empty description), or the `jobDescriptions`
+ *   element must be present with NO `jobDescription` inside it (the real board `personio.jobs.personio.de` sends
+ *   `<jobDescriptions></jobDescriptions>` on every position, row PERS1: an explicit empty description, never an absent
+ *   one); with neither, the feed is `schema_changed` (an absent description must never become `''`: the commit would
+ *   erase the stored text); a container holding only sections without a `value` is still absent;
  * - when no source is usable: if some string source is unusable the feed is a fault naming it (`unusable`: never an erasure
  *   and never a stored U+FFFD); if every string source is blank the description is `''` (a confirmed empty one).
  *
@@ -52,6 +55,8 @@ export interface DescriptionSection {
 
 export interface DescriptionSources {
   readonly sections: readonly DescriptionSection[];
+  /** The `jobDescriptions` element is present in the feed (even with no `jobDescription` child). Absent when not given. */
+  readonly sectionsPresent?: boolean;
   /** The `jobDescriptionCombined` element text, or null when absent. */
   readonly combined: string | null;
 }
@@ -73,7 +78,10 @@ function judge(html: string): Judged {
 }
 
 export function positionDescription(sources: DescriptionSources): PositionDescription {
-  const present = sources.combined !== null || sources.sections.some((section) => section.value !== null);
+  const present =
+    sources.combined !== null ||
+    sources.sections.some((section) => section.value !== null) ||
+    (sources.sectionsPresent === true && sources.sections.length === 0);
   if (!present) return { kind: 'absent' };
 
   let unusable: 'combined' | number | null = null;

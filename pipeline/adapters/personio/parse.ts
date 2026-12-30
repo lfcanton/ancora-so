@@ -15,7 +15,8 @@
  *
  * What is checked HERE: the root; text or a stray element where the feed has none; `id` (1 to 20 digits, once), `name`
  * (non-blank, once), `applyUrl` (once), `createdAt` (strict ISO-8601 with an explicit offset, once); the six optional
- * texts (at most once each); the description structure and its presence (`text.ts`); a repeated `id`.
+ * texts (at most once each); the description structure and its presence (`text.ts`; an empty `<jobDescriptions></jobDescriptions>`
+ * is an explicit empty description, row PERS1); a repeated `id`.
  */
 import { positionDescription } from './text.ts';
 import { decodeUtf8, readXml, ROOT_NAME, type XmlNode } from './xml.ts';
@@ -194,7 +195,7 @@ function readPosition(element: XmlNode, where: string): PersonioPosition | Probl
   // D8b-1, D8c-3 and D8d-5: at least one description source is a string; a non-blank source whose text is only markup, NUL,
   // lone surrogates or U+FFFD, with no usable part beside it, is a feed fault, never an erased description and never a
   // stored U+FFFD.
-  const described = positionDescription({ sections, combined });
+  const described = positionDescription({ sections, sectionsPresent: containers.length === 1, combined });
   if (described.kind === 'absent') return schema(`${where}.jobDescriptions and ${where}.jobDescriptionCombined carry no description`);
   if (described.kind === 'unusable') {
     const source = described.source === 'combined' ? `${where}.jobDescriptionCombined` : `${where}.jobDescriptions.jobDescription[${described.source}].value`;

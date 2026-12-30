@@ -50,6 +50,29 @@ describe('parseFeed: the real capture', () => {
     expect(first.name).toBe('Content Redakteur*in & Social Media Manager*in');
     expect(first.descriptionText).toContain("Darum geht's");
   });
+
+  test('the real board with empty descriptions (row PERS1): empty jobDescriptions on every position is a confirmed empty description', () => {
+    const positions = okOf(fixture('real-empty-descriptions.xml'));
+    expect(positions).toHaveLength(3);
+    expect(positions.map((position) => position.id)).toEqual(['2919702', '2919688', '2919708']);
+    expect(positions.map((position) => position.descriptionText)).toEqual(['', '', '']);
+    expect(positions[0]).toMatchObject({
+      name: '(Junior) Account Manager -  Small Business DACH (d/f/m)',
+      applyUrl: 'https://personio.jobs.personio.de/job/2919702',
+      createdAt: new Date('2026-12-03T10:48:46.000Z'),
+      office: 'Munich',
+      department: 'Go to Market',
+      employmentType: 'permanent',
+      schedule: 'full-time',
+    });
+    expect(positions[1]).toMatchObject({
+      name: '(Senior) Account Executive DACH - New Logo - Mid Market (d/f/m)',
+      applyUrl: 'https://personio.jobs.personio.de/job/2919688',
+      createdAt: new Date('2026-12-03T10:48:29.000Z'),
+      schedule: 'full-or-part-time',
+    });
+    expect(positions[2].applyUrl).toBe('https://personio.jobs.personio.de/job/2919708');
+  });
 });
 
 describe('parseFeed: healthy shapes', () => {
@@ -64,6 +87,13 @@ describe('parseFeed: healthy shapes', () => {
     const text = feedOf([positionXml(1, { office: null, department: null, employmentType: null, schedule: null, extra: '  <brandNew><deep>1</deep></brandNew>' })]).replace('<workzag-jobs>', '<workzag-jobs><meta version="2"/>');
     const [position] = okOf(text);
     expect(position).toMatchObject({ office: null, department: null, employmentType: null, schedule: null });
+  });
+
+  test.each(['<jobDescriptions/>', '<jobDescriptions></jobDescriptions>'])('an empty %s element is a confirmed empty description', (element) => {
+    const text = feedOf([positionXml(1).replace(/  <jobDescriptions>[\s\S]*?<\/jobDescriptions>\n/, `  ${element}\n`).replace(/  <jobDescriptionCombined>[\s\S]*?<\/jobDescriptionCombined>\n/, '')]);
+    expect(text).toContain(element);
+    expect(text).not.toContain('<jobDescriptionCombined>');
+    expect(okOf(text)[0].descriptionText).toBe('');
   });
 
   test('the elements of a position may come in any order', () => {
@@ -168,7 +198,7 @@ describe('parseFeed: schema_changed (a well-formed document of the wrong shape; 
     ['text inside a jobDescription outside its elements', feedOf([positionXml(1)]).replace('<jobDescription>', '<jobDescription>stray'), 'position[0].jobDescriptions.jobDescription[0] contains text outside its elements'],
     ['no description source at all', fixture('synthetic-no-description.xml'), 'position[0].jobDescriptions and position[0].jobDescriptionCombined carry no description'],
     ['only a section with no value and no combined', feedOf([positionXml(1, { sections: [{ name: 'Only a name', value: null }], combined: null })]), 'position[0].jobDescriptions and position[0].jobDescriptionCombined carry no description'],
-    ['an empty jobDescriptions and no combined', feedOf([positionXml(1, { sections: [], combined: null })]), 'position[0].jobDescriptions and position[0].jobDescriptionCombined carry no description'],
+    ['no jobDescriptions element and no combined', feedOf([positionXml(1, { sections: [], combined: null })]), 'position[0].jobDescriptions and position[0].jobDescriptionCombined carry no description'],
   ];
 
   test.each(CASES)('%s', (_name, text, message) => {
