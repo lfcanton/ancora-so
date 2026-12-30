@@ -40,3 +40,58 @@ Result: `ACCEPTED`, no errors. The tests do not catch it either: `tests/workflow
 ## Verdict
 
 **BLOCK** on M1 (the guard accepts a second use of the new secret in the publish job, against the brief's "only in that step"). The rest of the row is correct: header logic, production parity, redaction and docs. S1 is worth fixing in the same pass because it is a one-line change on the same secret. After M1 is fixed and re-tested, this is ACCEPT.
+
+## Re-check R1
+
+Checker: Claude Sonnet 5.5, second fresh pass over the uncommitted tree after fix round 1 (Lead fixed M1, S1, S4; skipped S2, S3 by decision). Shared Mac rules followed: no browser, no full suite.
+
+Run: `npx vitest run pipeline/publish/adapters/revalidate.test.ts pipeline/publish/publishCli.test.ts tests/workflows.test.ts --maxWorkers=2` gives 3 files, 96 tests, all green (was 95: the new S1 redirect test). `npm run check:workflows` gives "4 workflow files pass". `npm run typecheck` is clean. `npm run lint` has 0 errors and 4 warnings, all in `private/qa/sweep-1/*.mjs`, a gitignored folder outside this row (`.gitignore:57`). Two throwaway probes from the scratchpad (`probe.mjs` against `checkWorkflowSet` with the real files, `redirect-probe.mts` against loopback servers). Nothing in the repo changed except this file.
+
+### M1 (guard accepts the secret outside the pinned step): CLOSED
+
+`scripts/check-workflows.mjs:510` computes `pinnedPublishStep` as the object `findRunStep(job, /npm run publish/)` returns, only for `ingest.yml` job `publish`; line 519 allows the optional secret only when `step === pinnedPublishStep` (object identity). `checkEnv` fails any `OPTIONAL_SECRETS` key at workflow, job or any other step position. Probe results on the real workflow files with one mutation each:
+
+| Mutation | Result |
+|---|---|
+| Second step after "Run publish", run text `# npm run publish` (the first checker's exact leak) | rejected: `publish/Leak env ... only allowed in the publish step of ingest.yml` |
+| Second step named "Run publish" running `npm run publish` | rejected |
+| Second step with plain `run: npm run publish` | rejected |
+| Leak step before the real one, minimal, comment trick | rejected |
+| Leak step before the real one, full replica of env and exit-code map, real step keeps the secret | rejected |
+| Secret in the `ingest` job env, in `purge.yml`, in `report.yml` steps | rejected each |
+| Secret in workflow-level env of `ingest.yml` | rejected |
+| Extra workflow file with a job named `publish` carrying it | rejected |
+| Pinned step with a different value (`secrets.DATABASE_URL`) or the secret under another key | rejected |
+| `echo "$VERCEL_AUTOMATION_BYPASS_SECRET"` in the pinned step | rejected |
+| Secret removed entirely | accepted (optional, as the brief says) |
+
+The new test in `tests/workflows.test.ts` appends the second step and asserts the rejection, so M1 now has a mutation test.
+
+### S1 (bypass header forwarded on a cross-origin redirect): CLOSED
+
+`pipeline/publish/adapters/revalidate.ts:64` sets `redirect: 'manual'`; a 3xx then has `response.ok === false` and falls into the fixed "revalidate request refused" error, so no second request is made. Loopback probe: the adapter as shipped, against a 307 to `localhost:<other port>`, ends in `revalidate request refused` and the target saw no request at all. Control: the same adapter with a fetch wrapper forcing `redirect: 'follow'` resolves and the target received `x-vercel-protection-bypass: B`, so the scenario and the fix are real. Status 204 and 200 still resolve; 301, 302 and 308 are refused. The new test in `revalidate.test.ts` covers the redirect and the message has neither secret.
+
+### S4 (test wording): CLOSED, guard not weakened
+
+The change is only in the test: `tests/workflows.test.ts` now compares the used secret names minus `OPTIONAL_SECRETS` against `EXPECTED_SECRETS`. The guard itself is unchanged by S4 and the "names file lists exactly what the workflows use" assertion still includes the optional name. All RV1 mutations above are enforced by `scripts/check-workflows.mjs`, not by this filter.
+
+### Production with no bypass secret: unchanged except for redirects
+
+With no secret (undefined, `''`, whitespace), `headers` is exactly `{ authorization }` as before (three test cases). `scripts/publish.ts` adds `bypassSecret` as optional, redacts it, and reads nothing else new. The brief's file list plus `docs/workflow-names.md` are the only changed files; `git status` shows nothing else.
+
+### Findings
+
+**must:** none.
+
+**should:**
+
+- **S5. `redirect: 'manual'` also applies to production.** Before, a same-origin 3xx (for example a trailing-slash or http-to-https redirect on `SNAPSHOT_REVALIDATE_URL`) was followed with the Bearer header intact and could succeed; now any 3xx is "refused". The failure is non-fatal and logged by class only, and the route is a POST API that should answer 2xx directly, so I accept this as intended (S1's fix). Say it once in `docs/status.md` or the row notes so a future "revalidate refused" on a redirecting URL is read correctly. Not blocking.
+
+**nit:**
+
+- The S1 test ends with a `for (const headers of targetHeaders)` loop that can never run after `expect(targetHeaders).toEqual([])`. Dead code.
+- The pin is "first step whose `run` matches `/npm run publish/`". A step that fully replicates the publish step's env and exit-code map is, by the existing publish check, itself the publish step; the guard cannot and need not distinguish more. A script inside the pinned step that prints or sends the secret (for example `curl` or `printf`) is still not caught: this is S3, skipped by decision, pre-existing for `REVALIDATE_SECRET`.
+
+### Verdict
+
+**ACCEPT.** M1 and S1 are closed and verified by probes beyond the tests, S4 does not weaken the guard, production without the bypass secret is byte-identical apart from the S5 redirect note, and nothing outside the row changed.

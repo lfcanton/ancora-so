@@ -1,7 +1,7 @@
 // `npm run publish` (row D14b-5): ONE publication run of the snapshot pipeline (design 4.7 steps 0 to 11). It reads `DATABASE_URL` (plus `ALLOW_REMOTE_DB=1`, a DIRECT
 // host and TLS on a non-loopback URL: the same D29 guard as ingest/purge/report/db:migrate), `SNAPSHOT_DIR` (the local `fsStore` the builder works in), and the three adapters'
 // environment:
-//   BLOB_READ_WRITE_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN, REVALIDATE_SECRET, SNAPSHOT_REVALIDATE_URL.
+//   BLOB_READ_WRITE_TOKEN, KV_REST_API_URL, KV_REST_API_TOKEN, REVALIDATE_SECRET, SNAPSHOT_REVALIDATE_URL and the optional VERCEL_AUTOMATION_BYPASS_SECRET.
 // The web deployment (not this workflow) also sets SNAPSHOT_SOURCE, SNAPSHOT_BLOB_ORIGIN and KV_REST_API_READ_ONLY_TOKEN; the CLI never requires those (only dry may use the
 // origin to precompute the core hash). The environment is the caller's: this script never reads `.env*` files, never reads real secrets in tests, and never prints a token, a URL
 // with credentials, or an adapter error's raw text.
@@ -56,6 +56,7 @@ export const SNAPSHOT_DIR_ENV = 'SNAPSHOT_DIR';
 export const BLOB_TOKEN_ENV = 'BLOB_READ_WRITE_TOKEN';
 export const REVALIDATE_SECRET_ENV = 'REVALIDATE_SECRET';
 export const REVALIDATE_URL_ENV = 'SNAPSHOT_REVALIDATE_URL';
+export const VERCEL_AUTOMATION_BYPASS_SECRET_ENV = 'VERCEL_AUTOMATION_BYPASS_SECRET';
 export const SNAPSHOT_BLOB_ORIGIN_ENV = 'SNAPSHOT_BLOB_ORIGIN';
 export const KV_REST_API_URL_ENV = 'KV_REST_API_URL';
 export const KV_REST_API_TOKEN_ENV = 'KV_REST_API_TOKEN';
@@ -74,6 +75,7 @@ export interface PublishConfig {
   readonly redisToken: string | null;
   readonly revalidateUrl: string | null;
   readonly revalidateSecret: string | null;
+  readonly bypassSecret: string | null;
   readonly blobOrigin: string | null;
 }
 
@@ -210,6 +212,7 @@ export function parsePublishEnv(env: Readonly<Record<string, string | undefined>
   const redisToken = text(KV_REST_API_TOKEN_ENV);
   const revalidateUrl = text(REVALIDATE_URL_ENV);
   const revalidateSecret = text(REVALIDATE_SECRET_ENV);
+  const bypassSecret = text(VERCEL_AUTOMATION_BYPASS_SECRET_ENV);
   const blobOrigin = text(SNAPSHOT_BLOB_ORIGIN_ENV);
 
   if (!dry) {
@@ -229,6 +232,7 @@ export function parsePublishEnv(env: Readonly<Record<string, string | undefined>
     redisToken,
     revalidateUrl,
     revalidateSecret,
+    bypassSecret,
     blobOrigin,
   };
 }
@@ -512,7 +516,14 @@ export async function publish(
 ): Promise<{ code: number; summary: PublishCliSummary | null }> {
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
-  const secrets = [env.DATABASE_URL, env[BLOB_TOKEN_ENV], env[KV_REST_API_TOKEN_ENV], env[REVALIDATE_SECRET_ENV], env.KV_REST_API_READ_ONLY_TOKEN];
+  const secrets = [
+    env.DATABASE_URL,
+    env[BLOB_TOKEN_ENV],
+    env[KV_REST_API_TOKEN_ENV],
+    env[REVALIDATE_SECRET_ENV],
+    env[VERCEL_AUTOMATION_BYPASS_SECRET_ENV],
+    env.KV_REST_API_READ_ONLY_TOKEN,
+  ];
   let pool: pg.Pool | null = null;
   let core: Core | null = null;
   const now = io.now ?? (() => new Date());
@@ -535,6 +546,7 @@ export async function publish(
     const redisToken = config.redisToken as string;
     const revalidateUrl = config.revalidateUrl as string;
     const revalidateSecret = config.revalidateSecret as string;
+    const bypassSecret = config.bypassSecret ?? undefined;
     const urlOf = core.blobUrlOf(blobToken);
     const ledger = core.createLedger(pool);
     const headRecorder: BlobHeadRecorder = {
@@ -544,7 +556,8 @@ export async function publish(
     const fetchImpl = io.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
     const blob = io.adapters?.blob?.({ token: blobToken, recordHead: headRecorder }) ?? core.createBlobAdapter({ token: blobToken, recordHead: headRecorder });
     const pointer = io.adapters?.pointer?.({ url: redisUrl, token: redisToken, fetch: fetchImpl }) ?? core.createRedisAdapter({ url: redisUrl, token: redisToken, fetch: fetchImpl });
-    const revalidate = io.adapters?.revalidate?.({ url: revalidateUrl, secret: revalidateSecret, fetch: fetchImpl }) ?? core.createRevalidateAdapter({ url: revalidateUrl, secret: revalidateSecret, fetch: fetchImpl });
+    const revalidateOptions: RevalidateAdapterOptions = { url: revalidateUrl, secret: revalidateSecret, bypassSecret, fetch: fetchImpl };
+    const revalidate = io.adapters?.revalidate?.(revalidateOptions) ?? core.createRevalidateAdapter(revalidateOptions);
     const sleep = io.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const log = (event: string, fields: Readonly<Record<string, unknown>>): void => {
       // D14b-5-5 b: the publisher's own outcome line must show the CLI's exit code (4..11, not its internal 1).

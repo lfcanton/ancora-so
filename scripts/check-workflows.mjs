@@ -16,8 +16,10 @@ export const REPO_GUARD = `github.repository == '${REPO_NAME}'`;
 export const SCHEDULED_FILES = ['ingest.yml', 'purge.yml', 'report.yml'];
 export const REQUIRED_FILES = ['ci.yml', 'ingest.yml', 'purge.yml', 'report.yml'];
 export const EXPECTED_SECRETS = ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'REVALIDATE_SECRET'];
+// Optional secrets are allowed only in the ingest.yml publish step's "Run publish" env; they are not required to be wired.
+export const OPTIONAL_SECRETS = ['VERCEL_AUTOMATION_BYPASS_SECRET'];
+export const SECRET_ENV_KEYS = new Set([...EXPECTED_SECRETS, ...OPTIONAL_SECRETS]);
 export const EXPECTED_VARS = ['ALLOW_REMOTE_DB', 'SNAPSHOT_REVALIDATE_URL'];
-export const SECRET_ENV_KEYS = new Set(EXPECTED_SECRETS);
 export const VAR_ENV_KEYS = new Set(EXPECTED_VARS);
 export const EXPECTED_CRONS = {
   'ingest.yml': '7 */2 * * *',
@@ -416,8 +418,9 @@ export function checkWorkflowSet(workflows, context = {}) {
      * @param {unknown} env
      * @param {Set<string>} envNames
      * @param {'workflow' | 'job' | 'step'} position
+     * @param {Set<string>} [allowedOptionalSecrets]
      */
-    const checkEnv = (location, env, envNames, position) => {
+    const checkEnv = (location, env, envNames, position, allowedOptionalSecrets = new Set()) => {
       if (env === undefined || env === null) return;
       if (typeof env !== 'object' || Array.isArray(env)) {
         fail(`${location}: env is not a mapping`);
@@ -425,6 +428,9 @@ export function checkWorkflowSet(workflows, context = {}) {
       }
       for (const [key, rawValue] of Object.entries(env)) {
         envNames.add(key);
+        if (OPTIONAL_SECRETS.includes(key) && !allowedOptionalSecrets.has(key)) {
+          fail(`${location}: env ${key} is only allowed in the publish step of ingest.yml`);
+        }
         if (typeof rawValue !== 'string') {
           fail(`${location}: env ${key} is not a string`);
           continue;
@@ -501,6 +507,7 @@ export function checkWorkflowSet(workflows, context = {}) {
       }
       let hasNpmCi = false;
       let hasCheckout = false;
+      const pinnedPublishStep = file === 'ingest.yml' && jobName === 'publish' ? findRunStep(job, /npm run publish/) : undefined;
       steps.forEach((rawStep, stepIndex) => {
         if (rawStep === null || typeof rawStep !== 'object' || Array.isArray(rawStep)) {
           fail(`job ${jobName} step ${stepIndex} is not a mapping`);
@@ -509,7 +516,11 @@ export function checkWorkflowSet(workflows, context = {}) {
         const step = rawStep;
         const label = typeof step.name === 'string' ? `${jobName}/${step.name}` : `${jobName}/step ${stepIndex + 1}`;
         const stepEnvNames = new Set([...workflowEnvNames, ...jobEnvNames]);
-        checkEnv(`${label} env`, step.env, stepEnvNames, 'step');
+        const allowedOptionalSecrets = new Set();
+        if (step === pinnedPublishStep) {
+          for (const secretName of OPTIONAL_SECRETS) allowedOptionalSecrets.add(secretName);
+        }
+        checkEnv(`${label} env`, step.env, stepEnvNames, 'step', allowedOptionalSecrets);
         if (step.env !== null && typeof step.env === 'object' && !Array.isArray(step.env)) {
           const carriesSecret = Object.values(step.env).some((value) => typeof value === 'string' && /\b(?:secrets|vars)\./.test(value));
           if (carriesSecret && !(typeof step.run === 'string' && /\bnpm run\s/.test(step.run))) {
@@ -555,7 +566,7 @@ export function checkWorkflowSet(workflows, context = {}) {
 
   // Every referenced secret/variable name is a row of docs/workflow-names.md of the right kind.
   for (const secretName of usedSecrets) {
-    if (!EXPECTED_SECRETS.includes(secretName)) errors.push(`secrets.${secretName} is not a secret name this repo uses`);
+    if (!SECRET_ENV_KEYS.has(secretName)) errors.push(`secrets.${secretName} is not a secret name this repo uses`);
     if (!documented.secrets.has(secretName)) errors.push(`secrets.${secretName} is not listed as a secret in docs/workflow-names.md`);
   }
   for (const varName of usedVars) {

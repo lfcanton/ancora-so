@@ -1,5 +1,6 @@
 // Row D14b-5: the publish CLI surface that needs no database (argument table, distinct exit codes, env/DB guards, secret-free errors, report wiring).
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import { describe, expect, test } from 'vitest';
 import { PUBLISH_OUTCOMES, type PublishResult } from './publish.ts';
 import {
@@ -14,6 +15,7 @@ import {
 const SECRET = 'vercel_blob_rw_TEST_STORE_SUPERSECRET0123456789';
 const REDIS_SECRET = 'REDIS-SUPERSECRET-0123456789';
 const REVAL_SECRET = 'REVAL-SUPERSECRET-0123456789';
+const BYPASS_SECRET = 'BYPASS-SUPERSECRET-0123456789';
 
 const LIVE_ENV = {
   DATABASE_URL: 'postgres://u:pw@127.0.0.1:5432/ancora',
@@ -29,6 +31,16 @@ const sink = () => {
   const chunks: string[] = [];
   return { chunks, write: (text: string) => chunks.push(text) };
 };
+
+async function closedLoopbackPort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no loopback port');
+  const port = address.port;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
 
 describe('arguments and environment guards', () => {
   test('only --dry is accepted; --sweep-only/--audit are not publisher selectors', () => {
@@ -115,7 +127,42 @@ describe('arguments and environment guards', () => {
     expect(config.blobToken).toBeNull();
     expect(config.redisUrl).toBeNull();
     expect(config.revalidateSecret).toBeNull();
+    expect(config.bypassSecret).toBeNull();
     expect(() => parsePublishEnv({ DATABASE_URL: LIVE_ENV.DATABASE_URL }, ['--dry'])).toThrow(/SNAPSHOT_DIR is required/);
+  });
+
+  test('row RV1: VERCEL_AUTOMATION_BYPASS_SECRET is optional, passed to the revalidate adapter and never printed', async () => {
+    const port = await closedLoopbackPort();
+    const baseEnv = {
+      ...LIVE_ENV,
+      DATABASE_URL: `postgres://u:pw@127.0.0.1:${port}/ancora`,
+    };
+    expect(parsePublishEnv({ ...baseEnv, VERCEL_AUTOMATION_BYPASS_SECRET: BYPASS_SECRET }).bypassSecret).toBe(BYPASS_SECRET);
+    expect(parsePublishEnv({ ...baseEnv, VERCEL_AUTOMATION_BYPASS_SECRET: '   ' }).bypassSecret).toBeNull();
+
+    const seen: (string | undefined)[] = [];
+    const run = async (env: Record<string, string>) => {
+      const stdout = sink();
+      const stderr = sink();
+      const result = await publish(env, [], {
+        stdout,
+        stderr,
+        adapters: {
+          revalidate: (options) => {
+            seen.push(options.bypassSecret);
+            return { post: async () => undefined };
+          },
+        },
+      });
+      const output = [...stdout.chunks, ...stderr.chunks].join('');
+      expect(output).not.toContain(BYPASS_SECRET);
+      expect(output).not.toContain(REVAL_SECRET);
+      if (result.summary !== null) expect(JSON.stringify(result.summary)).not.toContain(BYPASS_SECRET);
+    };
+
+    await run({ ...baseEnv, VERCEL_AUTOMATION_BYPASS_SECRET: BYPASS_SECRET });
+    await run(baseEnv);
+    expect(seen).toEqual([BYPASS_SECRET, undefined]);
   });
 
   test('a CLI that cannot start is exit code 1, one stderr line, nothing on stdout, no secret or URL', async () => {
