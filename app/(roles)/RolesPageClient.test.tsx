@@ -174,6 +174,65 @@ function advanceLoading(): void {
   });
 }
 
+interface MockIntersectionObserverInstance {
+  callback: IntersectionObserverCallback;
+  observed: Element[];
+  disconnected: boolean;
+}
+
+function installIntersectionObserverMock(): MockIntersectionObserverInstance[] {
+  const instances: MockIntersectionObserverInstance[] = [];
+  class MockIntersectionObserver implements IntersectionObserver {
+    readonly root: Element | Document | null = null;
+    readonly rootMargin = '0px';
+    readonly scrollMargin = '0px';
+    readonly thresholds: ReadonlyArray<number> = [0];
+    private readonly instance: MockIntersectionObserverInstance;
+
+    constructor(callback: IntersectionObserverCallback) {
+      this.instance = { callback, observed: [], disconnected: false };
+      instances.push(this.instance);
+    }
+
+    observe(target: Element) {
+      this.instance.observed.push(target);
+    }
+
+    unobserve(target: Element) {
+      this.instance.observed = this.instance.observed.filter(
+        (element) => element !== target,
+      );
+    }
+
+    disconnect() {
+      this.instance.disconnected = true;
+    }
+
+    takeRecords(): IntersectionObserverEntry[] {
+      return [];
+    }
+  }
+  vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+  return instances;
+}
+
+function setIntersection(
+  instance: MockIntersectionObserverInstance,
+  isIntersecting: boolean,
+): void {
+  act(() => {
+    instance.callback(
+      [
+        {
+          isIntersecting,
+          target: instance.observed[0] ?? document.body,
+        } as IntersectionObserverEntry,
+      ],
+      {} as IntersectionObserver,
+    );
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(FIXTURE_NOW));
@@ -201,6 +260,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.removeAttribute('style');
   document.body.innerHTML = '';
@@ -561,6 +621,105 @@ describe('RolesPageClient', () => {
       screen.getByRole('button', { name: /All roles/ }),
     );
     expect(queue.calls).toHaveLength(2);
+  });
+
+  test('Reset filters from the empty state scrolls the rail back to its top with the focused control in view', async () => {
+    const { queue } = renderPage('?levels=Senior');
+    fireEvent.click(checkboxByText('On-site'));
+    advanceLoading();
+    await resolveCall(queue.calls[0]);
+    const rail = document.querySelector<HTMLElement>('[data-app-shell-rail]');
+    expect(rail).not.toBeNull();
+    rail!.scrollTop = 280;
+    expect(rail!.scrollTop).toBe(280);
+    const reset = screen.getByRole('button', { name: 'Reset filters' });
+    reset.focus();
+    fireEvent.click(reset);
+    expect(rail!.scrollTop).toBe(0);
+    const active = document.activeElement as HTMLElement | null;
+    expect(active?.closest('[data-filter-rail-first]')).not.toBeNull();
+    expect(active && rail!.contains(active)).toBe(true);
+    expect(queue.calls).toHaveLength(2);
+  });
+
+  test('wires the compact alert to the AlertCard visibility and its action', () => {
+    const observers = installIntersectionObserverMock();
+    const view = renderPage('?levels=Senior');
+    const card = document.querySelector<HTMLElement>(
+      '[data-alert-card="roles"]',
+    );
+    expect(card).not.toBeNull();
+    expect(observers).toHaveLength(1);
+    expect(observers[0].observed).toEqual([card]);
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
+
+    setIntersection(observers[0], false);
+    const slot = document.querySelector<HTMLElement>(
+      '[data-sticky-compact-alert]',
+    );
+    expect(slot).not.toBeNull();
+    const row = document.querySelector<HTMLElement>(
+      '[data-sticky-chips-row]',
+    );
+    expect(row?.lastElementChild).toBe(slot);
+    const compactButton = slot!.querySelector<HTMLButtonElement>('button');
+    expect(compactButton?.textContent).toContain('Email me these roles');
+
+    setIntersection(observers[0], true);
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
+    setIntersection(observers[0], false);
+    const again = document.querySelector<HTMLElement>(
+      '[data-sticky-compact-alert]',
+    );
+    fireEvent.click(again!.querySelector<HTMLButtonElement>('button')!);
+    expect(card?.getAttribute('data-alert-state')).toBe('done');
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Email me these roles' }),
+    ).toBeNull();
+
+    view.unmount();
+    expect(observers[0].disconnected).toBe(true);
+  });
+
+  test('compact alert disappears when the AlertCard unmounts and is not shown once done', () => {
+    const observers = installIntersectionObserverMock();
+    renderPage('');
+    expect(observers).toHaveLength(0);
+    fireEvent.click(checkboxByText('Senior'));
+    expect(observers).toHaveLength(1);
+    const card = document.querySelector<HTMLElement>(
+      '[data-alert-card="roles"]',
+    );
+    expect(card).not.toBeNull();
+    expect(observers[0].observed).toEqual([card]);
+
+    setIntersection(observers[0], false);
+    expect(document.querySelector('[data-sticky-compact-alert]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(document.querySelector('[data-alert-card="roles"]')).toBeNull();
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
+    expect(observers[0].disconnected).toBe(true);
+
+    fireEvent.click(checkboxByText('Senior'));
+    expect(observers).toHaveLength(2);
+    const nextCard = document.querySelector<HTMLElement>(
+      '[data-alert-card="roles"]',
+    );
+    expect(nextCard).not.toBeNull();
+    const cardButton = nextCard!.querySelector<HTMLButtonElement>('button');
+    fireEvent.click(cardButton!);
+    expect(nextCard?.getAttribute('data-alert-state')).toBe('done');
+    setIntersection(observers[1], false);
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
+  });
+
+  test('shows no compact alert when IntersectionObserver is missing', () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    renderPage('?levels=Senior');
+    expect(document.querySelector('[data-alert-card="roles"]')).not.toBeNull();
+    expect(document.querySelector('[data-sticky-compact-alert]')).toBeNull();
   });
 
   test('expiry refresh updates the list without moving focus and announces the count once', async () => {

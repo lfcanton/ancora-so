@@ -32,7 +32,7 @@ import { Button } from '@/components/primitives/Button';
 import { EmptyState } from '@/components/primitives/EmptyState';
 import { Line } from '@/components/primitives/Line';
 import { Page } from '@/components/primitives/Page';
-import type { AskContext } from '@/lib/ask';
+import { searchKey, type AskContext } from '@/lib/ask';
 import {
   regionLabel,
   resolveRegionFromLocation,
@@ -232,6 +232,10 @@ export function RolesPageClient({
   const beacon = useBeaconClient();
   const [railOpen, setRailOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [alertCardNode, setAlertCardNode] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const [alertCardOffscreen, setAlertCardOffscreen] = useState(false);
   const [doneKey, setDoneKey] = useState<string | null>(null);
   const [doneVariant, setDoneVariant] = useState<'counted' | 'soon'>('soon');
   const [loadingVisible, setLoadingVisible] = useState(false);
@@ -510,11 +514,12 @@ export function RolesPageClient({
       );
       filters?.focus({ preventScroll: true });
     } else {
-      document
-        .querySelector<HTMLElement>(
-          '[data-filter-rail] [data-filter-rail-first] button:not([disabled]), [data-filter-rail] [data-filter-rail-first] [role="button"], [data-filter-rail] [data-filter-rail-first] a[href], [data-filter-rail] [data-filter-rail-first] input:not([disabled])',
-        )
-        ?.focus({ preventScroll: true });
+      const control = document.querySelector<HTMLElement>(
+        '[data-filter-rail] [data-filter-rail-first] button:not([disabled]), [data-filter-rail] [data-filter-rail-first] [role="button"], [data-filter-rail] [data-filter-rail-first] a[href], [data-filter-rail] [data-filter-rail-first] input:not([disabled])',
+      );
+      control?.focus({ preventScroll: true });
+      const rail = control?.closest<HTMLElement>('[data-app-shell-rail]');
+      if (rail) rail.scrollTop = 0;
     }
     resetFilters();
   }, [isPhone, resetFilters]);
@@ -601,6 +606,39 @@ export function RolesPageClient({
     },
     [state, effectiveRegion, beacon, beaconCountsEvents],
   );
+
+  const setAlertCardRef = useCallback((node: HTMLDivElement | null) => {
+    setAlertCardNode(node);
+    setAlertCardOffscreen(false);
+  }, []);
+
+  useEffect(() => {
+    if (alertCardNode === null) return undefined;
+    if (typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      setAlertCardOffscreen(!entry.isIntersecting);
+    });
+    observer.observe(alertCardNode);
+    return () => observer.disconnect();
+  }, [alertCardNode]);
+
+  const alertKey = useMemo(
+    () => searchKey(state.filters, state.q),
+    [state.filters, state.q],
+  );
+  const alertDone = doneKey !== null && doneKey === alertKey;
+  const compactAlert = alertDone ? undefined : (
+    <Button
+      variant="secondary"
+      icon="bell"
+      onClick={() => notifyAlert(alertKey)}
+    >
+      Email me these roles
+    </Button>
+  );
+  const showCompactAlert = alertCardNode !== null && alertCardOffscreen;
 
   const facets = view?.facets ?? emptyFilterFacets();
   const railFacets: FilterFacets = {
@@ -905,11 +943,14 @@ export function RolesPageClient({
               filtersBelowRail: true,
               onOpenRail: openFilters,
             }}
+            compactAlert={compactAlert}
+            showCompactAlert={showCompactAlert}
           />
           <AlertCard
             filters={state.filters}
             query={state.q}
             context={askContext}
+            cardRef={setAlertCardRef}
             baselineRegion={locationDefaultRegion}
             onNotify={notifyAlert}
             doneKey={doneKey}

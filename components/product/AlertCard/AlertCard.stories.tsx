@@ -150,6 +150,25 @@ function KeyedDemo() {
   );
 }
 
+function RefDemo() {
+  const [cardNode, setCardNode] = useState<HTMLDivElement | null>(null);
+  return (
+    <Frame>
+      <AlertCard
+        filters={baseSearch()}
+        query=""
+        context={SAMPLE_ASK_CONTEXT}
+        onNotify={() => undefined}
+        baselineRegion="Europe"
+        cardRef={setCardNode}
+      />
+      <output data-alert-ref="">
+        {cardNode ? 'Card ref attached' : 'Card ref missing'}
+      </output>
+    </Frame>
+  );
+}
+
 function CtaDemo() {
   const [calls, setCalls] = useState(0);
   return (
@@ -247,6 +266,10 @@ export const Secondary = meta.story({
       <RolesDemo primary={false} />
     </Frame>
   ),
+});
+
+export const WithCardRef = meta.story({
+  render: () => <RefDemo />,
 });
 
 export const Cta = meta.story({

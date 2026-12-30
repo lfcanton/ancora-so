@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type Ref } from 'react';
 import type { AskContext } from '../../../lib/ask';
 import { searchKey } from '../../../lib/ask';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../../../lib/filters';
 import { Button } from '../../primitives/Button';
 import { Icon, type IconName } from '../../primitives/Icon/Icon';
-import { Surface } from '../../primitives/Surface';
+import { Surface, type SurfaceProps } from '../../primitives/Surface';
 import { FOCUS_VISIBLE_RING } from '../../primitives/focusRing';
 
 export type AlertCardStatus = 'idle' | 'sending' | 'error';
@@ -39,6 +39,8 @@ export interface AlertCardRolesProps extends AlertCardSharedProps {
   onNotify: (key: string) => void;
   /** Canonical key of the search already noted; only that exact search shows thanks. */
   doneKey?: string | null;
+  /** Optional ref to the card root element (for example an IntersectionObserver). */
+  cardRef?: Ref<HTMLDivElement>;
   /**
    * Done line variant (W6). `'counted'` says "We counted your interest." only
    * when the page actually dispatched the alert beacon; otherwise (the default)
@@ -254,6 +256,7 @@ function RolesCard(props: AlertCardRolesProps) {
     primary = true,
     baselineRegion = 'all',
     className,
+    cardRef,
   } = props;
   const key = searchKey(filters, query);
   const isDone = doneKey !== null && doneKey === key;
@@ -277,6 +280,7 @@ function RolesCard(props: AlertCardRolesProps) {
   return (
     <Surface
       tone="raised"
+      {...(cardRef ? ({ ref: cardRef } as unknown as SurfaceProps) : {})}
       data-alert-card="roles"
       data-alert-state={isDone ? 'done' : 'fresh'}
       data-alert-status={isDone ? 'done' : status}

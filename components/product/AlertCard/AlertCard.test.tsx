@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createRef } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -168,6 +169,27 @@ describe('AlertCard roles variant', () => {
     renderCard({ primary: false });
     const button = screen.getByRole('button', { name: 'Email me these roles' });
     expect(button.getAttribute('data-alert-action')).toBe('secondary');
+  });
+
+  test('cardRef points at the card root while shown and clears when hidden', () => {
+    const cardRef = createRef<HTMLDivElement>();
+    const props = {
+      filters: allRolesFilters(),
+      query: '',
+      context: SAMPLE_ASK_CONTEXT,
+      onNotify: () => undefined,
+      cardRef,
+    };
+    const { rerender } = render(<AlertCard {...props} />);
+    expect(cardRef.current).toBeNull();
+
+    rerender(<AlertCard {...props} filters={baseSearch()} />);
+    expect(cardRef.current).toBe(
+      document.querySelector('[data-alert-card="roles"]'),
+    );
+
+    rerender(<AlertCard {...props} />);
+    expect(cardRef.current).toBeNull();
   });
 
   test('mounts the status region before its text and shows thanks for that exact search only', () => {
