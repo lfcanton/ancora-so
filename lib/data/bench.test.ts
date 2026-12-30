@@ -119,6 +119,7 @@ function buildBenchmarkSource() {
       work_mode: mode,
       remote_from: mode === 'remote' ? remoteFrom[Math.floor(random() * remoteFrom.length)] : null,
       remote_countries: [],
+      place_countries: [],
       locations: [location],
       salary: withSalary
         ? { min: salaryMin, max: salaryMin + 10000, cur: 'EUR', per: 'year' }

@@ -41,7 +41,7 @@ async function seedContract(): Promise<void> {
   await rig.addPosting({ id: 4, boardId: 10, cityIds: [AMSTERDAM], countries: ['NL'], salary: { min: null, max: 95000, currency: 'EUR', period: 'year' } }); // max-only pay
   await rig.addPosting({ id: 5, boardId: 10, cityIds: [AMSTERDAM], countries: ['NL'], workMode: 'remote', remoteRegions: ['eu'] }); // a wider claim: remote_from null
   await rig.addPosting({ id: 6, boardId: 20, role: 'research', seniority: 'staff', employmentType: 'contract', cityIds: [NEW_YORK], countries: ['US'], salary: { min: 150000, max: 180000, currency: 'USD', period: 'year' }, workMode: 'onsite' });
-  await rig.addPosting({ id: 7, boardId: 20, cityIds: null, countries: ['DE'] }); // country only: held
+  await rig.addPosting({ id: 7, boardId: 20, cityIds: null, countries: ['DE'] }); // country only: published as place_countries (LOC2)
   await rig.addPosting({ id: 8, boardId: 11, role: 'systems' }); // 7 h 59 min since the last healthy fetch
   await rig.addPosting({ id: 9, boardId: 10, applyUrl: 'http://x.example/a', url: 'ftp://x.example/b' }); // no valid link: held
   await rig.addPosting({ id: 10, boardId: 12 }); // stale board: not in the view
@@ -51,8 +51,8 @@ async function seedContract(): Promise<void> {
   await rig.addPosting({ id: 14, boardId: 20, seniority: null, employmentType: null, workMode: null, salary: null });
 }
 
-const PUBLISHED = ['1', '2', '4', '5', '6', '8', '13', '14'];
-const HELD = ['3', '7', '9'];
+const PUBLISHED = ['1', '2', '4', '5', '6', '7', '8', '13', '14'];
+const HELD = ['3', '9'];
 
 beforeEach(async () => {
   await rig.reset();
@@ -77,7 +77,7 @@ describe('(i) every blob of a generation passes the strict schemas', () => {
   test('files, manifest pointers, hashes, details and the details index', async () => {
     const store = createMemoryStore();
     const report = await rig.build({}, store);
-    expect(report).toMatchObject({ g: 1, cutAt: AS_OF, activeLabel: LABEL, viewRows: 11, postings: 8, cards: 7, detailsWritten: 8, detailsReused: 0 });
+    expect(report).toMatchObject({ g: 1, cutAt: AS_OF, activeLabel: LABEL, viewRows: 11, postings: 9, cards: 8, detailsWritten: 9, detailsReused: 0 });
     const source = await loadSource(store, 1); // hash-checked and parsed by the strict schemas
     expect(source.manifest.pointer.details_prefix).toBe('d/');
     expect(Object.keys(source.details).sort()).toEqual([...PUBLISHED].sort());
@@ -113,16 +113,16 @@ describe('(ii) projection equality (C1): published + held out = the view at the 
     const publishedIds = source.results.rows.map((row) => row.id).sort((a, b) => Number(a) - Number(b));
     expect(view).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '13', '14']);
     expect(publishedIds).toEqual(view.filter((id) => !HELD.includes(id)));
-    expect(report.heldOut).toEqual({ noApplyUrl: 1, noLocation: 2, receiptAhead: 0, schema: 0, taxonomy: 0 });
+    expect(report.heldOut).toEqual({ noApplyUrl: 1, noLocation: 1, receiptAhead: 0, schema: 0, taxonomy: 0 });
     expect(report.postings + Object.values(report.heldOut).reduce((a, b) => a + b, 0)).toBe(report.viewRows);
     const sqlCards = (await rig.rows(`SELECT count(DISTINCT coalesce(cluster_key, 'u' || posting_id::text))::int AS n FROM visible_postings WHERE posting_id <> ALL($1::bigint[])`, [HELD]))[0]?.n;
     expect(report.cards).toBe(sqlCards);
-    expect(report.cards).toBe(7);
-    expect(source.results.facets.total).toBe(7);
+    expect(report.cards).toBe(8);
+    expect(source.results.facets.total).toBe(8);
   });
 
   test('with nothing held out the card count equals countCards (D9b), the reference semantics', async () => {
-    await rig.session.query(`DELETE FROM postings WHERE id IN (3, 7, 9)`);
+    await rig.session.query(`DELETE FROM postings WHERE id IN (3, 9)`);
     const store = createMemoryStore();
     const report = await rig.build({}, store);
     expect(report.heldOut).toEqual({ noApplyUrl: 0, noLocation: 0, receiptAhead: 0, schema: 0, taxonomy: 0 });
@@ -155,7 +155,7 @@ describe('(iii) the web\'s own reader over the generated store', () => {
       (await rig.rows(`SELECT count(DISTINCT coalesce(cluster_key, 'u' || posting_id::text))::int AS n FROM visible_postings WHERE posting_id <> ALL($1::bigint[]) AND ${where}`, [HELD]))[0]?.n as number;
 
     const all = ask();
-    expect(all.rows).toHaveLength(7);
+    expect(all.rows).toHaveLength(8);
     expect(all.facets.total).toBe(await sql('true'));
     expect(all.facets.levels.find((option) => option.value === 'Senior')?.count).toBe(await sql(`seniority = 'senior'`));
     expect(all.facets.modes.find((option) => option.value === 'remote')?.count).toBe(await sql(`work_mode = 'remote'`));
@@ -204,7 +204,7 @@ describe('(iv) determinism and (v) immutable reuse', () => {
     expect(mb.pointer.results.sha256).toBe(ma.pointer.results.sha256);
     expect(mb.pointer.results.path).toBe('g2/results.json');
     expect({ ...mb, generation: 1, pointer: { ...mb.pointer, results: ma.pointer.results, receipts: ma.pointer.receipts, companies: ma.pointer.companies, tombstones: ma.pointer.tombstones, health: ma.pointer.health } }).toEqual(ma);
-    expect(second).toMatchObject({ detailsWritten: 0, detailsReused: 8, previousGeneration: 1 });
+    expect(second).toMatchObject({ detailsWritten: 0, detailsReused: 9, previousGeneration: 1 });
     expect(second.writes).toBe(8); // the eight generation files; not one detail blob
   });
 
@@ -226,7 +226,7 @@ describe('(iv) determinism and (v) immutable reuse', () => {
     await rig.build({}, store);
     await rig.session.query(`UPDATE boards SET last_healthy_fetch_at = last_healthy_fetch_at + interval '30 minutes' WHERE id = 10`);
     const renewed = await rig.build({}, store);
-    expect(renewed).toMatchObject({ detailsWritten: 0, detailsReused: 8, postings: 8 });
+    expect(renewed).toMatchObject({ detailsWritten: 0, detailsReused: 9, postings: 9 });
     const a = await hashes(store, 1);
     const b = await hashes(store, 2);
     const differing = Object.keys(a).filter((name) => a[name] !== b[name]).sort();
@@ -243,7 +243,7 @@ describe('(iv) determinism and (v) immutable reuse', () => {
     const oldBytes = (await store.get(before[0] as string)) as Uint8Array;
     await rig.session.query(`UPDATE classifications SET seniority = 'staff' WHERE posting_id = 1`);
     const report = await rig.build({}, store);
-    expect(report).toMatchObject({ detailsWritten: 1, detailsReused: 7 });
+    expect(report).toMatchObject({ detailsWritten: 1, detailsReused: 8 });
     const after = await store.list('d/1/');
     expect(after).toHaveLength(2);
     expect(after).toContain(before[0]);
@@ -316,7 +316,7 @@ describe('(vii) the policy fence (C6)', () => {
     expect((await store.list('d/')).length).toBeGreaterThan(0); // content-addressed blobs are harmless, never referenced
     // the next build sees the new policy and succeeds
     const report = await rig.build({}, store);
-    expect(report.dropped['policyOff.salary']).toBe(7); // the seven published postings that carry a pay
+    expect(report.dropped['policyOff.salary']).toBe(8); // the eight published postings that carry a pay
   });
 
   test('D14a-2: a supported setFieldPolicy during the first generation-file write leaves NO candidate manifest (the fence is the last step before it)', async () => {
@@ -373,7 +373,7 @@ describe('(vii) the policy fence (C6)', () => {
     for (const detail of Object.values(source.details)) expect([detail.salary, detail.level, detail.work_mode]).toEqual([null, null, null]);
     expect(source.results.facets.salary).toBe(0);
     expect(source.results.facets.levels.map((option) => option.value)).toEqual(['Not stated']);
-    expect(report.dropped).toMatchObject({ 'policyOff.salary': 7, 'policyOff.seniority': 7, 'policyOff.work_mode': 7 });
+    expect(report.dropped).toMatchObject({ 'policyOff.salary': 8, 'policyOff.seniority': 8, 'policyOff.work_mode': 8 });
   });
 
   test('the bootstrap pointer is refused and nothing is written', async () => {
@@ -387,11 +387,11 @@ describe('(vii) the policy fence (C6)', () => {
 describe('(viii) held out, dropped and mapped counts match the hand-built cases', () => {
   test('every count of the dataset', async () => {
     const report = await rig.build();
-    expect(report.heldOut).toEqual({ noApplyUrl: 1, noLocation: 2, receiptAhead: 0, schema: 0, taxonomy: 0 });
+    expect(report.heldOut).toEqual({ noApplyUrl: 1, noLocation: 1, receiptAhead: 0, schema: 0, taxonomy: 0 });
     expect(report.dropped).toMatchObject({ salaryMaxOnly: 1, knownIdsOverCap: 0, knownIdsUnresolved: 0, tombstonesOverCap: 0 });
-    expect(report.mapped).toEqual({ remoteFromUnmapped: { eu: 1 }, applyUrlCanonicalised: 0, applyFallbackToUrl: 0 });
+    expect(report.mapped).toEqual({ remoteFromUnmapped: { eu: 1 }, applyUrlCanonicalised: 0, applyFallbackToUrl: 0, countryOnly: 1 });
     expect(report.unknownCounts).toMatchObject({ 'employment.temp': 1, 'health.schema_errors': 3, 'health.stale_removals': 3, 'health.recovery_signal': 3 });
-    expect(report.perSource).toEqual({ ashby: { view: 3, published: 2 }, greenhouse: { view: 7, published: 5 }, lever: { view: 1, published: 1 } });
+    expect(report.perSource).toEqual({ ashby: { view: 3, published: 3 }, greenhouse: { view: 7, published: 5 }, lever: { view: 1, published: 1 } });
     expect(report.tombstones).toBe(1);
     expect(report.knownIds).toBe(0);
   });
@@ -404,6 +404,7 @@ describe('(viii) held out, dropped and mapped counts match the hand-built cases'
     expect(rows['5']).toMatchObject({ work_mode: 'remote', remote_from: null });
     expect(rows['13']).toMatchObject({ employment: null });
     expect(rows['14']).toMatchObject({ level: null, work_mode: null, salary: null, employment: null });
+    expect(rows['7']).toMatchObject({ locations: [], place_countries: ['DE'], work_mode: 'hybrid' });
     expect(rows['6']).toMatchObject({ level: 'Staff', employment: 'Contract', salary_text: '$150k–180k / year', locations: [{ city: 'New York City', country: 'US', region: 'North America' }], source: 'Ashby' });
     expect(rows['2']?.locations?.map((location) => location.city)).toEqual(['London', 'Berlin']);
     expect(rows['1']?.card_id).toBe('c1');
@@ -468,7 +469,7 @@ describe('(x) a store that fails', () => {
     expect(await store.list('g')).toEqual([]);
     expect(await store.list('d/')).toHaveLength(3);
     const retry = await rig.build({}, store);
-    expect(retry).toMatchObject({ g: 2, detailsReused: 3, detailsWritten: 5, postings: 8 });
+    expect(retry).toMatchObject({ g: 2, detailsReused: 3, detailsWritten: 6, postings: 9 });
     await loadSource(store, 2);
   });
 
@@ -478,7 +479,7 @@ describe('(x) a store that fails', () => {
     expect(await store.has(generationPath(1, CANDIDATE_MANIFEST))).toBe(false);
     expect((await store.list('g1/')).map((path) => path.slice(3))).toEqual(['companies.json', 'receipts.json', 'results.json', 'tombstones.json']);
     const retry = await rig.build({}, store);
-    expect(retry).toMatchObject({ g: 2, detailsWritten: 0, detailsReused: 8 });
+    expect(retry).toMatchObject({ g: 2, detailsWritten: 0, detailsReused: 9 });
     await loadSource(store, 2);
   });
 
@@ -514,6 +515,7 @@ describe('tombstones and the known-ID index across generations (4h)', () => {
     expect(source.manifest.known_ids).toEqual([
       { id: '2', state: 'closed', left_at: agoOf(10 * MIN), closed_at: agoOf(10 * MIN), last_checked_at: null },
       { id: '6', state: 'unavailable', left_at: AS_OF, closed_at: null, last_checked_at: agoOf(9 * HOUR) },
+      { id: '7', state: 'unavailable', left_at: AS_OF, closed_at: null, last_checked_at: agoOf(9 * HOUR) },
       { id: '14', state: 'unavailable', left_at: AS_OF, closed_at: null, last_checked_at: agoOf(9 * HOUR) },
     ].sort((a, b) => (a.left_at < b.left_at ? -1 : a.left_at > b.left_at ? 1 : Number(a.id) - Number(b.id))));
     expect(source.tombstones.entries.map((entry) => entry.id).sort()).toEqual(['11', '2']);
@@ -524,7 +526,7 @@ describe('tombstones and the known-ID index across generations (4h)', () => {
     await rig.session.query(`UPDATE postings SET lifecycle = 'open', closed_at = NULL WHERE id = 2`);
     const third = await rig.build({}, store);
     const next = await loadSource(store, third.g);
-    expect(next.manifest.known_ids.map((entry) => entry.id).sort()).toEqual(['14', '6']);
+    expect(next.manifest.known_ids.map((entry) => entry.id).sort()).toEqual(['14', '6', '7']);
     expect(next.manifest.known_ids.find((entry) => entry.id === '6')?.left_at).toBe(AS_OF); // keeps the instant it first left
     expect(next.tombstones.entries.map((entry) => entry.id)).toEqual(['11']);
     expect(next.results.rows.map((row) => row.id)).toContain('2');
@@ -552,7 +554,7 @@ describe('D14a-1: a receipt AHEAD of the cut is not verified (W11): the writer a
       expect(report.postings + Object.values(report.heldOut).reduce((a, b) => a + b, 0)).toBe(report.viewRows);
       const web = getResults({ filters: allRolesFilters() }, { now: AS_OF, source });
       if (web.status !== 'ok') throw new Error(web.status);
-      expect(web.data.facets.total).toBe(published ? 7 : 6); // posting 8 is its own card
+      expect(web.data.facets.total).toBe(published ? 8 : 7); // posting 8 is its own card
       expect(web.data.facets.sources.find((option) => option.value === 'Lever')?.count ?? 0).toBe(published ? 1 : 0);
       // a receipt that is ahead of the cut expires LATER than the others, so it can never be the earliest; the earliest is board 10's, whatever happens to board 11
       expect(web.data.earliest_expires_at).toBe(agoOf(-7 * HOUR));
@@ -652,7 +654,7 @@ describe('D14a-4: the previous generation is read from a verified compact index,
     const copy = createMemoryStore();
     for (const path of await store.list('')) if (path !== `g${first.g}/results.json`) await copy.put(path, (await store.get(path)) as Uint8Array);
     const second = await rig.build({}, copy);
-    expect(second).toMatchObject({ previousGeneration: first.g, detailsWritten: 0, detailsReused: 8 });
+    expect(second).toMatchObject({ previousGeneration: first.g, detailsWritten: 0, detailsReused: 9 });
     expect(second.unknownCounts['previous.unreadable']).toBeUndefined();
   });
 

@@ -131,25 +131,71 @@ export const applyUrlSchema = z
     }
   });
 
-/** ISO 3166-1 alpha-2 remote-eligibility countries: sorted ascending and unique (may be empty). */
-export const remoteCountriesSchema = z
-  .array(z.string().regex(/^[A-Z]{2}$/))
-  .superRefine((codes, ctx) => {
-    codes.forEach((code, index) => {
-      if (index === 0) return;
-      const previous = codes[index - 1];
-      if (code <= previous) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [index],
-          message:
-            code === previous
-              ? `Duplicate remote_countries code: ${code}`
-              : 'remote_countries must be sorted ascending',
-        });
-      }
+/** ISO 3166-1 alpha-2 country codes: sorted ascending and unique (may be empty). */
+function sortedCountryCodesSchema(field: string) {
+  return z
+    .array(z.string().regex(/^[A-Z]{2}$/))
+    .superRefine((codes, ctx) => {
+      codes.forEach((code, index) => {
+        if (index === 0) return;
+        const previous = codes[index - 1];
+        if (code <= previous) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index],
+            message:
+              code === previous
+                ? `Duplicate ${field} code: ${code}`
+                : `${field} must be sorted ascending`,
+          });
+        }
+      });
     });
-  });
+}
+
+/** ISO 3166-1 alpha-2 remote-eligibility countries: sorted ascending and unique (may be empty). */
+export const remoteCountriesSchema = sortedCountryCodesSchema('remote_countries');
+
+/**
+ * ISO 3166-1 alpha-2 countries of a posting that names a country and no city
+ * (LOC2, J207 O2): sorted ascending and unique. Absent in snapshots published
+ * before LOC2 and read as [].
+ */
+export const placeCountriesSchema = sortedCountryCodesSchema('place_countries').default([]);
+
+/** The location/place_countries validity rules shared by the result row and the detail blob. */
+function checkLocationsAndPlaceCountries(
+  value: {
+    locations: readonly unknown[];
+    work_mode: string | null;
+    place_countries: readonly string[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (
+    value.locations.length === 0 &&
+    value.work_mode !== 'remote' &&
+    value.place_countries.length === 0
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['locations'],
+      message:
+        'a posting with no locations must have work_mode "remote" or non-empty place_countries',
+    });
+  }
+  if (
+    (value.locations.length > 0 || value.work_mode === 'remote') &&
+    value.place_countries.length > 0
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['place_countries'],
+      message:
+        'place_countries must be empty when locations is non-empty or work_mode is "remote"',
+    });
+  }
+}
 
 /** Detail-only location: facts location plus its click-out identity (`loc_key`). */
 export const detailLocationSchema = locationSchema.extend({
@@ -232,7 +278,9 @@ export function createResultRowSchema(taxonomy: Taxonomy = TAXONOMY) {
       work_mode: workModeSchema.nullable(),
       remote_from: z.string().min(1).nullable(),
       remote_countries: remoteCountriesSchema,
-      /** May be empty only for a remote-only posting (refined below). */
+      /** Countries of a posting with no city; empty when the posting has a location or is remote (refined below). */
+      place_countries: placeCountriesSchema,
+      /** May be empty only for a remote-only posting or a country-only one (refined below). */
       locations: z.array(locationSchema),
       salary: salarySchema.nullable(),
       /** Display form for the result row, for example "€75k–90k / year" (RoleRow). */
@@ -246,14 +294,7 @@ export function createResultRowSchema(taxonomy: Taxonomy = TAXONOMY) {
     })
     .superRefine((row, ctx) => {
       checkTaxonomyRole(row, taxonomy, ctx);
-      if (row.locations.length === 0 && row.work_mode !== 'remote') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['locations'],
-          message:
-            'a posting with no locations must have work_mode "remote"',
-        });
-      }
+      checkLocationsAndPlaceCountries(row, ctx);
     });
 }
 
@@ -350,9 +391,11 @@ export function createDetailBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
       work_mode: workModeSchema.nullable(),
       remote_from: z.string().min(1).nullable(),
       remote_countries: remoteCountriesSchema,
+      /** Countries of a posting with no city; empty when the posting has a location or is remote (refined below). */
+      place_countries: placeCountriesSchema,
       /** The posting-level click-out link (https, no credentials). */
       apply_url: applyUrlSchema,
-      /** May be empty only for a remote-only posting (refined below). */
+      /** May be empty only for a remote-only posting or a country-only one (refined below). */
       locations: z.array(detailLocationSchema),
       salary: salarySchema.nullable(),
       posted_at: isoDateTimeSchema.nullable(),
@@ -380,14 +423,7 @@ export function createDetailBlobSchema(taxonomy: Taxonomy = TAXONOMY) {
     })
     .superRefine((detail, ctx) => {
       checkTaxonomyRole(detail, taxonomy, ctx);
-      if (detail.locations.length === 0 && detail.work_mode !== 'remote') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['locations'],
-          message:
-            'a posting with no locations must have work_mode "remote"',
-        });
-      }
+      checkLocationsAndPlaceCountries(detail, ctx);
       const seen = new Set<string>();
       detail.locations.forEach((location, index) => {
         if (!location.loc_key.startsWith(`${detail.id}:`)) {
@@ -760,6 +796,7 @@ export type Location = z.infer<typeof locationSchema>;
 export type DetailLocation = z.infer<typeof detailLocationSchema>;
 export type ReceiptWindow = z.infer<typeof receiptWindowSchema>;
 export type Receipts = z.infer<typeof receiptsSchema>;
+export type PlaceCountries = z.infer<typeof placeCountriesSchema>;
 export type ResultRow = z.infer<typeof resultRowSchema>;
 export type FacetOption = z.infer<typeof facetOptionSchema>;
 export type CountryFacetOption = z.infer<typeof countryFacetOptionSchema>;
