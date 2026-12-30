@@ -147,7 +147,7 @@ describe('locations (4b)', () => {
   });
 
   test('a country-only, an unresolved-city and a no-city posting WITHOUT a published remote work mode have no representable location: held out, counted, never guessed', () => {
-    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'hybrid' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['DE'], workMode: null })]) {
+    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'hybrid' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['DE'], workMode: null }), cutRow({ cityIds: null, countries: ['US', 'CA'], workMode: null })]) {
       const c = ctx();
       expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
       expect(c.counts.heldOut.get('noLocation')).toBe(1);

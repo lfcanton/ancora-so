@@ -45,6 +45,8 @@ export interface FieldInput {
   readonly workplaceRaw: string | null;
   readonly employmentTypeRaw: string | null;
   readonly salary: { readonly min: number | null; readonly max: number | null; readonly currency: string | null; readonly period: string | null } | null;
+  /** The board's company name (a known fact of the board, optional): only used to strip a leading `<company> HQ - ` in a location text. */
+  readonly companyName?: string | null;
 }
 
 /** Normalised structured pay: a currency of the closed ISO 4217 table, a period of the closed list, whole positive amounts. */

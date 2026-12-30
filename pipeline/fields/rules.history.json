@@ -1,3 +1,4 @@
 [
-  {"version":"fields-1","digest":"d4f8c89de299262ccbd566038374537e4da241ca82d53008436c81917eb4aee1","previous":null}
+  {"version":"fields-1","digest":"d4f8c89de299262ccbd566038374537e4da241ca82d53008436c81917eb4aee1","previous":null},
+  {"version":"fields-2","digest":"8c451bddf444d7a4f8712c2a9f266f2252ee52a5b82c384dd9a50ec3a3b662e5","previous":"d4f8c89de299262ccbd566038374537e4da241ca82d53008436c81917eb4aee1"}
 ]

@@ -99,7 +99,7 @@ describe('the real samples through the whole rollout', () => {
       expect(enabled).toContain(row.role);
     }
     // The counts of THIS label over the recorded samples, pinned: a rule change needs a new label, and then these numbers are re-read on purpose.
-    if (RULES_VERSION === 'rules-role-1+fields-1') {
+    if (RULES_VERSION === 'rules-role-1+fields-2') {
       expect({ posts: posts.length, classified: swept.classified, pending: swept.pending, negative: swept.negative, role: swept.role }).toEqual({ posts: 939, classified: 25, pending: 12, negative: 902, role: { product: 24, systems: 1 } });
       expect(byAts).toEqual({
         ashby: { classified: 3, pending: 6, negative: 171, total: 180 },

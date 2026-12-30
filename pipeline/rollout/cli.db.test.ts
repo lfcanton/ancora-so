@@ -117,7 +117,7 @@ describe('the whole flow on the real samples: status, sweep, validate, waived ac
     expect(first.line).toMatchObject({ command: 'sweep', version: RULES_VERSION, runs: 1, completed: true, uncoveredAfter: 0, seen: posts.length, unchanged: 0, vanished: 0, skippedLocked: 0 });
     const counts = first.line as Record<string, number>;
     expect(counts.classified + counts.pending + counts.negative).toBe(posts.length);
-    if (RULES_VERSION === 'rules-role-1+fields-1') expect(first.line).toMatchObject({ classified: 25, pending: 12, negative: 902, role: { product: 24, systems: 1 } });
+    if (RULES_VERSION === 'rules-role-1+fields-2') expect(first.line).toMatchObject({ classified: 25, pending: 12, negative: 902, role: { product: 24, systems: 1 } });
     for (const title of posts.slice(0, 20).map((post) => post.normalized.titleRaw)) expect(first.stdout[0]).not.toContain(title);
     const again = await rollout(['sweep', '--max-passes', '2']);
     expect(again.line).toMatchObject({ completed: true, runs: 1, classified: 0, pending: 0, negative: 0, unchanged: posts.length });

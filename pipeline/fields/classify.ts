@@ -30,6 +30,7 @@ export function classifyFields(input: FieldInput, places: PlaceIndex): FieldResu
   const workplaceRaw = get(input, 'workplaceRaw');
   const employmentTypeRaw = get(input, 'employmentTypeRaw');
   const salaryIn = get(input, 'salary');
+  const companyName = get(input, 'companyName');
 
   const rules: string[] = [];
   const seniority = classifySeniority(titleRaw);
@@ -44,7 +45,7 @@ export function classifyFields(input: FieldInput, places: PlaceIndex): FieldResu
   });
   rules.push(...mode.rules);
 
-  const parsed = parseLocations(locationEntries(locationRaw, locationsRaw), places);
+  const parsed = parseLocations(locationEntries(locationRaw, locationsRaw), places, typeof companyName === 'string' ? companyName : null);
   rules.push(...parsed.rules);
   const locations = parsed.locations.map(freezeLocation);
   const countries: string[] = [];

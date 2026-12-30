@@ -199,6 +199,112 @@ const BLANK: ParsedLocation = Object.freeze({
   remoteCountries: Object.freeze([]),
 }) as ParsedLocation;
 
+/** Optional known facts of the board a location is read on. The company name is never guessed from the location text. */
+export interface LocationParseOptions {
+  readonly companyName?: string | null;
+}
+
+export type LocationParseInput = LocationParseOptions | string | null | undefined;
+
+function companyNameOf(options: LocationParseInput): string | null {
+  if (typeof options === 'string') return options;
+  if (options !== null && typeof options === 'object' && typeof options.companyName === 'string') return options.companyName;
+  return null;
+}
+
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/gu;
+
+/** Strips a leading `<company name> HQ - ` when the board's own company name matches it; else returns null (`Betterment HQ - New York City`). */
+function stripCompanyHeadquarters(text: string, companyName: string | null): string | null {
+  if (companyName === null) return null;
+  const company = companyName.trim();
+  if (company === '') return null;
+  const pattern = company
+    .split(/\s+/u)
+    .map((word) => word.replace(REGEXP_SPECIAL, '\\$&'))
+    .join('\\s+');
+  const match = new RegExp(`^\\s*${pattern}\\s+HQ\\s+-\\s+`, 'iu').exec(text);
+  if (match === null) return null;
+  const rest = text.slice(match[0].length).trim();
+  return rest === '' ? null : rest;
+}
+
+const STATE_PREFIX_PART = /^([A-Z]{2})\s+-\s+(.+)$/u;
+
+/**
+ * A comma list whose every part is `<two-letter US state code> - <city>` (`CA - San Francisco, WA - Seattle, NY - New York City`):
+ * one location per part, resolved inside that state. Any part that is not a US state or whose city is not in that state returns
+ * null so the whole entry falls through to the previous parser path (no partial guess, no blank replacing a correct read).
+ */
+function parseStatePrefixedList(sub: string, index: PlaceIndex | undefined): ParsedLocation[] | null {
+  const parts = sub.split(',').map((part) => part.trim());
+  if (parts.length === 0 || parts.some((part) => part === '')) return null;
+  const matches = parts.map((part) => STATE_PREFIX_PART.exec(part));
+  if (matches.some((match) => match === null)) return null;
+  const locations: ParsedLocation[] = [];
+  for (let position = 0; position < parts.length; position += 1) {
+    const match = matches[position] as RegExpExecArray;
+    const code = match[1] as string;
+    const city = (match[2] as string).trim();
+    const subdivision = (SUBDIVISION_BY_CODE.get(code) ?? []).find((entry) => entry.country === 'US');
+    if (subdivision === undefined) return null;
+    const placed = placeCity(city, 'US', subdivision, index);
+    if (placed.cityId === null) return null;
+    locations.push({
+      raw: parts[position] as string,
+      city,
+      cityId: placed.cityId,
+      countryCode: 'US',
+      admin: code,
+      remote: false,
+      workMode: null,
+      remoteRegions: [],
+      remoteCountries: [],
+    });
+  }
+  return locations;
+}
+
+const COUNTRY_LIST_SEPARATORS = ['/', ' and '] as const;
+
+function countryCodeOfPart(part: string): string | null {
+  const trimmed = part.trim();
+  if (trimmed === '') return null;
+  return (/^[A-Z]{2,3}$/u.test(trimmed) ? countryOfCode(trimmed) : null) ?? countryOfName(phraseKey(trimmed));
+}
+
+/** A `/` or ` and ` separated list whose every part is a country name or code (`US / Canada`): country-only locations, never a city. */
+function parseCountryList(sub: string): ParsedLocation[] | null {
+  if (!COUNTRY_LIST_SEPARATORS.some((separator) => sub.includes(separator))) return null;
+  let parts: string[] = [sub];
+  for (const separator of COUNTRY_LIST_SEPARATORS) {
+    parts = parts.flatMap((part) => (part.includes(separator) ? part.split(separator) : [part]));
+  }
+  parts = parts.map((part) => part.trim());
+  if (parts.length < 2 || parts.some((part) => part === '')) return null;
+  const codes = parts.map(countryCodeOfPart);
+  if (codes.some((code) => code === null)) return null;
+  const locations: ParsedLocation[] = [];
+  const seen = new Set<string>();
+  for (let position = 0; position < parts.length; position += 1) {
+    const code = codes[position] as string;
+    if (seen.has(code)) continue;
+    seen.add(code);
+    locations.push({
+      raw: parts[position] as string,
+      city: null,
+      cityId: null,
+      countryCode: code,
+      admin: null,
+      remote: false,
+      workMode: null,
+      remoteRegions: [],
+      remoteCountries: [],
+    });
+  }
+  return locations;
+}
+
 /** `Austin TX`, `Washington DC` (no comma): a final capitals code that is a subdivision splits off. Only used when the whole text finds no city. */
 function splitTrailingCode(text: string, index: PlaceIndex | undefined): string[] | null {
   // Whitespace runs are collapsed first: a lazy `(.+?)\s+` over a long run of spaces would retry quadratically (fix round D10b-11).
@@ -214,8 +320,10 @@ function isAdminWord(reading: Reading): boolean {
 }
 
 /** Parses ONE sub-location. */
-export function parseSubLocation(sub: string, index: PlaceIndex | undefined): ParsedLocation {
-  const scan = scanSub(sub);
+export function parseSubLocation(sub: string, index: PlaceIndex | undefined, options?: LocationParseInput): ParsedLocation {
+  const raw = typeof sub === 'string' ? sub.trim() : '';
+  const stripped = raw === '' ? null : stripCompanyHeadquarters(raw, companyNameOf(options));
+  const scan = scanSub(stripped ?? sub);
   const remote = scan.mode === 'remote';
   const workMode = scan.mode;
   let places = [...scan.places];
@@ -315,7 +423,7 @@ export function parseSubLocation(sub: string, index: PlaceIndex | undefined): Pa
     if (statedCountry !== null && !countries.includes(statedCountry)) countries.push(statedCountry);
   }
   return {
-    raw: scan.raw,
+    raw,
     city,
     cityId,
     countryCode,
@@ -333,7 +441,7 @@ export interface ParsedLocations {
 }
 
 /** Parses the entries of a posting (see `locationEntries` in `workMode.ts`): every sub-location of every string entry, in feed order. Non-string entries are skipped. */
-export function parseLocations(entries: readonly unknown[], index: PlaceIndex | undefined): ParsedLocations {
+export function parseLocations(entries: readonly unknown[], index: PlaceIndex | undefined, options?: LocationParseInput): ParsedLocations {
   const locations: ParsedLocation[] = [];
   const rules: string[] = [];
   let seen = 0;
@@ -349,8 +457,20 @@ export function parseLocations(entries: readonly unknown[], index: PlaceIndex | 
         rules.push('limit.locations');
         return { locations, rules };
       }
+      const listed = parseStatePrefixedList(sub, index) ?? parseCountryList(sub);
+      if (listed !== null) {
+        for (const location of listed) {
+          if (seen >= MAX_SUBLOCATIONS) {
+            rules.push('limit.locations');
+            return { locations, rules };
+          }
+          seen += 1;
+          locations.push(location);
+        }
+        continue;
+      }
       seen += 1;
-      locations.push(parseSubLocation(sub, index));
+      locations.push(parseSubLocation(sub, index, options));
     }
   }
   if (entries.length > MAX_ENTRIES) rules.push('limit.locations');
