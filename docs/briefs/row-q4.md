@@ -1,0 +1,11 @@
+# Row Q4 (Builder): Companies page, the top of the "Missing a company?" card looks cut
+
+Source: the founder's capture `private/qa/founder-2026-12-29/7-companies-top.png` and the Lead's staging capture `private/shots/3-company-panel.png` (the /companies page): under the sticky search bar, the "Missing a company?" card starts flush against the bar, its top border and top padding are hidden, so it looks clipped. The sweep (`docs/reviews/qa-sweep-1.md`) did not see it on a dev build, the production build shows it.
+
+Files: `app/companies/CompaniesPageClient.tsx`, `components/product/SuggestForm/SuggestForm.tsx` (line ~77 has `jb:sticky jb:top-(--jb-header-height)`), `components/product/CoverageList/CoverageList.tsx`, `docs/design-system.md` (AC-K for the Companies top area and the sticky rules; find them with grep "Missing a company"), `styles/tokens.css` for the spacing tokens.
+
+Task: find why the card's top edge is covered (a sticky container taller than the search field, a negative margin, a missing top gap between the sticky search wrapper and the card, or the card being sticky at the same `top` as the search bar) and fix it with tokens only, so that at 1440, 1024 and 390 the card shows its full top border with the normal gap below the search bar, before and after scrolling, and the compact "Suggest a company" action still appears beside the sticky search after the card scrolls away (existing behaviour, keep it). Do not redesign the area, no new component, no new visual pattern (AC-K28).
+
+Tests: add a story state or extend an existing one if the geometry depends on props; one Playwright journey that asserts, at 1440 and 390, that the card's top border box is below the search bar's bottom edge (a bounding-box comparison with a small tolerance) at rest and after a 100 px scroll. Existing tests must still pass.
+
+Gates: lint 0 warnings, typecheck, `npm test -- --maxWorkers=2`, `check:stories`. The new Playwright spec: run ONLY that file, through `scripts/with-browser-slot.sh`, `--workers=1`, and only if `date` is before 00:40 COT; otherwise write "e2e written, not run (Shared Mac window)" in your report. Do not commit. Report files changed, counts and what you did not run.
