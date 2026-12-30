@@ -89,10 +89,7 @@ function OpenReceipt({
           className="jb:mt-(--jb-spacing-2)"
         />
       ) : null}
-      <div
-        data-receipt-line=""
-        className="jb:flex jb:min-w-0 jb:flex-1 jb:flex-wrap jb:items-center jb:gap-x-(--jb-inline-icon)"
-      >
+      <div data-receipt-line="" className="jb:min-w-0 jb:flex-1">
         {children}
       </div>
     </div>
@@ -116,16 +113,21 @@ function JobReceipt({ job }: { job: JobFacts }) {
       ? null
       : job.receipt.checkedAgeMinutes / 60;
   const checkedFallback = job.receipt.checkedFallback?.trim() ?? '';
+  const atCompany = company.hiringSystem
+    ? ` at ${company.hiringSystem}`
+    : undefined;
   if (ageHours === null) {
     return (
       <OpenReceipt>
         {checkedFallback ? (
           <>
-            <span>Open ·</span>
-            <Fuse variant="receipt" age={null} fallback={checkedFallback} />
-            {company.hiringSystem ? (
-              <span>at {company.hiringSystem}</span>
-            ) : null}
+            <span>Open ·</span>{' '}
+            <Fuse
+              variant="receipt"
+              age={null}
+              fallback={checkedFallback}
+              suffix={atCompany}
+            />
           </>
         ) : (
           <span>Open · check time not stated</span>
@@ -135,11 +137,8 @@ function JobReceipt({ job }: { job: JobFacts }) {
   }
   return (
     <OpenReceipt dot>
-      <span>Open ·</span>
-      <Fuse variant="receipt" age={ageHours} />
-      {company.hiringSystem ? (
-        <span>at {company.hiringSystem}</span>
-      ) : null}
+      <span>Open ·</span>{' '}
+      <Fuse variant="receipt" age={ageHours} suffix={atCompany} />
     </OpenReceipt>
   );
 }

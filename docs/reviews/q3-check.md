@@ -60,3 +60,25 @@ None.
 
 - `before-peek-390.png`: the bar floats under "checked 2 h ago", wider than the text and offset. `after-peek-390.png` and `after-peek-1440.png`: the bar sits on its own line, starting at the "Open ·" text left edge and level with it. J205 is visually fixed.
 - `after-header-1440.png` and `after-header-390.png`: the 24px wordmark is balanced against the mark, with nothing clipped or overflowing. `after-header-360.png` steps to 15/22px per the design system, with a 10.5px mark. Computed metrics show no overflow at 360, 390 or 1440.
+
+## Re-check after the spacing fix
+
+**Verdict: PASS. 0 must, 2 should.** Scope: the uncommitted diff (`Fuse.tsx`, `FactsBody.tsx`, their tests, `docs/design-system.md`). Run: `npm test -- --maxWorkers=2 components/product/Fuse components/product/FactsBody components/product/Peek` = 56 passed; `app/jobs`, `lib/job-page`, `JobRow`, `RolesList` = 74 passed; `npm run typecheck` clean. I did not run e2e, lint or Storybook.
+
+### Should
+
+1. **`components/product/FactsBody/FactsBody.test.tsx:121-125` (and `e2e/job-page.spec.ts:~36`): nothing guards a visual double space.** The exact `textContent` assertion does fail on any doubled space in the DOM, including a stray extra `{' '}`. It cannot see CSS spacing. Put a flex `gap` back on `[data-receipt-line]` while keeping the spaces and the test still passes, which is the original bug. The e2e check normalizes whitespace (`replace(/\s+/g, ' ')`), which would hide it as well. Add one layout assertion to `e2e/facts-body.spec.ts:114-136`: the horizontal gap between the "Open ·" box and the "checked" box is under about 8 px (one normal space). Cheap, and it carries the claim jsdom cannot.
+2. **`components/product/Fuse/Fuse.tsx:113` and `:132-142`: `className` is still dead on the receipt, and `suffix` is silently ignored on `column`.** `className` was already dead (should 4 above). `docs/design-system.md:121` documents `suffix` as receipt only, which is enough. Say in one clause that `className` has no effect on the receipt. Low priority.
+
+### Checked, by question
+
+- **(1) Column and list rows:** the `column` path is untouched. Its `inline-grid` class, `bar` as a direct child and the `text-right` text are unchanged. `suffix` is read only inside `isReceipt`. `JobRow` and `RolesList` tests pass. The only removals are the receipt-only `order-1` and `shrink-0`, which are no longer needed now that the suffix sits before the bar line in the DOM.
+- **(2) Accessible text:** the DOM order is "Open ·", a space, "checked ", "2 h ago", " at Lever", then the `aria-hidden` bar line. A reader gets "Open · checked 2 h ago at Lever" once. The bar line's `textContent` is `''` (tested), and the sizer text is CSS `::before` plus a `data-fuse-label` attribute, so neither is announced nor in the DOM text. Nothing is lost or doubled. The null-age branch gives the same text with the fallback in place of the age.
+- **(3) Closed receipt:** unchanged (`data-receipt="closed"`, `receiptClasses()`). The "check time not stated" line is unchanged. The `closed` e2e and unit expectations were not touched.
+- **(4) `suffix` documented and tested:** documented in `docs/design-system.md:121`. Tested in `Fuse.test.tsx:55-63` (text order and empty bar line) and `FactsBody.test.tsx:121-125`. The old `order-1` assertion was dropped with the class.
+- **(5) Raw `textContent` assertion:** it uses `toBe` on the exact string, so a double space, a missing space or a flex-only layout with no real spaces all fail. It does not cover CSS-level spacing (should 1).
+- **(6) Left edge (screenshots viewed):**
+  - `after-peek-1440.png` and `after-peek-390.png`: the bar starts at the "Open" text edge, right of the dot. The sentence reads "Open · checked 2 h ago at Lever" with normal spacing.
+  - `after-factsbody-1440.png` and `after-factsbody-390.png`: the same, with "at Greenhouse". The dot and the first line stay aligned, and nothing overflows.
+  - The bar is still short (about 45 px), as in should 5 of the earlier review.
+- **Principles 4 and 8:** nothing new was added, only a prop. No raw colours or px. The `Fuse` stories still apply (`suffix` is not used in them, which is fine).

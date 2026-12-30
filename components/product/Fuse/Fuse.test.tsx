@@ -46,13 +46,20 @@ describe('Fuse', () => {
     expect(line).not.toBeNull();
     expect(line.getAttribute('aria-hidden')).toBe('true');
     expect(line.className).toContain('jb:w-full');
-    // Order keeps the bar after the receipt text's trailing "at ..." span,
-    // which follows Fuse in the DOM.
-    expect(line.className).toContain('jb:order-1');
     const bar = line.querySelector('[data-fuse-bar]') as HTMLElement;
     expect(bar).not.toBeNull();
     expect(bar.getAttribute('data-fuse-label')).toBe('10 min ago');
     expect(bar.querySelector('[data-fuse-fill]')).not.toBeNull();
+  });
+
+  test('receipt suffix stays in the text run before the bar line', () => {
+    render(<Fuse variant="receipt" age={3} suffix=" at Lever" />);
+    const fuse = document.querySelector('[data-fuse="receipt"]') as HTMLElement;
+    expect(fuse.textContent).toBe('checked 3 h ago at Lever');
+    expect(fuse.querySelector('[data-fuse-text]')?.textContent).toBe(
+      'checked 3 h ago',
+    );
+    expect(fuse.querySelector('[data-fuse-bar-line]')?.textContent).toBe('');
   });
 
   test('column keeps its own grid, direct bar and no receipt line', () => {

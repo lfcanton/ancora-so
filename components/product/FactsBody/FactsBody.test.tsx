@@ -118,6 +118,12 @@ describe('FactsBody open job', () => {
     ).toBeTruthy();
   });
 
+  test('the open receipt reads as one sentence with single spaces', () => {
+    const { container } = render(<FactsBody job={MULTI_LOCATION_JOB} />);
+    const receipt = container.querySelector('[data-receipt="open"]') as HTMLElement;
+    expect(receipt.textContent).toBe('Open · checked 2 h ago at Lever');
+  });
+
   test('shows First seen when it differs from Posted, and Remote from only for remote roles', () => {
     const job = makeJobFacts({
       basics: {

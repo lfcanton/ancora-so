@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
 export const FUSE_VARIANTS = ['column', 'receipt'] as const;
 export type FuseVariant = (typeof FUSE_VARIANTS)[number];
@@ -20,6 +20,12 @@ export interface FuseProps {
    * available (SSR fallback), for example "Dec 20, 10:42 UTC". Never relative.
    */
   fallback?: string;
+  /**
+   * Receipt only: inline text that follows the age before the bar line, for
+   * example " at Lever". It stays part of the receipt sentence, so the words
+   * around the Fuse read as one inline run with ordinary spaces.
+   */
+  suffix?: ReactNode;
   className?: string;
 }
 
@@ -56,6 +62,7 @@ export function Fuse({
   age,
   variant = 'column',
   fallback = '',
+  suffix,
   className,
 }: FuseProps) {
   const hasAge = typeof age === 'number' && Number.isFinite(age);
@@ -123,13 +130,16 @@ export function Fuse({
         <span data-fuse-age="">{ageLabel}</span>
       </span>
       {isReceipt ? (
-        <span
-          data-fuse-bar-line=""
-          aria-hidden="true"
-          className="jb:order-1 jb:mt-(--jb-inline-icon) jb:flex jb:w-full jb:shrink-0 jb:items-center"
-        >
-          {bar}
-        </span>
+        <>
+          {suffix}
+          <span
+            data-fuse-bar-line=""
+            aria-hidden="true"
+            className="jb:mt-(--jb-inline-icon) jb:flex jb:w-full jb:items-center"
+          >
+            {bar}
+          </span>
+        </>
       ) : (
         bar
       )}
