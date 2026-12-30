@@ -1,0 +1,17 @@
+# Row LOC1V (Pipeline builder): prove LOC1 on a local copy, and time the rollout
+
+Runs after LOC1 is committed (the tree you start from already contains the `fields-2` rules). The REAL database is read-only for you: you make a dump and never write to it, never run `sweep`, `activate` or `ingest` against it. Every write goes to a local Postgres.
+
+Read first: `CLAUDE.md` (Shared Mac rules), `docs/reviews/nolocation-16.md`, `docs/reviews/loc1-check.md` (section Check 3), the header of `scripts/rollout.ts` (commands, the staging waiver needs `ALLOW_STAGING_ACTIVATION=1` plus `--staging-waiver "<reason>"`), `scripts/snapshot.ts`, `scripts/pg-local.mjs` and `scripts/local-url-guard.mjs`.
+
+Task:
+1. Local server: `node scripts/pg-local.mjs start` (stop it by `stop` at the end; stop only what you started).
+2. Copy: dump the real database data into the local server (`pg_dump` of the schema and data of the tables the rollout and the snapshot need; skip the big or irrelevant ones if you can: say which). Take the real URL from the git-ignored `.env.local` inside a subshell (`set -a; . ./.env.local; set +a`) and pass `DATABASE_URL_UNPOOLED` to `pg_dump` as an argument; never echo, log or write the URL or any secret to a file, and delete the dump file when done (keep it under `private/qa/loc1v/`, git-ignored). If a restore needs the repo's migrations first, use them (`db/`). Record the row counts you restored.
+3. On the local copy, before anything: `npm run --silent rollout -- status` and a snapshot build (`npm run snapshot`, `SNAPSHOT_DIR` outside the repo, e.g. `/tmp/loc1v-snap-before`) to record the BEFORE numbers: published count and `heldOut.noLocation` (expected 16 and 161 published on today's data, report what you get).
+4. Time and run the rollout on the local copy, exactly as it would run for real: `sweep`, then `validate`, then `activate --staging-waiver "LOC1V local rehearsal"` with `ALLOW_STAGING_ACTIVATION=1`. Record for each command its wall time, its JSON line (counts only) and anything that fails or warns. Use `status` at the end.
+5. Snapshot again (`/tmp/loc1v-snap-after`): record AFTER numbers. Done means `heldOut.noLocation` went from 16 to 13 (Betterment, HackerRank, SoFi published), the published count rose by 3, and nothing else changed except what is explainable (list any other count that moved, by how much, and why: cluster keys, mode changes). Print the three new postings' published location and work mode (title and city only).
+6. Also measure the window: how long would the real database be exposed to the "new or edited postings are invisible until activation" gap if the sweep took the time you measured at the real size (the copy IS the real size)? State the measured sweep time and the number of postings it touched.
+7. Rollback rehearsal on the copy: `rollback --to <previous label> --expected-active <new label>`, `status`, a snapshot, and confirm the numbers return to the BEFORE values. Record its time.
+8. Cleanup: stop the local Postgres you started (by its recorded PID via `pg-local.mjs stop`), remove the dump and the temp snapshot dirs.
+
+Do not change application code. Do not commit, do not push. Write the report to `docs/reviews/loc1v.md`: the commands (without URLs), the BEFORE, AFTER and rollback numbers in a table, timings, anything unexpected. If the dump or the restore fails for a reason you cannot resolve in a reasonable time, stop and report why instead of improvising.
