@@ -11,6 +11,8 @@ import { FactList } from './FactList';
 import { FactsBody } from './FactsBody';
 import {
   CLOSED_JOB,
+  COUNTRY_ONLY_JOB,
+  COUNTRY_ONLY_MULTI_JOB,
   FULL_JOB,
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
@@ -226,6 +228,31 @@ describe('FactsBody open job', () => {
       }
       unmount();
     }
+  });
+
+  test('country-only jobs show the country names with no Remote prefix, work mode as stated, and Open posting without loc', () => {
+    const { container, unmount } = render(<FactsBody job={COUNTRY_ONLY_JOB} />);
+    expect(screen.getByText('Lumen Health · Poland')).toBeTruthy();
+    const labels = Array.from(container.querySelectorAll('dt')).map(
+      (node) => node.textContent,
+    );
+    expect(labels).toContain('Work mode');
+    const workModeValue = Array.from(container.querySelectorAll('dt'))
+      .find((node) => node.textContent === 'Work mode')
+      ?.nextElementSibling?.textContent;
+    expect(workModeValue).toBe('Not stated');
+    expect(labels).not.toContain('Remote from');
+    expect(container.querySelector('[data-fsub]')?.textContent).toBe(
+      'Lumen Health · Poland',
+    );
+    const apply = screen.getByRole('link', { name: 'Open posting' });
+    expect(apply.getAttribute('href')).toBe('/out/p35');
+    expect(container.querySelector('[data-also]')).toBeNull();
+    unmount();
+
+    render(<FactsBody job={COUNTRY_ONLY_MULTI_JOB} />);
+    expect(screen.getByText(/United States, Canada/)).toBeTruthy();
+    expect(screen.getByText('Hybrid')).toBeTruthy();
   });
 
   test('remote-only Apply has no loc query and there is no Also-in line', () => {

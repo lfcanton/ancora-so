@@ -23,6 +23,8 @@ export interface RoleRow {
   remoteFrom: string | null;
   /** ISO alpha-2 remote-eligibility countries, sorted (C1 amendment `ca`). */
   remoteCountries: string[];
+  /** ISO alpha-2 country-only place codes, sorted (LOC2, J207 O2). */
+  placeCountries: string[];
   level: string | null;
   /** Already formatted for display, for example "€75k–90k / year". */
   salary: string | null;
@@ -177,6 +179,7 @@ export function JobRow({
       workMode: row.workMode,
       remoteFrom: row.remoteFrom,
       remoteCountries: row.remoteCountries,
+      placeCountries: row.placeCountries,
     },
     { maxCities: 2, matchedCity: matchedLocation },
   );

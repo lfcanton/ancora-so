@@ -158,6 +158,8 @@ export interface BuildReport {
     readonly remoteFromUnmapped: Readonly<Record<string, number>>;
     readonly applyUrlCanonicalised: number;
     readonly applyFallbackToUrl: number;
+    /** Published country-only postings (no city, not remote, place_countries non-empty). */
+    readonly countryOnly: number;
   };
   readonly unknownCounts: Readonly<Record<string, number>>;
   /** Bytes and SHA-256 of each generation file (`g{N}/…`), the candidate manifest included. */

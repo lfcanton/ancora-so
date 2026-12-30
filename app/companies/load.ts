@@ -73,6 +73,7 @@ function rolesByCompanyFromRows(
       workMode: row.work_mode,
       remoteFrom: row.remote_from,
       remoteCountries: row.remote_countries,
+      placeCountries: row.place_countries,
       level: row.level,
     });
   }

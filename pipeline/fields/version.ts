@@ -10,4 +10,4 @@
  * published under it, so no `classifications` row carries it. The digest entry of `rules.history.json` was rewritten ONLY for that reason. After the first commit every change needs `fields-2`.
  * D10c composes the stored version label from this one and `ROLE_RULES_VERSION` (`pipeline/classifier/version.ts`).
  */
-export const FIELD_RULES_VERSION = 'fields-1';
+export const FIELD_RULES_VERSION = 'fields-2';

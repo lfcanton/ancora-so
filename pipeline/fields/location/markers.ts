@@ -169,6 +169,41 @@ export function scanPart(part: string): PartScan {
 /** What joins the countries of a list: a slash, an ampersand or a conjunction of the nine languages. */
 const LIST_SEPARATOR = /\s*[/&]\s*|\s+(?:and|or|und|oder|et|ou|y|o|e|en|i|och|eller|oraz|lub)\s+/iu;
 
+/**
+ * A leading mode phrase followed by a connector (`Hybrid in Bangalore`): the mode phrase is the work mode and the text after the
+ * connector is still a place. A mode beside an unknown word with no connector (`Remote Sensing`, `Remote Berlin`) stays a place.
+ */
+function leadingModePrefix(text: string): { readonly mode: WorkMode; readonly rest: string } | null {
+  const matches = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+  if (matches.length < 3) return null;
+  const tokens: { readonly tok: string; readonly start: number }[] = [];
+  for (const match of matches) {
+    const start = match.index ?? 0;
+    for (const tok of wordsOf(match[0])) tokens.push({ tok, start });
+  }
+  if (tokens.length < 3 || text.slice(0, tokens[0]?.start ?? 0).trim() !== '') return null;
+  const candidates = MODE_INDEX.get(tokens[0]?.tok ?? '');
+  if (candidates === undefined) return null;
+  for (const candidate of candidates) {
+    if (tokens.length <= candidate.tokens.length + 1) continue;
+    let same = true;
+    for (let offset = 0; offset < candidate.tokens.length; offset += 1) {
+      if (tokens[offset]?.tok !== candidate.tokens[offset]) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) continue;
+    let at = candidate.tokens.length;
+    if (!FILLERS.has(tokens[at]?.tok ?? '')) continue;
+    while (at < tokens.length && FILLERS.has(tokens[at]?.tok ?? '')) at += 1;
+    if (at >= tokens.length) continue;
+    const rest = text.slice(tokens[at]?.start ?? 0).trim();
+    if (rest !== '') return { mode: candidate.mode, rest };
+  }
+  return null;
+}
+
 /** A place text without a closing qualifier (`US only` is `US`): only when it has more than one word. */
 export function stripQualifier(text: string): string {
   const words = text.trim().split(/\s+/u);
@@ -263,6 +298,14 @@ export function scanSub(sub: string): SubScan {
     } else if (scan.pure && scan.countries.length > 1) {
       for (const code of scan.countries) if (!countries.includes(code)) countries.push(code);
     } else {
+      const prefix = leadingModePrefix(segment.text);
+      if (prefix !== null) {
+        if (prefix.mode === 'remote') remote = true;
+        else if (prefix.mode === 'hybrid') hybrid = true;
+        else onsite = true;
+        places.push(stripQualifier(prefix.rest));
+        continue;
+      }
       const text = stripQualifier(segment.text);
       const words = text.split(/\s+/u);
       if (words.length >= 2 && HEADQUARTERS_TRAILING.has(phraseKey(words[words.length - 1]))) {

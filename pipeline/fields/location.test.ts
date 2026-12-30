@@ -425,6 +425,98 @@ describe('(f) markers, tails and splitting', () => {
   });
 });
 
+describe('(i) LOC1: company-HQ prefix, work-mode prefix, state-prefixed list and country list', () => {
+  test('a leading <company name> HQ - prefix is stripped only when the board company name matches', () => {
+    const [withCompany] = parseLocations(['Betterment HQ - New York City'], index, { companyName: 'Betterment' }).locations;
+    expect(withCompany).toMatchObject({ raw: 'Betterment HQ - New York City', city: 'New York City', cityId: 5128581, countryCode: 'US' });
+    const [direct] = [parseSubLocation('Betterment HQ - New York City', index, 'Betterment')];
+    expect(direct).toMatchObject({ city: 'New York City', cityId: 5128581, countryCode: 'US' });
+    for (const options of [undefined, { companyName: 'Acme' }, 'Acme'] as const) {
+      const [without] = parseLocations(['Betterment HQ - New York City'], index, options).locations;
+      expect(without).toMatchObject({ raw: 'Betterment HQ - New York City', city: 'Betterment', cityId: null, countryCode: null });
+    }
+    const viaFields = classifyFields(
+      { titleRaw: 'Designer', locationRaw: 'Betterment HQ - New York City', locationsRaw: [], workplaceRaw: null, employmentTypeRaw: null, salary: null, companyName: 'Betterment' },
+      index,
+    );
+    expect(viaFields.cityIds).toEqual([5128581]);
+    expect(viaFields.countries).toEqual(['US']);
+  });
+
+  test('a leading work-mode prefix reads the mode and resolves the place (Hybrid in Bangalore, India)', () => {
+    const [location] = parse('Hybrid in Bangalore, India');
+    expect(location).toMatchObject({ raw: 'Hybrid in Bangalore, India', city: 'Bangalore', cityId: 1277333, countryCode: 'IN', workMode: 'hybrid', remote: false });
+    // The mode travels like any other mode read from the location text: the location signal names the posting hybrid.
+    const fields = classifyFields({ titleRaw: 'Designer', locationRaw: 'Hybrid in Bangalore, India', locationsRaw: [], workplaceRaw: null, employmentTypeRaw: null, salary: null }, index);
+    expect(fields.workMode).toEqual({ value: 'hybrid', confidence: 0.85, source: 'location' });
+    expect(fields.cityIds).toEqual([1277333]);
+    expect(fields.countries).toEqual(['IN']);
+    expect(fields.remote).toEqual({ regions: [], countries: [] });
+  });
+
+  test('a state-prefixed comma list resolves each part inside its state (CA - San Francisco, WA - Seattle, NY - New York City)', () => {
+    const got = parse('CA - San Francisco, WA - Seattle, NY - New York City');
+    expect(got).toHaveLength(3);
+    expect(got.map((location) => ({ city: location.city, cityId: location.cityId, countryCode: location.countryCode, admin: location.admin }))).toEqual([
+      { city: 'San Francisco', cityId: 5391959, countryCode: 'US', admin: 'CA' },
+      { city: 'Seattle', cityId: 5809844, countryCode: 'US', admin: 'WA' },
+      { city: 'New York City', cityId: 5128581, countryCode: 'US', admin: 'NY' },
+    ]);
+  });
+
+  test('one part with a non-US state code or a city not in its state falls back to the previous parser path (no partial guess, no blank)', () => {
+    for (const entry of ['ZZ - San Francisco, WA - Seattle', 'CA - San Francisco, WA - Zzyzxville', 'CA - San Francisco, ON - Toronto']) {
+      const got = parse(entry);
+      expect(got, entry).toHaveLength(1);
+      expect(got[0], entry).toMatchObject({ raw: entry, cityId: null, countryCode: null, admin: null });
+    }
+  });
+
+  test('entries that look state-prefixed but do not fully resolve keep the HEAD parser output', () => {
+    const cases: readonly (readonly [entry: string, expected: ParsedLocation])[] = [
+      ['ON - Toronto', { raw: 'ON - Toronto', city: 'Toronto', cityId: 6167865, countryCode: 'CA', admin: null, remote: false, workMode: null, remoteRegions: [], remoteCountries: [] }],
+      ['US - Remote', { raw: 'US - Remote', city: null, cityId: null, countryCode: 'US', admin: null, remote: true, workMode: 'remote', remoteRegions: [], remoteCountries: ['US'] }],
+      ['UK - Remote', { raw: 'UK - Remote', city: null, cityId: null, countryCode: 'GB', admin: null, remote: true, workMode: 'remote', remoteRegions: [], remoteCountries: ['GB'] }],
+      ['DE - Remote', { raw: 'DE - Remote', city: null, cityId: null, countryCode: 'DE', admin: null, remote: true, workMode: 'remote', remoteRegions: [], remoteCountries: ['DE'] }],
+      ['DE - Berlin', { raw: 'DE - Berlin', city: null, cityId: null, countryCode: 'DE', admin: 'BE', remote: false, workMode: null, remoteRegions: [], remoteCountries: [] }],
+      ['US - New York', { raw: 'US - New York', city: null, cityId: null, countryCode: 'US', admin: 'NY', remote: false, workMode: null, remoteRegions: [], remoteCountries: [] }],
+    ];
+    for (const [entry, expected] of cases) {
+      expect(parse(entry), entry).toEqual([expected]);
+      const fields = classifyFields({ titleRaw: 'Product Designer', locationRaw: entry, locationsRaw: [], workplaceRaw: null, employmentTypeRaw: null, salary: null }, index);
+      expect([fields.cityIds, fields.countries, fields.workMode?.value ?? null, fields.remote], entry).toEqual([
+        expected.cityId === null ? [] : [expected.cityId],
+        expected.countryCode === null ? [] : [expected.countryCode],
+        expected.workMode,
+        { regions: [], countries: expected.remoteCountries },
+      ]);
+    }
+  });
+
+  test('a slash or " and " list whose every part is a country is country-only locations, never a city', () => {
+    for (const entry of ['US / Canada', 'US and Canada']) {
+      const got = parse(entry);
+      expect(got, entry).toHaveLength(2);
+      expect(got.map((location) => ({ city: location.city, cityId: location.cityId, countryCode: location.countryCode, remote: location.remote })), entry).toEqual([
+        { city: null, cityId: null, countryCode: 'US', remote: false },
+        { city: null, cityId: null, countryCode: 'CA', remote: false },
+      ]);
+    }
+    for (const [entry, country] of [['US', 'US'], ['United States', 'US'], ['Canada', 'CA'], ['Poland', 'PL']] as const) {
+      const got = parse(entry);
+      expect(got, entry).toHaveLength(1);
+      expect(got[0], entry).toMatchObject({ raw: entry, city: null, cityId: null, countryCode: country });
+    }
+  });
+
+  test('must stay unchanged: Barcelona, Geneva and San Francisco Bay Area are still unresolved', () => {
+    const [barcelona] = parse('Barcelona, Geneva');
+    expect(barcelona).toMatchObject({ city: 'Barcelona', cityId: null, countryCode: null });
+    const [bay] = parse('San Francisco Bay Area');
+    expect(bay).toMatchObject({ city: 'San Francisco Bay Area', cityId: null, countryCode: null });
+  });
+});
+
 describe('(g) the real entries of the samples all parse', () => {
   test('every entry gives at least one location, with a country or a deliberate none, and no invariant breaks', () => {
     let parsed = 0;

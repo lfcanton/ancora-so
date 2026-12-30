@@ -13,7 +13,7 @@ const last = <T,>(list: T[]): T => list[list.length - 1] as T;
 describe('RULES_VERSION', () => {
   test('it is the role label and the field label joined by +', () => {
     expect(RULES_VERSION).toBe(`${ROLE_RULES_VERSION}+${FIELD_RULES_VERSION}`);
-    expect(RULES_VERSION).toBe('rules-role-1+fields-1');
+    expect(RULES_VERSION).toBe('rules-role-1+fields-2');
     expect(RULES_VERSION).toMatch(/^[a-z0-9.-]+\+[a-z0-9.-]+$/);
   });
 

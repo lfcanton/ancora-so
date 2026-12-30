@@ -146,11 +146,27 @@ describe('locations (4b)', () => {
     expect(detail.locations.every((location) => !('apply_url' in location))).toBe(true);
   });
 
-  test('a country-only, an unresolved-city and a no-city posting WITHOUT a published remote work mode have no representable location: held out, counted, never guessed', () => {
-    for (const row of [cutRow({ cityIds: null, countries: ['DE'], workMode: 'hybrid' }), cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['DE'], workMode: null })]) {
+  test('LOC2a (J207 O2): a country-only posting without a remote work mode publishes with its sorted unique countries and no locations', () => {
+    const cases: [Record<string, unknown>, string[]][] = [
+      [{ cityIds: null, countries: ['PL'], workMode: null }, ['PL']],
+      [{ cityIds: null, countries: ['US', 'CA', 'US'], workMode: 'onsite' }, ['CA', 'US']],
+      [{ cityIds: null, countries: ['DE'], workMode: 'hybrid' }, ['DE']],
+    ];
+    for (const [overrides, expected] of cases) {
+      const c = ctx();
+      const { result, detail } = published(cutRow(overrides), c);
+      expect(result).toMatchObject({ locations: [], place_countries: expected });
+      expect(detail).toMatchObject({ locations: [], place_countries: expected });
+      expect(c.counts.heldOut.get('noLocation')).toBe(0);
+    }
+  });
+
+  test('a no-country posting without a published remote work mode has no representable location: held out, counted, never guessed', () => {
+    for (const row of [cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: [999_999_999], countries: null, workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['de'], workMode: null }), cutRow({ cityIds: null, countries: ['DEU'], workMode: 'hybrid' })]) {
       const c = ctx();
       expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
       expect(c.counts.heldOut.get('noLocation')).toBe(1);
+      expect(c.counts.countryOnly).toBe(0);
       expect(Object.keys(c.counts.dropped.toRecord()).filter((key) => key.includes('work_mode'))).toEqual([]); // a held-out posting leaves no count of its work mode (the early read is a scratch read)
     }
   });
@@ -170,8 +186,9 @@ describe('locations (4b)', () => {
     const { result } = published(cutRow({ cityIds: [1, AMSTERDAM], countries: ['AQ', 'NL'] }), c);
     expect(result.locations.map((location) => location.city)).toEqual(['Amsterdam']);
     expect(c.counts.dropped.get('countryNoBucket')).toBe(1);
-    expect(mapRow(cutRow({ cityIds: [1], countries: ['AQ'] }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' }); // hybrid: no place
-    expect(published(cutRow({ cityIds: [1], countries: ['AQ'], workMode: 'remote' })).result.locations).toEqual([]); // remote: published with none
+    expect(published(cutRow({ cityIds: null, countries: ['AQ'] })).result).toMatchObject({ locations: [], place_countries: ['AQ'], work_mode: 'hybrid' }); // country with no region bucket still publishes from text (LOC2)
+    expect(mapRow(cutRow({ cityIds: [1], countries: ['AQ'] }), ctx())).toEqual({ kind: 'held', reason: 'noLocation' }); // city ids present but no bucket: not country-only (M1)
+    expect(published(cutRow({ cityIds: [1], countries: ['AQ'], workMode: 'remote' })).result).toMatchObject({ locations: [], place_countries: [] }); // remote: published with none
   });
 
   test('the same city twice is one location', () => {
@@ -274,8 +291,10 @@ describe('policy and confidence (4e, C6)', () => {
 
   test('a field whose location flags are off leaves no location, so the posting is held out (a remote one is published with none)', () => {
     for (const key of ['city_ids', 'countries']) {
-      expect(mapRow(cutRow(), ctx({ fieldPolicy: { [key]: false } }))).toEqual({ kind: 'held', reason: 'noLocation' });
-      expect(published(cutRow({ workMode: 'remote' }), ctx({ fieldPolicy: { [key]: false } })).result.locations).toEqual([]);
+      const c = ctx({ fieldPolicy: { [key]: false } });
+      expect(mapRow(cutRow(), c)).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(c.counts.countryOnly).toBe(0);
+      expect(published(cutRow({ workMode: 'remote' }), ctx({ fieldPolicy: { [key]: false } })).result).toMatchObject({ locations: [], place_countries: [] });
     }
   });
 
@@ -339,6 +358,101 @@ describe('taxonomy (4j)', () => {
 
   test('the mapping is deterministic: the same row and policy give equal blobs', () => {
     expect(published(cutRow({ cityIds: [LONDON, BERLIN] }))).toEqual(published(cutRow({ cityIds: [LONDON, BERLIN] })));
+  });
+});
+
+// Row LOC2a (J207 O2, contract amendment "Country-only places"): the country-only decision, its projections and its counter.
+describe('LOC2a: country-only places', () => {
+  test('countries ["PL"] with no city publishes with place_countries ["PL"] in both blobs and no locations', () => {
+    const c = ctx();
+    const { result, detail } = published(cutRow({ cityIds: null, countries: ['PL'], workMode: null }), c);
+    expect(result).toMatchObject({ work_mode: null, locations: [], place_countries: ['PL'], remote_countries: [], remote_from: null });
+    expect(detail).toMatchObject({ work_mode: null, locations: [], place_countries: ['PL'] });
+    expect(c.counts.countryOnly).toBe(1);
+    expect(c.counts.heldOut.get('noLocation')).toBe(0);
+    expect(resultRowSchema.safeParse(result).success).toBe(true);
+    expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+  });
+
+  test('countries ["CA", "US"] (input unsorted and repeated) are sorted ascending and unique', () => {
+    const { result, detail } = published(cutRow({ cityIds: null, countries: ['US', 'CA', 'US'], workMode: 'onsite' }));
+    expect(result.place_countries).toEqual(['CA', 'US']);
+    expect(detail.place_countries).toEqual(['CA', 'US']);
+    expect(result.work_mode).toBe('onsite');
+  });
+
+  test('no countries and not remote is held as noLocation and not counted as country-only', () => {
+    for (const row of [cutRow({ cityIds: null, countries: null }), cutRow({ cityIds: null, countries: [], workMode: 'onsite' }), cutRow({ cityIds: null, countries: ['nope'], workMode: 'hybrid' })]) {
+      const c = ctx();
+      expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(c.counts.heldOut.get('noLocation')).toBe(1);
+      expect(c.counts.countryOnly).toBe(0);
+    }
+  });
+
+  test('unresolved city ids are not rescued by countries: held as noLocation', () => {
+    for (const row of [cutRow({ cityIds: [999_999_999], countries: ['DE'], workMode: 'onsite' }), cutRow({ cityIds: [999_999_999], countries: ['PL'], workMode: null })]) {
+      const c = ctx();
+      expect(mapRow(row, c)).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(c.counts.heldOut.get('noLocation')).toBe(1);
+      expect(c.counts.countryOnly).toBe(0);
+    }
+  });
+
+  test('with city ids present, city_ids off and countries on, a non-remote row is held as noLocation', () => {
+    for (const mode of ['hybrid', 'onsite', null] as const) {
+      const c = ctx({ fieldPolicy: { city_ids: false } });
+      expect(mapRow(cutRow({ cityIds: [BERLIN], countries: ['DE'], workMode: mode }), c), String(mode)).toEqual({ kind: 'held', reason: 'noLocation' });
+      expect(c.counts.heldOut.get('noLocation')).toBe(1);
+      expect(c.counts.countryOnly).toBe(0);
+    }
+  });
+
+  test('a remote row keeps W14: locations [], remote_countries as before, place_countries []', () => {
+    const c = ctx();
+    const { result, detail } = published(cutRow({ cityIds: null, countries: ['DE'], workMode: 'remote', remoteCountries: ['PT'], fieldMeta: { ...metaAll(0.9), remote_countries: { confidence: 0.9 } } }), c);
+    expect(result).toMatchObject({ work_mode: 'remote', locations: [], remote_countries: ['PT'], remote_from: 'Portugal', place_countries: [] });
+    expect(detail).toMatchObject({ work_mode: 'remote', locations: [], remote_countries: ['PT'], remote_from: 'Portugal', place_countries: [] });
+    expect(c.counts.countryOnly).toBe(0);
+    const withCity = published(cutRow({ cityIds: [BERLIN], countries: ['DE'], workMode: 'remote' }));
+    expect(withCity.result).toMatchObject({ work_mode: 'remote', locations: [{ city: 'Berlin', country: 'DE', region: 'Europe' }], place_countries: [] });
+  });
+
+  test('a row with a city never gets place_countries, even when its countries list is present', () => {
+    for (const row of [cutRow({ cityIds: [BERLIN], countries: ['DE'] }), cutRow({ cityIds: [LONDON, BERLIN], countries: ['GB', 'DE'], workMode: 'onsite' })]) {
+      const { result, detail } = published(row);
+      expect(result.locations.length).toBeGreaterThan(0);
+      expect(result.place_countries).toEqual([]);
+      expect(detail.place_countries).toEqual([]);
+    }
+  });
+
+  test('the countries field off by policy or below the confidence floor is held as noLocation', () => {
+    const off = ctx({ fieldPolicy: { countries: false } });
+    expect(mapRow(cutRow({ cityIds: null, countries: ['PL'], workMode: null }), off)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(off.counts.dropped.get('policyOff.countries')).toBe(1);
+    expect(off.counts.countryOnly).toBe(0);
+    const low = ctx();
+    const row = cutRow({ cityIds: null, countries: ['PL'], workMode: null, fieldMeta: { ...metaAll(0.9), countries: { confidence: 0.79, source: 'rule', via: 'structured', rules: [] } } });
+    expect(mapRow(row, low)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(low.counts.dropped.get('lowConfidence.countries')).toBe(1);
+    expect(low.counts.countryOnly).toBe(0);
+    const missing = ctx();
+    expect(mapRow(cutRow({ cityIds: null, countries: ['PL'], workMode: null, fieldMeta: { ...metaAll(0.9), countries: undefined } as never }), missing)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(missing.counts.dropped.get('lowConfidence.countries')).toBe(1);
+  });
+
+  test('mapped.countryOnly defaults to 0 and counts each published country-only posting, not city, remote or held rows', () => {
+    const c = ctx();
+    expect(c.counts.countryOnly).toBe(0);
+    published(cutRow({ postingId: '1', cityIds: null, countries: ['PL'], workMode: null }), c);
+    published(cutRow({ postingId: '2', cityIds: null, countries: ['CA', 'US'], workMode: 'onsite' }), c);
+    expect(c.counts.countryOnly).toBe(2);
+    published(cutRow({ postingId: '3' }), c);
+    published(cutRow({ postingId: '4', cityIds: null, countries: null, workMode: 'remote' }), c);
+    expect(mapRow(cutRow({ postingId: '5', cityIds: null, countries: null }), c)).toEqual({ kind: 'held', reason: 'noLocation' });
+    expect(mapRow(cutRow({ postingId: '6', cityIds: null, countries: ['PL'], workMode: null, applyUrl: 'http://x', url: 'mailto:a@b' }), c)).toEqual({ kind: 'held', reason: 'noApplyUrl' });
+    expect(c.counts.countryOnly).toBe(2);
   });
 });
 

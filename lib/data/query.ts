@@ -147,7 +147,8 @@ export function catalogForRows(
     countries: catalog.countries.filter((option) =>
       rows.some((row) =>
         row.locations.some((location) => location.country === option.value) ||
-        row.remote_countries.includes(option.value),
+        row.remote_countries.includes(option.value) ||
+        row.place_countries.includes(option.value),
       ),
     ),
     cities: catalog.cities.filter((option) =>
@@ -225,6 +226,14 @@ function matchesRegion(
 ): boolean {
   if (region === 'all') return true;
   if (row.locations.some((location) => location.region === region)) return true;
+  // Country-only postings match through the region of each of their countries
+  // (LOC2, J207 O2); a country with no bucket maps to `all` and matches no
+  // specific region.
+  if (
+    row.place_countries.some((code) => regionFromCountry(code) === region)
+  ) {
+    return true;
+  }
   if (row.work_mode !== 'remote') return false;
   if (
     row.remote_countries.some(
@@ -333,6 +342,9 @@ function prepareMatcher(
         filters.countries.includes(location.country),
       ) &&
       !row.remote_countries.some((country) =>
+        filters.countries.includes(country),
+      ) &&
+      !row.place_countries.some((country) =>
         filters.countries.includes(country),
       )
     ) {
@@ -655,6 +667,7 @@ export function selectRows(
   const countriesIndex = indexCardsByValue(countriesSubset, (row) => [
     ...row.locations.map((location) => location.country),
     ...row.remote_countries,
+    ...row.place_countries,
   ]);
   const citiesIndex = indexCardsByValue(citiesSubset, (row) =>
     row.locations.map((location) => location.city.toLowerCase()),

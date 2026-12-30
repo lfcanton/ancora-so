@@ -10,7 +10,7 @@ import {
   locationSummary,
   orderLocations,
 } from './JobRow';
-import { makeRoleRow, REMOTE_ONLY_ROWS, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
+import { COUNTRY_ONLY_ROWS, makeRoleRow, REMOTE_ONLY_ROWS, SAMPLE_NOW, SAMPLE_ROWS } from './fixtures';
 
 afterEach(() => {
   cleanup();
@@ -123,6 +123,27 @@ describe('JobRow', () => {
         (locationColumn.textContent?.match(/Europe/g) ?? []).length,
         text,
       ).toBe(text === 'Remote · Europe' ? 1 : 0);
+      unmount();
+    }
+  });
+
+  test('country-only rows show the country names with no Remote prefix and the stated work mode', () => {
+    const expected = [
+      ['Poland', 'Work mode not stated'],
+      ['Canada, United States', 'Hybrid'],
+    ] as const;
+    for (const [index, [place, mode]] of expected.entries()) {
+      const { container, unmount } = render(
+        <RowList in="panel">
+          <JobRow row={COUNTRY_ONLY_ROWS[index]} now={SAMPLE_NOW} />
+        </RowList>,
+      );
+      const places = container.querySelector('[data-job-location]') as HTMLElement;
+      expect(places.textContent).toBe(place);
+      expect(places.textContent).not.toContain('Remote');
+      expect(places.className.includes('jb:text-text-tertiary')).toBe(false);
+      const workMode = container.querySelector('[data-job-work-mode]') as HTMLElement;
+      expect(workMode.textContent).toBe(mode);
       unmount();
     }
   });

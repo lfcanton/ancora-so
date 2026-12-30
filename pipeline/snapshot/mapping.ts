@@ -6,7 +6,8 @@
  * Principle 1 ("nothing on screen may be false") is the rule of every branch: a value that is off by policy, below the 0.8 floor, outside its vocabulary table, or
  * not representable in the schema becomes `null` ("Not stated"), never a guess and never a pass-through. A posting that cannot be shown at all (no representable
  * place that is not a remote role, no valid apply link, a role outside the taxonomy) is HELD OUT and counted: it stays in the view, it is not published. A REMOTE
- * posting with no resolvable city is published with `locations: []` (D14c, J144 O1).
+ * posting with no resolvable city is published with `locations: []` (D14c, J144 O1). A non-remote posting with no city ids is published as country-only
+ * with `locations: []` and `place_countries` when its countries are publishable (LOC2, J207 O2).
  */
 import { REGIONS, type NamedRegion } from '../../lib/filters/index.ts';
 import { isVerifiedAhead } from '../../lib/freshness.ts';
@@ -89,6 +90,8 @@ export class MapCounts {
   readonly remoteFromUnmapped = new Tally(50);
   applyUrlCanonicalised = 0;
   applyFallbackToUrl = 0;
+  /** Published country-only postings (no city, not remote, place_countries non-empty). */
+  countryOnly = 0;
   constructor() {
     // The held-out reasons the contract names always appear, with 0.
     for (const reason of HELD_OUT_REASONS) this.heldOut.add(reason, 0);
@@ -96,8 +99,10 @@ export class MapCounts {
 }
 
 /**
- * `noLocation` (D14c): a posting with no resolvable city whose published work mode is NOT `remote` (onsite, hybrid, unknown or hidden by policy or confidence): the schema
- * refuses a role with no place and a place is never guessed. A remote posting with no city is published and is not counted here.
+ * `noLocation` (D14c, amended by LOC2/J207 O2): a posting with no resolvable city, no publishable country-only place (it has city ids, or its countries are absent,
+ * hidden or not alpha-2) and a published work mode that is NOT `remote` (onsite, hybrid, unknown or hidden by policy or confidence): the schema refuses a role with
+ * no place and a place is never guessed. A remote posting with no city is published (`locations: []`, W14) and a non-remote one with no city ids and publishable
+ * countries is published country-only (`locations: []`, `place_countries`); neither is counted here.
  */
 export const HELD_OUT_REASONS = ['noLocation', 'taxonomy', 'noApplyUrl', 'schema', 'receiptAhead'] as const;
 export type HeldOutReason = (typeof HELD_OUT_REASONS)[number];
@@ -117,6 +122,7 @@ export interface ResolvedPosting {
   readonly workMode: 'onsite' | 'hybrid' | 'remote' | null;
   readonly remoteFrom: string | null;
   readonly remoteCountries: readonly string[];
+  readonly placeCountries: readonly string[];
   readonly applyUrl: string;
   readonly locations: readonly DetailLocation[];
   readonly salary: Salary | null;
@@ -333,9 +339,21 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
   // a role with no place, which the schema refuses and principle 1 forbids guessing. The early read only DECIDES: it uses a scratch counter, so a posting that is held out
   // leaves no `policyOff`, `lowConfidence` or `unknown` count of its work mode (as before D14c) and a published one is counted once, by the real read below.
   const places = locationsOf(row, ctx);
-  if (places.length === 0 && publishedWorkMode(row, { policy: ctx.policy, counts: new MapCounts() }) !== 'remote') return held('noLocation');
+  const earlyMode = publishedWorkMode(row, { policy: ctx.policy, counts: new MapCounts() });
+  let placeCountries: string[] = [];
+  if (places.length === 0 && earlyMode !== 'remote') {
+    // LOC2 (J207 O2): country-only is only for a posting with NO city ids. With city ids present the countries may have come from the place index (not the text),
+    // so a city that cannot be published (flag off, unresolved, no region bucket) holds the posting as noLocation (M1).
+    if ((row.cityIds ?? []).length > 0) return held('noLocation');
+    const rawCountries = row.countries ?? [];
+    if (rawCountries.length === 0) return held('noLocation');
+    if (!publishable(row, 'countries', ctx)) return held('noLocation');
+    placeCountries = [...new Set(rawCountries.filter((code) => /^[A-Z]{2}$/.test(code)))].sort();
+    if (placeCountries.length === 0) return held('noLocation');
+  }
   const applyUrl = applyUrlOf(row, ctx.counts);
   if (applyUrl === null) return held('noApplyUrl');
+  if (placeCountries.length > 0) ctx.counts.countryOnly += 1;
 
   const locations: DetailLocation[] = places.map((place) => ({
     ...place,
@@ -409,6 +427,7 @@ export function resolveRow(row: CutRow, ctx: MapContext): Resolved {
       workMode: safeMode,
       remoteFrom,
       remoteCountries,
+      placeCountries,
       applyUrl,
       locations,
       salary,
@@ -456,6 +475,7 @@ export function toResultRow(posting: ResolvedPosting): ResultRow {
     work_mode: posting.workMode,
     remote_from: posting.remoteFrom,
     remote_countries: [...posting.remoteCountries],
+    place_countries: [...posting.placeCountries],
     locations: posting.locations.map(({ city, country, region }): Location => ({ city, country, region })),
     salary: posting.salary,
     salary_text: posting.salaryText,
@@ -480,6 +500,7 @@ export function toDetailBlob(posting: ResolvedPosting): DetailBlob {
     work_mode: posting.workMode,
     remote_from: posting.remoteFrom,
     remote_countries: [...posting.remoteCountries],
+    place_countries: [...posting.placeCountries],
     apply_url: posting.applyUrl,
     locations: posting.locations.map((location) => ({ ...location })),
     salary: posting.salary,

@@ -107,6 +107,19 @@ describe('the three outcomes', () => {
     expect(mapped.row.remoteRegions).toEqual(['emea']);
     expect(mapped.row.fieldMeta.remote_regions?.rules).toContain('location.remote');
   });
+
+  test('the board company name reaches the location parser (Betterment HQ - New York City)', () => {
+    const mapped = toClassification(posting({ locationRaw: 'Betterment HQ - New York City', locationsRaw: ['Betterment HQ - New York City'], workplaceRaw: null, companyName: 'Betterment' }), places);
+    expect(mapped.kind).toBe('classified');
+    if (mapped.kind !== 'classified') return;
+    expect(mapped.row.cityIds).toEqual([5128581]);
+    expect(mapped.row.countries).toEqual(['US']);
+    const without = toClassification(posting({ locationRaw: 'Betterment HQ - New York City', locationsRaw: ['Betterment HQ - New York City'], workplaceRaw: null, companyName: 'Acme' }), places);
+    expect(without.kind).toBe('classified');
+    if (without.kind !== 'classified') return;
+    expect(without.row.cityIds).toBeNull();
+    expect(without.row.countries).toBeNull();
+  });
 });
 
 describe('what the rules package returns is what the mapper writes', () => {

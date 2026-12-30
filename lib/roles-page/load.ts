@@ -48,6 +48,7 @@ function mapRow(row: ResultRowWithReceipt): {
     workMode: row.work_mode,
     remoteFrom: row.remote_from,
     remoteCountries: [...row.remote_countries],
+    placeCountries: [...row.place_countries],
     level: row.level,
     salary: row.salary_text,
     postedAt: row.posted_at,

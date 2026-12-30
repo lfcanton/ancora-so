@@ -37,6 +37,8 @@ export interface RolloutPosting {
   readonly employmentTypeRaw: string | null;
   readonly salary: FieldInput['salary'];
   readonly inputHash: string;
+  /** The board's company name, passed to the location rules for the `<company> HQ - ` prefix. */
+  readonly companyName?: string | null;
 }
 
 /** One entry of `field_meta`: which field, from where, how sure, by which rules. */
@@ -182,6 +184,7 @@ export function toClassification(posting: RolloutPosting, places: PlaceIndex): M
         workplaceRaw: posting.workplaceRaw,
         employmentTypeRaw: posting.employmentTypeRaw,
         salary: posting.salary,
+        companyName: posting.companyName ?? null,
       },
       places,
     ),

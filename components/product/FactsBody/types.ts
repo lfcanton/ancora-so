@@ -44,6 +44,8 @@ export interface JobBasics {
   remoteFrom?: string | null;
   /** ISO alpha-2 remote-eligibility countries (C1 amendment `ca`). */
   remoteCountries?: readonly string[] | null;
+  /** ISO alpha-2 country-only place codes (LOC2, J207 O2). */
+  placeCountries?: readonly string[] | null;
   /** Already formatted for display, for example "€75k–90k / year". */
   salary?: string | null;
   /** Display date, for example "Dec 18". */

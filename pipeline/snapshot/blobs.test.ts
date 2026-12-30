@@ -269,3 +269,45 @@ describe('D14c: the country catalog is the countries of the cities AND of the re
     expect(catalogForPublished(rowsOf()).countries.map((option) => option.value)).toEqual(['DE', 'NL', 'GB']);
   });
 });
+
+describe('LOC2: the country catalog includes country-only place countries', () => {
+  const countryOnly = (postingId: string, countries: string[], extra = {}) =>
+    mapped(cutRow({ postingId, boardId: postingId, cityIds: null, countries, ...extra }));
+
+  test('a country that only appears on country-only roles is an option, with its region, label and a count from the rows', () => {
+    const rows = [...rowsOf(), countryOnly('30', ['PL']), countryOnly('31', ['CA', 'US'], { workMode: 'hybrid' }), countryOnly('32', ['PL', 'DE'])];
+    const catalog = catalogForPublished(rows);
+    expect(catalog.countries.map((option) => [option.value, option.label, option.region])).toEqual([
+      ['CA', 'Canada', 'North America'],
+      ['DE', 'Germany', 'Europe'],
+      ['NL', 'Netherlands', 'Europe'],
+      ['PL', 'Poland', 'Europe'],
+      ['GB', 'United Kingdom', 'Europe'],
+      ['US', 'United States', 'North America'],
+    ]);
+    const blob = buildResultsBlob({
+      rows,
+      boardOf: new Map(rows.map((row) => [row.id, row.id === '9' || row.id === '10' ? '10' : row.id])),
+      receiptBoards: [...new Set(rows.map((row) => (row.id === '9' || row.id === '10' ? '10' : row.id)))],
+      cutAtMs: Date.parse(CUT_AT),
+    });
+    expect(Object.fromEntries(blob.facets.countries.map((option) => [option.value, option.count]))).toEqual({ CA: 1, DE: 2, GB: 1, NL: 1, PL: 2, US: 1 });
+    expect(blob.facets.regions.find((option) => option.value === 'North America')?.count).toBe(2);
+    expect(blob.facets.regions.find((option) => option.value === 'Europe')?.count).toBe(5);
+    expect(resultsBlobSchema.safeParse(blob).success).toBe(true);
+  });
+
+  test('a country-only role with a country in no region bucket is still a country option and matches no specific region', () => {
+    const rows = [...rowsOf(), countryOnly('40', ['AQ'])];
+    const catalog = catalogForPublished(rows);
+    expect(catalog.countries.find((option) => option.value === 'AQ')?.region).toBe('all');
+    const blob = buildResultsBlob({
+      rows,
+      boardOf: new Map(rows.map((row) => [row.id, row.id === '9' || row.id === '10' ? '10' : row.id])),
+      receiptBoards: [...new Set(rows.map((row) => (row.id === '9' || row.id === '10' ? '10' : row.id)))],
+      cutAtMs: Date.parse(CUT_AT),
+    });
+    expect(blob.facets.regions.find((option) => option.value === 'Europe')?.count).toBe(3);
+    expect(blob.facets.regions.find((option) => option.value === 'all')?.count).toBe(4);
+  });
+});

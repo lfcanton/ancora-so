@@ -141,6 +141,74 @@ describe('placeText (C1 amendment ca, decision 1)', () => {
     expect(placeText({ cities: [], workMode: null })).toBeNull();
   });
 
+  test('country-only roles (no city, not remote) read the country names with no prefix (LOC2)', () => {
+    expect(
+      placeText({
+        cities: [],
+        workMode: null,
+        placeCountries: ['PL'],
+      }),
+    ).toBe('Poland');
+    expect(
+      placeText({
+        cities: [],
+        workMode: 'hybrid',
+        placeCountries: ['US', 'CA'],
+      }),
+    ).toBe('United States, Canada');
+    expect(
+      placeText({
+        cities: [],
+        workMode: 'onsite',
+        placeCountries: ['DE', 'ES', 'FR', 'NL'],
+      }),
+    ).toBe('Germany, Spain, France +1');
+  });
+
+  test('country-only with an empty list has no place text', () => {
+    expect(placeText({ cities: [], workMode: null, placeCountries: [] })).toBeNull();
+    expect(placeText({ cities: [], workMode: 'onsite' })).toBeNull();
+    expect(placeText({ cities: [], workMode: 'hybrid', placeCountries: null })).toBeNull();
+  });
+
+  test('cities win over placeCountries, and remote keeps the W14 rules over placeCountries', () => {
+    expect(
+      placeText({
+        cities: ['Berlin'],
+        workMode: null,
+        placeCountries: ['PL'],
+      }),
+    ).toBe('Berlin');
+    expect(
+      placeText({
+        cities: [],
+        workMode: 'remote',
+        remoteFrom: 'Europe',
+        remoteCountries: [],
+        placeCountries: ['PL'],
+      }),
+    ).toBe('Remote · Europe');
+    expect(
+      placeText({
+        cities: [],
+        workMode: 'remote',
+        remoteFrom: null,
+        remoteCountries: ['DE', 'FR'],
+        placeCountries: ['PL'],
+      }),
+    ).toBe('Remote · Germany, France');
+  });
+
+  test('placeCountries trims, uppercases, drops duplicates and invalid codes', () => {
+    expect(
+      placeText({
+        cities: [],
+        workMode: null,
+        placeCountries: ['pl', ' PL ', 'ZZ?', 'ca'],
+      }),
+    ).toBe('Poland, Canada');
+  });
+
   test('country names follow ISO English names and unknown codes stay the code', () => {
     expect(countryDisplayName('DE')).toBe('Germany');
     expect(countryDisplayName('FR')).toBe('France');

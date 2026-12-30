@@ -12,6 +12,7 @@ import {
   healthRecordSchema,
   knownIdEntrySchema,
   manifestSchema,
+  placeCountriesSchema,
   receiptsSchema,
   resultRowSchema,
   resultsBlobSchema,
@@ -53,7 +54,9 @@ function collectRequiredPaths(
     const parentPath = path.join('.');
     for (const [key, child] of Object.entries(value)) {
       const childPath = [...path, key];
-      if (!RECORD_PREFIXES.has(parentPath)) {
+      // place_countries is optional in the read schema: snapshots published
+      // before LOC2 carry no field and read as [].
+      if (!RECORD_PREFIXES.has(parentPath) && key !== 'place_countries') {
         out.push(childPath);
       }
       collectRequiredPaths(child, childPath, out);
@@ -372,9 +375,10 @@ describe('C1 snapshot schema', () => {
     }
   });
 
-  it('rejects empty locations unless work_mode is remote, for rows and detail blobs', () => {
+  it('rejects empty locations unless work_mode is remote or place_countries is non-empty, for rows and detail blobs', () => {
     const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
     row.locations = [];
+    row.place_countries = [];
     for (const mode of ['onsite', 'hybrid', null] as const) {
       row.work_mode = mode;
       expect(resultRowSchema.safeParse(row).success, `row ${String(mode)}`).toBe(
@@ -386,6 +390,7 @@ describe('C1 snapshot schema', () => {
 
     const detail = structuredClone(FIXTURE_SOURCE.details.p1);
     detail.locations = [];
+    detail.place_countries = [];
     for (const mode of ['onsite', 'hybrid', null] as const) {
       detail.work_mode = mode;
       expect(
@@ -395,6 +400,132 @@ describe('C1 snapshot schema', () => {
     }
     detail.work_mode = 'remote';
     expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+  });
+
+  it('LOC2a: accepts a country-only posting with work_mode null, onsite or hybrid, for rows and detail blobs', () => {
+    const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+    row.locations = [];
+    row.place_countries = ['PL'];
+    const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+    detail.locations = [];
+    detail.place_countries = ['PL'];
+    for (const mode of [null, 'onsite', 'hybrid'] as const) {
+      row.work_mode = mode;
+      expect(resultRowSchema.safeParse(row).success, `row ${String(mode)}`).toBe(
+        true,
+      );
+      detail.work_mode = mode;
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${String(mode)}`,
+      ).toBe(true);
+    }
+  });
+
+  it('LOC2a: rejects place_countries together with a location or with work_mode remote, for rows and detail blobs', () => {
+    const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+    expect(row.locations.length).toBeGreaterThan(0);
+    row.place_countries = ['DE'];
+    expect(resultRowSchema.safeParse(row).success).toBe(false);
+    row.locations = [];
+    row.work_mode = 'remote';
+    expect(resultRowSchema.safeParse(row).success).toBe(false);
+    row.place_countries = [];
+    expect(resultRowSchema.safeParse(row).success).toBe(true);
+
+    const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+    expect(detail.locations.length).toBeGreaterThan(0);
+    detail.place_countries = ['DE'];
+    expect(detailBlobSchema.safeParse(detail).success).toBe(false);
+    detail.locations = [];
+    detail.work_mode = 'remote';
+    expect(detailBlobSchema.safeParse(detail).success).toBe(false);
+    detail.place_countries = [];
+    expect(detailBlobSchema.safeParse(detail).success).toBe(true);
+  });
+
+  it('LOC2a: a blob published before place_countries parses with place_countries []', () => {
+    const row = structuredClone(FIXTURE_SOURCE.results.rows[0]) as unknown as Record<
+      string,
+      unknown
+    >;
+    delete row.place_countries;
+    const parsedRow = resultRowSchema.safeParse(row);
+    expect(parsedRow.success).toBe(true);
+    if (parsedRow.success) expect(parsedRow.data.place_countries).toEqual([]);
+
+    const detail = structuredClone(FIXTURE_SOURCE.details.p1) as unknown as Record<
+      string,
+      unknown
+    >;
+    delete detail.place_countries;
+    const parsedDetail = detailBlobSchema.safeParse(detail);
+    expect(parsedDetail.success).toBe(true);
+    if (parsedDetail.success)
+      expect(parsedDetail.data.place_countries).toEqual([]);
+
+    const oldResults = structuredClone(FIXTURE_SOURCE.results) as unknown as {
+      rows: Array<Record<string, unknown>>;
+    };
+    for (const oldRow of oldResults.rows) delete oldRow.place_countries;
+    const parsedResults = resultsBlobSchema.safeParse(oldResults);
+    expect(parsedResults.success).toBe(true);
+    if (parsedResults.success)
+      expect(parsedResults.data.rows.every((item) => item.place_countries.length === 0)).toBe(
+        true,
+      );
+  });
+
+  it('LOC2a: validates place_countries: alpha-2 uppercase, sorted, deduplicated, may be empty', () => {
+    for (const good of [[], ['DE'], ['DE', 'FR'], ['AT', 'DE', 'ES', 'NL']]) {
+      expect(placeCountriesSchema.safeParse(good).success, JSON.stringify(good)).toBe(
+        true,
+      );
+      const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+      row.locations = [];
+      row.work_mode = null;
+      row.place_countries = [...good];
+      expect(resultRowSchema.safeParse(row).success, JSON.stringify(good)).toBe(
+        good.length > 0,
+      );
+      const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+      detail.locations = [];
+      detail.work_mode = null;
+      detail.place_countries = [...good];
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${JSON.stringify(good)}`,
+      ).toBe(good.length > 0);
+    }
+    for (const bad of [
+      ['de'],
+      ['DEU'],
+      ['DE', 'DE'],
+      ['FR', 'DE'],
+      ['DE', 'F'],
+      ['D1'],
+      [null],
+      ['DE', 42],
+    ]) {
+      expect(placeCountriesSchema.safeParse(bad).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+      const row = structuredClone(FIXTURE_SOURCE.results.rows[0]);
+      row.locations = [];
+      row.work_mode = null;
+      row.place_countries = bad as unknown as string[];
+      expect(resultRowSchema.safeParse(row).success, JSON.stringify(bad)).toBe(
+        false,
+      );
+      const detail = structuredClone(FIXTURE_SOURCE.details.p1);
+      detail.locations = [];
+      detail.work_mode = null;
+      detail.place_countries = bad as unknown as string[];
+      expect(
+        detailBlobSchema.safeParse(detail).success,
+        `detail ${JSON.stringify(bad)}`,
+      ).toBe(false);
+    }
   });
 
   it('validates remote_countries: alpha-2 uppercase, sorted, deduplicated, may be empty', () => {

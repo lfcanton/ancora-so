@@ -167,8 +167,10 @@ export const COUNT_UNCOVERED_SQL = `
  */
 export const LOCK_ROWS_SQL = `
   SELECT p.id::text AS id, p.title_raw, p.department_raw, p.team_raw, p.location_raw, p.locations_raw, p.workplace_raw,
-         p.employment_type_raw, p.salary, p.input_hash
+         p.employment_type_raw, p.salary, p.input_hash, co.name AS company_name
   FROM postings p
+  JOIN boards b ON b.id = p.board_id
+  JOIN companies co ON co.id = b.company_id
   WHERE p.id = ANY($1::bigint[]) AND p.lifecycle <> 'closed'
   ORDER BY p.id
   FOR SHARE OF p SKIP LOCKED`;
@@ -232,6 +234,7 @@ interface PostingRow {
   employment_type_raw: string | null;
   salary: RolloutPosting['salary'];
   input_hash: string;
+  company_name: string | null;
 }
 
 const postingOf = (row: PostingRow): RolloutPosting => ({
@@ -244,6 +247,7 @@ const postingOf = (row: PostingRow): RolloutPosting => ({
   employmentTypeRaw: row.employment_type_raw,
   salary: row.salary,
   inputHash: row.input_hash,
+  companyName: row.company_name ?? null,
 });
 
 /** The JSON the upsert reads: one object per row, the column names of the recordset. */

@@ -352,7 +352,7 @@ export async function buildGeneration(deps: BuildDeps): Promise<BuildReport> {
         knownIdsUnresolved: known.unresolved,
         tombstonesOverCap: closedOverCap,
       },
-      mapped: { remoteFromUnmapped: counts.remoteFromUnmapped.toRecord(), applyUrlCanonicalised: counts.applyUrlCanonicalised, applyFallbackToUrl: counts.applyFallbackToUrl },
+      mapped: { remoteFromUnmapped: counts.remoteFromUnmapped.toRecord(), applyUrlCanonicalised: counts.applyUrlCanonicalised, applyFallbackToUrl: counts.applyFallbackToUrl, countryOnly: counts.countryOnly },
       unknownCounts,
       files,
       perSource: Object.fromEntries([...perSource].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
