@@ -6,13 +6,16 @@
  * "Remote · <where>", where `<where>` is the posting's stated remote
  * countries (ISO country names, at most three then "+N"), else the region /
  * eligibility label of `remote_from` ("Anywhere" reads "Worldwide"), else
- * the exact words "Not stated". Never a bare "Remote" and never a guessed
- * place. Pure, no `next/*`, no clock.
+ * the exact words "Not stated". A non-remote posting with no city and
+ * non-empty `place_countries` shows those ISO country names (at most three
+ * then "+N"), with no "Remote ·" prefix (LOC2, J207 O2). Never a bare
+ * "Remote" and never a guessed place. Pure, no `next/*`, no clock.
  */
 import { REGIONS, regionLabel } from './filters';
 
 export const MAX_PLACE_CITIES = 3;
 export const MAX_REMOTE_COUNTRIES = 3;
+export const MAX_PLACE_COUNTRIES = 3;
 export const REMOTE_NOT_STATED = 'Remote · Not stated';
 
 export interface PlaceInput {
@@ -22,6 +25,8 @@ export interface PlaceInput {
   remoteFrom?: string | null;
   /** ISO 3166 alpha-2 remote-eligibility country codes. */
   remoteCountries?: readonly string[] | null;
+  /** ISO 3166 alpha-2 country-only place codes (LOC2, J207 O2). */
+  placeCountries?: readonly string[] | null;
 }
 
 export interface PlaceTextOptions {
@@ -110,10 +115,27 @@ function remoteCountriesText(
   return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
 }
 
+function placeCountriesText(
+  placeCountries: readonly string[] | null | undefined,
+): string | null {
+  const codes: string[] = [];
+  for (const raw of placeCountries ?? []) {
+    const code = raw.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code) || codes.includes(code)) continue;
+    codes.push(code);
+  }
+  if (codes.length === 0) return null;
+  const names = codes.map((code) => countryDisplayName(code));
+  const shown = names.slice(0, MAX_PLACE_COUNTRIES);
+  const extra = names.length - shown.length;
+  return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
+}
+
 /**
  * Place text for one posting. Cities win (a remote role with cities reads as
- * today); otherwise a remote role reads "Remote · <where>", and a non-remote
- * role with no city has no place text (null).
+ * today); otherwise a remote role reads "Remote · <where>", a non-remote role
+ * with no city and `place_countries` reads the country names, and any other
+ * non-remote role with no city has no place text (null).
  */
 export function placeText(
   input: PlaceInput,
@@ -126,9 +148,11 @@ export function placeText(
     const extra = cities.length - shown.length;
     return `${shown.join(', ')}${extra > 0 ? ` +${extra}` : ''}`;
   }
-  if (input.workMode !== 'remote') return null;
-  const countries = remoteCountriesText(input.remoteCountries);
-  if (countries) return `Remote · ${countries}`;
-  const region = remoteFromLabel(input.remoteFrom);
-  return region ? `Remote · ${region}` : REMOTE_NOT_STATED;
+  if (input.workMode === 'remote') {
+    const countries = remoteCountriesText(input.remoteCountries);
+    if (countries) return `Remote · ${countries}`;
+    const region = remoteFromLabel(input.remoteFrom);
+    return region ? `Remote · ${region}` : REMOTE_NOT_STATED;
+  }
+  return placeCountriesText(input.placeCountries);
 }

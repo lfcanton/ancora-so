@@ -9,7 +9,7 @@
  * does not depend on the calendar; production never sets it. W10 replaces
  * this module with the Blob snapshot reader.
  */
-import type { NamedRegion } from '../filters';
+import { regionFromCountry } from '../region';
 import {
   FIELDS,
   TAXONOMY_REVISION,
@@ -197,12 +197,6 @@ function formatSalary(salary: Salary | null): string | null {
   return `${prefix}${range} / ${salary.per}`;
 }
 
-function regionForCountry(code: string): NamedRegion {
-  if (code === 'US' || code === 'CA') return 'North America';
-  if (code === 'NZ' || code === 'AU') return 'Asia-Pacific';
-  return 'Europe';
-}
-
 function uniqueOptionDefs(values: readonly string[]): OptionDef[] {
   const seen = new Set<string>();
   const options: OptionDef[] = [];
@@ -263,13 +257,14 @@ function buildCatalog(rows: readonly ResultRow[]): FacetCatalog {
       rows.some(
         (row) =>
           row.locations.some((location) => location.country === value) ||
-          row.remote_countries.includes(value),
+          row.remote_countries.includes(value) ||
+          row.place_countries.includes(value),
       ),
     )
     .map(([value, label]) => ({
       value,
       label,
-      region: regionForCountry(value),
+      region: regionFromCountry(value),
     }));
   const industries = uniqueOptionDefs(
     [
@@ -471,6 +466,8 @@ function buildFixture(): SnapshotSource {
       work_mode: posting.mode,
       remote_from: posting.remoteFrom,
       remote_countries: remoteCountriesOf(posting),
+      // The sample rows carry no country-only places (LOC2b leaves them unchanged).
+      place_countries: [],
       locations: posting.locations.map(locationOf),
       salary,
       salary_text: formatSalary(salary),
@@ -539,6 +536,7 @@ function buildFixture(): SnapshotSource {
       work_mode: posting.mode,
       remote_from: posting.remoteFrom,
       remote_countries: remoteCountriesOf(posting),
+      place_countries: [],
       apply_url: `https://careers.${company.website}/jobs/${posting.id}`,
       locations: posting.locations.map((location) => {
         const base = locationOf(location);

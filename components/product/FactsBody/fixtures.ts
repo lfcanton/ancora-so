@@ -361,6 +361,38 @@ export const REMOTE_ONLY_NONE_JOB = makeJobFacts({
   },
 });
 
+export const COUNTRY_ONLY_JOB = makeJobFacts({
+  id: 'p35',
+  title: 'Product Designer',
+  locations: [],
+  basics: {
+    level: 'Mid',
+    workMode: null,
+    remoteFrom: null,
+    remoteCountries: [],
+    placeCountries: ['PL'],
+    salary: 'PLN 180k–220k / year',
+    posted: 'Dec 18',
+    firstSeen: 'Dec 18',
+  },
+});
+
+export const COUNTRY_ONLY_MULTI_JOB = makeJobFacts({
+  id: 'p36',
+  title: 'Senior Product Designer, Payments',
+  locations: [],
+  basics: {
+    level: 'Senior',
+    workMode: 'hybrid',
+    remoteFrom: null,
+    remoteCountries: [],
+    placeCountries: ['US', 'CA'],
+    salary: null,
+    posted: 'Dec 19',
+    firstSeen: 'Dec 19',
+  },
+});
+
 export const REMOTE_ONLY_FOUR_JOB = makeJobFacts({
   id: 'p34',
   title: 'Content Designer, Distributed',

@@ -6,6 +6,7 @@ import { Row } from '../../primitives/Row';
 import { RowList } from '../../primitives/RowList';
 import {
   CLOSED_JOB,
+  COUNTRY_ONLY_JOB,
   FULL_JOB,
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
@@ -89,6 +90,7 @@ function DemoPeek({
                           workMode: item.basics?.workMode,
                           remoteFrom: item.basics?.remoteFrom,
                           remoteCountries: item.basics?.remoteCountries,
+                          placeCountries: item.basics?.placeCountries,
                         },
                         { maxCities: 2 },
                       ) ?? ''
@@ -181,6 +183,12 @@ export const RemoteOnly = meta.story({
       jobs={[REMOTE_ONLY_COUNTRIES_JOB, REMOTE_ONLY_REGION_JOB]}
       initialIndex={0}
     />
+  ),
+});
+
+export const CountryOnly = meta.story({
+  render: () => (
+    <DemoPeek jobs={[COUNTRY_ONLY_JOB]} initialIndex={0} />
   ),
 });
 

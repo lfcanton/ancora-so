@@ -84,8 +84,8 @@ export function catalogForPublished(rows: readonly ResultRow[], taxonomy: Taxono
     rows.some((row) => row.employment === null),
   );
 
-  // A country is an option when a published row has a city in it OR lists it as a remote eligibility country (D14c; the web's `catalogForRows` and fixture do the same).
-  const countryCodes = [...new Set(rows.flatMap((row) => [...row.locations.map((location) => location.country), ...row.remote_countries]))].sort(compareText);
+  // A country is an option when a published row has a city in it, lists it as a remote eligibility country (D14c) or names it as a country-only place (LOC2); the web's `catalogForRows` and fixture do the same.
+  const countryCodes = [...new Set(rows.flatMap((row) => [...row.locations.map((location) => location.country), ...row.remote_countries, ...row.place_countries]))].sort(compareText);
   const countries: CountryOptionDef[] = countryCodes
     .map((code) => ({ value: code, label: countryName(code) ?? code, region: regionFromCountry(code) }))
     .sort((a, b) => compareText(a.label, b.label) || compareText(a.value, b.value));

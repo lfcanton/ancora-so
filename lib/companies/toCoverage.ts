@@ -51,6 +51,7 @@ export interface CoverageRoleInput {
   workMode?: string | null;
   remoteFrom?: string | null;
   remoteCountries?: readonly string[] | null;
+  placeCountries?: readonly string[] | null;
   level?: string | null;
 }
 
@@ -301,6 +302,7 @@ function toCompanyRole(role: CoverageRoleInput): CompanyRole {
       workMode: role.workMode,
       remoteFrom: role.remoteFrom,
       remoteCountries: role.remoteCountries,
+      placeCountries: role.placeCountries,
     },
     { maxCities: 2 },
   );

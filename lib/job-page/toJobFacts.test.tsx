@@ -48,6 +48,7 @@ describe('toJobFacts', () => {
       workMode: 'hybrid',
       remoteFrom: null,
       remoteCountries: [],
+      placeCountries: [],
       salary: '€75k–90k / year',
       posted: 'Dec 18',
       firstSeen: 'Dec 18',
@@ -292,6 +293,44 @@ describe('toJobFacts', () => {
     expect(p32.basics?.remoteFrom).toBe('Europe');
     render(<FactsBody job={p32} />);
     expect(screen.getByText('Quillstack · Remote · Europe')).toBeTruthy();
+  });
+
+  test('a country-only posting maps place_countries, shows the country names and links Apply without loc', () => {
+    const payload = okPayload(getJob('p1', { now: FIXTURE_NOW }));
+    const countryOnly = toJobFacts({
+      ...payload,
+      job: {
+        ...payload.job,
+        locations: [],
+        work_mode: 'hybrid',
+        remote_from: null,
+        remote_countries: [],
+        place_countries: ['PL'],
+      },
+    });
+    expect(countryOnly.locations).toEqual([]);
+    expect(countryOnly.basics?.placeCountries).toEqual(['PL']);
+    expect(countryOnly.basics?.workMode).toBe('hybrid');
+    const { container } = render(<FactsBody job={countryOnly} />);
+    expect(screen.getByText('Lumen Health · Poland')).toBeTruthy();
+    const apply = screen.getByRole('link', { name: 'Open posting' });
+    expect(apply.getAttribute('href')).toBe('/out/p1');
+    expect(container.querySelector('[data-also]')).toBeNull();
+    expect(container.querySelector('[data-fsub]')?.textContent).not.toContain('Remote');
+
+    const multi = toJobFacts({
+      ...payload,
+      job: {
+        ...payload.job,
+        locations: [],
+        work_mode: null,
+        remote_from: null,
+        remote_countries: [],
+        place_countries: ['CA', 'US'],
+      },
+    });
+    render(<FactsBody job={multi} />);
+    expect(screen.getByText('Lumen Health · Canada, United States')).toBeTruthy();
   });
 
   test('missing company drops "at …" from the tab title and description (W4a-6)', () => {

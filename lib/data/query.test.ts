@@ -60,6 +60,7 @@ interface MemberSpec {
   work_mode?: ResultRow['work_mode'];
   remote_from?: string | null;
   remote_countries?: string[];
+  place_countries?: string[];
   level?: string | null;
   salary?: ResultRow['salary'];
   employment?: string | null;
@@ -101,6 +102,15 @@ function buildTestCatalog(
       });
     }
     for (const code of row.remote_countries) {
+      if (seenCountries.has(code)) continue;
+      seenCountries.add(code);
+      countries.push({
+        value: code,
+        label: code,
+        region: regionFromCountry(code),
+      });
+    }
+    for (const code of row.place_countries) {
       if (seenCountries.has(code)) continue;
       seenCountries.add(code);
       countries.push({
@@ -159,6 +169,7 @@ function buildTestSource(
       work_mode: spec.work_mode === undefined ? 'hybrid' : spec.work_mode,
       remote_from: spec.remote_from ?? null,
       remote_countries: spec.remote_countries ?? [],
+      place_countries: spec.place_countries ?? [],
       locations: spec.locations ?? BERLIN,
       salary: spec.salary ?? null,
       salary_text: null,
@@ -233,6 +244,7 @@ function buildTestSource(
       work_mode: row.work_mode,
       remote_from: row.remote_from,
       remote_countries: [...row.remote_countries],
+      place_countries: [...row.place_countries],
       apply_url: `https://careers.${slug}.example/jobs/${row.id}`,
       locations: row.locations.map((location, index) => ({
         ...location,
@@ -822,5 +834,136 @@ describe('remote-only postings: country filter, remote-open-to, facets and sort 
     const text = expectOk(getResults({ q: 'not stated' }, options));
     expect(text.rows.map((row) => row.id)).toEqual(['r-none']);
     expect(facetOption(all.facets.cities, 'Berlin')?.count).toBe(1);
+  });
+});
+
+describe('country-only postings: country filter, region filter and facets (LOC2, J207 O2)', () => {
+  const specs: MemberSpec[] = [
+    {
+      id: 'c-poland',
+      card_id: 'card-c1',
+      role: 'product',
+      title: 'Product Designer, Poland',
+      work_mode: null,
+      locations: [],
+      place_countries: ['PL'],
+    },
+    {
+      id: 'c-us-canada',
+      card_id: 'card-c2',
+      role: 'product',
+      title: 'Designer, US or Canada',
+      work_mode: 'hybrid',
+      locations: [],
+      place_countries: ['CA', 'US'],
+    },
+    {
+      id: 'c-two-members',
+      card_id: 'card-c3',
+      role: 'uxui',
+      title: 'Designer, Europe',
+      work_mode: null,
+      locations: [],
+      place_countries: ['DE', 'PL'],
+    },
+    {
+      id: 'c-two-members',
+      card_id: 'card-c3',
+      role: 'uxui',
+      title: 'Designer, Europe',
+      work_mode: null,
+      locations: [],
+      place_countries: ['DE', 'PL'],
+    },
+    {
+      id: 'c-city',
+      card_id: 'card-c4',
+      role: 'uxui',
+      title: 'Berlin hybrid role',
+      work_mode: 'hybrid',
+      locations: BERLIN,
+    },
+  ];
+  // Two distinct members in one card: the facet must count the card once.
+  const uniqueSpecs = specs.filter(
+    (spec, index) => specs.findIndex((item) => item.id === spec.id) === index,
+  );
+  const distinctMembers = [
+    ...uniqueSpecs,
+    { ...specs[2], id: 'c-two-members-b', card_id: 'card-c3' },
+  ];
+  const source = buildTestSource(THREE_FIELD_TAXONOMY, distinctMembers);
+  const options = {
+    now: NOW_ISO,
+    source,
+    taxonomy: THREE_FIELD_TAXONOMY,
+  };
+
+  test('the country filter matches locations[].country, remote_countries and place_countries; the facet includes country-only options and counts each card once', () => {
+    const poland = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), countries: ['PL'] } },
+        options,
+      ),
+    );
+    expect(poland.rows.map((row) => row.id).sort()).toEqual([
+      'c-poland',
+      'c-two-members',
+    ]);
+    const canada = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), countries: ['CA'] } },
+        options,
+      ),
+    );
+    expect(canada.rows.map((row) => row.id)).toEqual(['c-us-canada']);
+
+    const all = expectOk(getResults({}, options));
+    expect(facetCount(all.facets.countries, 'PL')).toBe(2);
+    expect(facetCount(all.facets.countries, 'DE')).toBe(2);
+    expect(facetCount(all.facets.countries, 'CA')).toBe(1);
+    expect(facetCount(all.facets.countries, 'US')).toBe(1);
+    expect(all.facets.countries.map((option) => option.value)).toEqual(
+      expect.arrayContaining(['CA', 'DE', 'PL', 'US']),
+    );
+    // The country facet list is restricted to countries present in rows.
+    expect(facetOption(all.facets.countries, 'FR')).toBeUndefined();
+  });
+
+  test('the region filter matches a country-only role through the region of each of its countries', () => {
+    const northAmerica = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), region: 'North America' } },
+        options,
+      ),
+    );
+    expect(northAmerica.rows.map((row) => row.id)).toEqual(['c-us-canada']);
+
+    const europe = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), region: 'Europe' } },
+        options,
+      ),
+    );
+    expect(europe.rows.map((row) => row.id).sort()).toEqual([
+      'c-city',
+      'c-poland',
+      'c-two-members',
+    ]);
+    expect(facetCount(europe.facets.regions, 'North America')).toBe(1);
+    expect(facetCount(europe.facets.regions, 'Europe')).toBe(3);
+  });
+
+  test('the city facet is untouched by country-only rows', () => {
+    const all = expectOk(getResults({}, options));
+    expect(facetOption(all.facets.cities, 'Berlin')?.count).toBe(1);
+    expect(all.facets.cities.map((option) => option.value)).toEqual(['Berlin']);
+    const cities = expectOk(
+      getResults(
+        { filters: { ...allRolesFilters(), cities: ['Berlin'] } },
+        options,
+      ),
+    );
+    expect(cities.rows.map((row) => row.id)).toEqual(['c-city']);
   });
 });

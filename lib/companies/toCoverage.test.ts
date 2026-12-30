@@ -356,6 +356,33 @@ describe('toCoverage fixture mapping and roles', () => {
       subtitle: 'Berlin · Senior',
     });
     expect(many.roles?.[0].href).toBe('/jobs/p1-designer-1');
+
+    const countryOnly = toCoverageCompany(
+      company({
+        open_roles: 2,
+        roles: [
+          {
+            id: 'c1',
+            title: 'Designer, Poland',
+            locations: [],
+            workMode: null,
+            placeCountries: ['PL'],
+            level: 'Mid',
+          },
+          {
+            id: 'c2',
+            title: 'Designer, North America',
+            locations: [],
+            workMode: 'hybrid',
+            placeCountries: ['US', 'CA'],
+            level: 'Senior',
+          },
+        ],
+      }),
+      { now: '2026-12-20T13:00:00.000Z' },
+    );
+    expect(countryOnly.roles?.[0].subtitle).toBe('Poland · Mid');
+    expect(countryOnly.roles?.[1].subtitle).toBe('United States, Canada · Senior');
   });
 
   test('the Roles page search query for each fixture company name lists exactly that company’s visible roles for any visitor region', () => {

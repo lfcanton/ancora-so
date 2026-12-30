@@ -111,6 +111,7 @@ describe('loadResults', () => {
       workMode: rawRow.work_mode,
       remoteFrom: rawRow.remote_from,
       remoteCountries: rawRow.remote_countries,
+      placeCountries: rawRow.place_countries,
       level: rawRow.level,
       salary: rawRow.salary_text,
       postedAt: rawRow.posted_at,

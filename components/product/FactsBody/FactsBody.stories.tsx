@@ -3,6 +3,8 @@ import preview from '../../../.storybook/preview';
 import { FactsBody } from './FactsBody';
 import {
   CLOSED_JOB,
+  COUNTRY_ONLY_JOB,
+  COUNTRY_ONLY_MULTI_JOB,
   FULL_JOB,
   LONG_TITLE_JOB,
   MULTI_LOCATION_JOB,
@@ -112,6 +114,22 @@ export const MultiLocationMatchedFirst = meta.story({
   render: () => (
     <PageFrame>
       <FactsBody job={MULTI_LOCATION_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const CountryOnly = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={COUNTRY_ONLY_JOB} />
+    </PageFrame>
+  ),
+});
+
+export const CountryOnlyMultiple = meta.story({
+  render: () => (
+    <PageFrame>
+      <FactsBody job={COUNTRY_ONLY_MULTI_JOB} />
     </PageFrame>
   ),
 });

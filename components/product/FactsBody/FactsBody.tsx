@@ -51,6 +51,7 @@ function placesSummary(job: JobFacts): string | null {
       workMode: job.basics?.workMode,
       remoteFrom: job.basics?.remoteFrom,
       remoteCountries: job.basics?.remoteCountries,
+      placeCountries: job.basics?.placeCountries,
     },
     { maxCities: 3, matchedCity: matched?.city ?? null },
   );

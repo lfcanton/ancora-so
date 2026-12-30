@@ -43,6 +43,7 @@ export interface RoleRow {
   workMode: WorkMode | null;
   remoteFrom: string | null;
   remoteCountries: string[];
+  placeCountries: string[];
   level: string | null;
   salary: string | null;
   postedAt: string | null;
