@@ -65,21 +65,46 @@ export function Fuse({
     ? Math.min(Math.max(age as number, 0) / HOURS_TO_FULL_BAR, 1)
     : 0;
   const fillStyle = { '--jb-fuse-ratio': String(ratio) } as CSSProperties;
+  const isReceipt = variant === 'receipt';
 
   // The receipt has no column header, so it keeps the visible "checked"
   // prefix. The column layout relies on JobRow's one sr-only "Checked: "
   // prefix, so a screen reader hears "Checked: 5 h ago" once, not twice.
-  const prefix =
-    variant === 'receipt' ? (
-      <span data-fuse-prefix="">checked </span>
-    ) : null;
+  const prefix = isReceipt ? (
+    <span data-fuse-prefix="">checked </span>
+  ) : null;
+
+  const bar = (
+    <span
+      data-fuse-bar=""
+      data-fuse-label={isReceipt ? ageLabel : undefined}
+      aria-hidden="true"
+      className={[
+        'jb:block jb:h-[calc(var(--jb-spacing-6)/2)] jb:overflow-hidden jb:rounded-pill jb:bg-surface-well',
+        isReceipt ? '' : 'jb:w-full',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <span
+        data-fuse-fill=""
+        style={fillStyle}
+        className={[
+          'jb:block jb:h-full jb:rounded-pill jb:w-[calc(var(--jb-fuse-ratio,0)*100%)]',
+          FILL_TONE_CLASSES[tone],
+        ].join(' ')}
+      />
+    </span>
+  );
 
   return (
     <span
       data-fuse={variant}
       data-fuse-tone={tone}
       className={[
-        'jb:inline-grid jb:w-max jb:justify-items-stretch jb:gap-(--jb-inline-icon)',
+        isReceipt
+          ? 'jb:contents'
+          : 'jb:inline-grid jb:w-max jb:justify-items-stretch jb:gap-(--jb-inline-icon)',
         'jb:text-button-label jb:tabular-nums',
         className,
       ]
@@ -90,27 +115,24 @@ export function Fuse({
         data-fuse-text=""
         className={[
           'jb:whitespace-nowrap',
-          variant === 'column' ? 'jb:text-right' : 'jb:text-left',
+          isReceipt ? 'jb:text-left' : 'jb:text-right',
           TEXT_TONE_CLASSES[tone],
         ].join(' ')}
       >
         {prefix}
         <span data-fuse-age="">{ageLabel}</span>
       </span>
-      <span
-        data-fuse-bar=""
-        aria-hidden="true"
-        className="jb:block jb:h-[calc(var(--jb-spacing-6)/2)] jb:w-full jb:overflow-hidden jb:rounded-pill jb:bg-surface-well"
-      >
+      {isReceipt ? (
         <span
-          data-fuse-fill=""
-          style={fillStyle}
-          className={[
-            'jb:block jb:h-full jb:rounded-pill jb:w-[calc(var(--jb-fuse-ratio,0)*100%)]',
-            FILL_TONE_CLASSES[tone],
-          ].join(' ')}
-        />
-      </span>
+          data-fuse-bar-line=""
+          aria-hidden="true"
+          className="jb:order-1 jb:mt-(--jb-inline-icon) jb:flex jb:w-full jb:shrink-0 jb:items-center"
+        >
+          {bar}
+        </span>
+      ) : (
+        bar
+      )}
     </span>
   );
 }

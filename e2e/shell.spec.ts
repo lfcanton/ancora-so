@@ -441,7 +441,7 @@ test.describe('SiteHeader', () => {
         await page.evaluate(() => document.fonts.ready);
         await expect
           .poll(() =>
-            page.evaluate(() => document.fonts.check('700 28px Montserrat')),
+            page.evaluate(() => document.fonts.check('700 24px Montserrat')),
           )
           .toBe(true);
         const metrics = await page.evaluate(() => {
@@ -496,8 +496,8 @@ test.describe('SiteHeader', () => {
         expect(metrics.ariaHidden).toBe('true');
         expect(metrics.fontFamily).toContain('Montserrat');
         expect(metrics.fontWeight).toBe('700');
-        expect(metrics.fontSize).toBe('28px');
-        expect(metrics.letterSpacing).toBe('-0.28px');
+        expect(metrics.fontSize).toBe('24px');
+        expect(metrics.letterSpacing).toBe('-0.24px');
         expect(Math.abs(metrics.markHeight - capHeight)).toBeLessThan(0.1);
         expect(metrics.markWidth).toBeCloseTo(metrics.markHeight, 1);
         expect(metrics.linkHeight).toBeGreaterThanOrEqual(metrics.markHeight);

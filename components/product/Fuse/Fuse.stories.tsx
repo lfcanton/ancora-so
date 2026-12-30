@@ -11,7 +11,8 @@ const SHELL =
 const PANEL =
   'jb:inline-flex jb:flex-col jb:items-end jb:gap-16 jb:rounded-card jb:bg-surface-panel jb:p-16 jb:ring-1 jb:ring-border-hairline';
 const RECEIPT_PANEL =
-  'jb:inline-flex jb:flex-col jb:items-start jb:gap-16 jb:rounded-card jb:bg-surface-panel jb:p-16 jb:ring-1 jb:ring-border-hairline';
+  'jb:block jb:rounded-card jb:bg-surface-panel jb:p-16 jb:ring-1 jb:ring-border-hairline';
+const RECEIPT_STACK = 'jb:inline-flex jb:flex-col jb:items-start jb:gap-16';
 
 export const TenMinutes = meta.story({
   render: () => (
@@ -67,10 +68,16 @@ export const ColumnAndReceipt = meta.story({
           <Fuse age={3} />
           <Fuse age={7} />
         </div>
-        <div className={RECEIPT_PANEL}>
-          <Fuse variant="receipt" age={10 / 60} />
-          <Fuse variant="receipt" age={3} />
-          <Fuse variant="receipt" age={7} />
+        <div className={RECEIPT_STACK}>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={10 / 60} />
+          </div>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={3} />
+          </div>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={7} />
+          </div>
         </div>
       </div>
     </div>
@@ -88,10 +95,16 @@ export const Dark = meta.story({
           <Fuse age={7} />
           <Fuse age={null} fallback="Dec 20, 10:42 UTC" />
         </div>
-        <div className={RECEIPT_PANEL}>
-          <Fuse variant="receipt" age={10 / 60} />
-          <Fuse variant="receipt" age={3} />
-          <Fuse variant="receipt" age={7} />
+        <div className={RECEIPT_STACK}>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={10 / 60} />
+          </div>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={3} />
+          </div>
+          <div className={RECEIPT_PANEL}>
+            <Fuse variant="receipt" age={7} />
+          </div>
         </div>
       </div>
     </div>

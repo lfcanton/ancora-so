@@ -64,6 +64,41 @@ function receiptClasses(): string {
   ].join(' ');
 }
 
+// J205 O2: the open receipt keeps its dot in a leading column so the text
+// line and the Fuse bar underneath it share the same left edge.
+function OpenReceipt({
+  children,
+  dot = false,
+}: {
+  children: ReactNode;
+  dot?: boolean;
+}) {
+  return (
+    <div
+      data-receipt="open"
+      className={[
+        'jb:mt-(--jb-stack-related) jb:flex jb:items-start',
+        'jb:gap-(--jb-inline-icon) jb:text-button-label jb:text-text-secondary',
+      ].join(' ')}
+    >
+      {dot ? (
+        <Mark
+          of="status"
+          status="fresh"
+          size={16}
+          className="jb:mt-(--jb-spacing-2)"
+        />
+      ) : null}
+      <div
+        data-receipt-line=""
+        className="jb:flex jb:min-w-0 jb:flex-1 jb:flex-wrap jb:items-center jb:gap-x-(--jb-inline-icon)"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function JobReceipt({ job }: { job: JobFacts }) {
   const company = job.company;
   if (job.closed) {
@@ -83,7 +118,7 @@ function JobReceipt({ job }: { job: JobFacts }) {
   const checkedFallback = job.receipt.checkedFallback?.trim() ?? '';
   if (ageHours === null) {
     return (
-      <div data-receipt="open" className={receiptClasses()}>
+      <OpenReceipt>
         {checkedFallback ? (
           <>
             <span>Open ·</span>
@@ -95,18 +130,17 @@ function JobReceipt({ job }: { job: JobFacts }) {
         ) : (
           <span>Open · check time not stated</span>
         )}
-      </div>
+      </OpenReceipt>
     );
   }
   return (
-    <div data-receipt="open" className={receiptClasses()}>
-      <Mark of="status" status="fresh" size={16} />
+    <OpenReceipt dot>
       <span>Open ·</span>
       <Fuse variant="receipt" age={ageHours} />
       {company.hiringSystem ? (
         <span>at {company.hiringSystem}</span>
       ) : null}
-    </div>
+    </OpenReceipt>
   );
 }
 

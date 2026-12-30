@@ -60,6 +60,24 @@ describe('FactsBody open job', () => {
     expect(receipt.textContent).toContain('Open ·');
     expect(receipt.textContent).toContain('checked 2 h ago');
     expect(receipt.textContent).toContain('at Greenhouse');
+    // J205 O2: the dot is its own leading column; the receipt text line holds
+    // the Fuse text and the bar sits on its own line under that text.
+    const dot = receipt.querySelector('[data-mark=""]') as HTMLElement;
+    const line = receipt.querySelector('[data-receipt-line]') as HTMLElement;
+    expect(dot).not.toBeNull();
+    expect(line).not.toBeNull();
+    expect(dot.nextElementSibling).toBe(line);
+    const fuse = line.querySelector('[data-fuse="receipt"]') as HTMLElement;
+    expect(fuse).not.toBeNull();
+    const fuseLine = fuse.querySelector('[data-fuse-bar-line]') as HTMLElement;
+    expect(fuseLine).not.toBeNull();
+    expect(line.contains(fuseLine)).toBe(true);
+    expect(
+      fuseLine.querySelector('[data-fuse-bar]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    expect(fuse.querySelector('[data-fuse-text]')?.textContent).toBe(
+      'checked 2 h ago',
+    );
 
     expect(
       screen.getByText(
@@ -411,6 +429,8 @@ describe('ActionsRow and ReportClosed', () => {
     expect(receipt.textContent).not.toContain('time not stated');
     expect(receipt.textContent).not.toContain('ago');
     expect(receipt.querySelector('[data-mark-status="fresh"]')).toBeNull();
+    expect(receipt.querySelector('[data-fuse="receipt"]')).not.toBeNull();
+    expect(receipt.querySelector('[data-mark=""]')).toBeNull();
     cleanup();
 
     const withoutFallback = render(

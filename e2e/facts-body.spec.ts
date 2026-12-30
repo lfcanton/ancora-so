@@ -122,6 +122,18 @@ for (const viewport of [
     await expect(receipt).toContainText('Open ·');
     await expect(receipt).toContainText('checked 2 h ago');
     await expect(receipt).toContainText('at Greenhouse');
+    // J205 O2: the freshness bar sits on its own line under the receipt text
+    // and starts at the same left edge as that text (after the status dot).
+    const receiptText = receipt.getByText('Open ·', { exact: true });
+    const receiptTextBox = (await receiptText.boundingBox())!;
+    const receiptBar = receipt.locator('[data-fuse-bar]');
+    const receiptBarBox = (await receiptBar.boundingBox())!;
+    expect(Math.abs(receiptBarBox.x - receiptTextBox.x)).toBeLessThan(1);
+    expect(receiptBarBox.y).toBeGreaterThanOrEqual(
+      receiptTextBox.y + receiptTextBox.height + 4,
+    );
+    expect(Math.round(receiptBarBox.height)).toBe(3);
+    expect(receiptBarBox.width).toBeGreaterThan(20);
 
     const primary = page.getByRole('link', { name: 'Open posting' });
     const primaryStyle = await boxAndStyle(primary);

@@ -32,11 +32,39 @@ describe('Fuse', () => {
     expect(bar.querySelector('[data-fuse-fill]')).not.toBeNull();
   });
 
-  test('receipt carries its meaning with the checked wording', () => {
+  test('receipt carries its meaning with the checked wording and puts the bar on its own line', () => {
     render(<Fuse variant="receipt" age={10 / 60} />);
     const fuse = document.querySelector('[data-fuse="receipt"]') as HTMLElement;
     expect(fuse.getAttribute('data-fuse-tone')).toBe('best');
     expect(fuse.textContent).toBe('checked 10 min ago');
+    // J205 O2: the outer box is flattened so the receipt text stays inline,
+    // and the bar sits in its own full-width line under the receipt text.
+    expect(fuse.className).toContain('jb:contents');
+    const text = fuse.querySelector('[data-fuse-text]') as HTMLElement;
+    expect(text.textContent).toBe('checked 10 min ago');
+    const line = fuse.querySelector('[data-fuse-bar-line]') as HTMLElement;
+    expect(line).not.toBeNull();
+    expect(line.getAttribute('aria-hidden')).toBe('true');
+    expect(line.className).toContain('jb:w-full');
+    // Order keeps the bar after the receipt text's trailing "at ..." span,
+    // which follows Fuse in the DOM.
+    expect(line.className).toContain('jb:order-1');
+    const bar = line.querySelector('[data-fuse-bar]') as HTMLElement;
+    expect(bar).not.toBeNull();
+    expect(bar.getAttribute('data-fuse-label')).toBe('10 min ago');
+    expect(bar.querySelector('[data-fuse-fill]')).not.toBeNull();
+  });
+
+  test('column keeps its own grid, direct bar and no receipt line', () => {
+    render(<Fuse age={3} />);
+    const fuse = document.querySelector('[data-fuse="column"]') as HTMLElement;
+    expect(fuse.className).toContain('jb:inline-grid');
+    expect(fuse.className).not.toContain('jb:contents');
+    expect(fuse.querySelector('[data-fuse-bar-line]')).toBeNull();
+    const bar = fuse.querySelector('[data-fuse-bar]') as HTMLElement;
+    expect(bar.parentElement).toBe(fuse);
+    expect(bar.className).toContain('jb:w-full');
+    expect(bar.hasAttribute('data-fuse-label')).toBe(false);
   });
 
   test('7 h turns late; the bar fill ratio is capped at 8 hours', () => {

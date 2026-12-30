@@ -103,7 +103,7 @@
   --text-page-title: 24px;
   --text-page-title--line-height: 32px;
   /* Brand lockup (J94): small nav lockup, Montserrat 700 cap-height ≈ 0.70 em. */
-  --text-brand: 28px;
+  --text-brand: var(--jb-text-page-title);
   --text-brand--line-height: 20px;
   --brand-mark-height: 0.7em;
   /* TODO: --text-display and --text-doc-* are reserved in §0.2. */

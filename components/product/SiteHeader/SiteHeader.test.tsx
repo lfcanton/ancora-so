@@ -73,6 +73,7 @@ describe('SiteHeader', () => {
     expect(wordmark?.textContent).toBe('ancora');
     expect(name.className).toContain('jb:font-brand');
     expect(name.className).toContain('jb:font-bold');
+    expect(name.className).toContain('jb:text-brand');
     expect(name.className).toContain('jb:tracking-brand');
     expect(name.className).toContain('jb:text-text-primary');
   });

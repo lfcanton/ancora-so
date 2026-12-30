@@ -119,11 +119,17 @@ export function RolesList({
           : node.getBoundingClientRect();
       if (rect.width > widest) widest = rect.width;
     }
-    if (widest > 0) {
-      root.style.setProperty('--jb-fuse-width', `${widest.toFixed(2)}px`);
-    } else {
-      root.style.removeProperty('--jb-fuse-width');
-    }
+    const publish = (target: HTMLElement) => {
+      if (widest > 0) {
+        target.style.setProperty('--jb-fuse-width', `${widest.toFixed(2)}px`);
+      } else {
+        target.style.removeProperty('--jb-fuse-width');
+      }
+    };
+    publish(root);
+    // The peek lives in AppShell next to the list, not inside its container,
+    // so publish the measured bar width on the root too (J205 O2).
+    publish(document.documentElement);
   }, []);
 
   // J67/AC-K4: every Checked bar takes the width of the widest "{age} ago"
@@ -149,6 +155,9 @@ export function RolesList({
     return () => {
       live = false;
       observer?.disconnect();
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.removeProperty('--jb-fuse-width');
+      }
     };
   }, [rows, effectiveStatus, measureFuseWidth]);
 

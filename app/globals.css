@@ -269,6 +269,26 @@
   width: var(--jb-fuse-width, max-content);
 }
 
+/* Receipt freshness (J205 O2): the receipt text stays in its line and the bar
+   takes its own line below, aligned with the receipt text. Its width is the
+   list's measured column width when the list is on the page; without a list
+   (direct job page, stories) it falls back to max-content of the age label,
+   the same fallback the column uses. The hidden pseudo element is the label
+   sizer so max-content has the label's width without adding visible text. */
+[data-fuse='receipt'] [data-fuse-bar] {
+  width: var(--jb-fuse-width, max-content);
+}
+
+[data-fuse='receipt'] [data-fuse-bar]::before {
+  content: attr(data-fuse-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+  line-height: 0;
+}
+
 @container roles-list (max-width: 359px) {
   [data-roles-scroll] {
     overflow-x: auto;
@@ -717,9 +737,9 @@
   }
 }
 
-/* Brand lockup on the smallest phones: the full 28 px wordmark (with its
-   cap-height 20 px symbol) plus the nav does not fit 320 px, so the lockup
-   steps down to the section size and the symbol follows via 0.7em. */
+/* Brand lockup on the smallest phones: the full wordmark (with its symbol)
+   plus the nav does not fit 320 px, so the lockup steps down to the section
+   size and the symbol follows via 0.7em. */
 @container site-header (max-width: 379px) {
   [data-site-header-name] {
     font-size: var(--jb-text-section);

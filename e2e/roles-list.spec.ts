@@ -373,6 +373,35 @@ test('Fuse colours, 3 px aria-hidden bar and SSR fallback', async ({ page }) => 
     'checked 7 h ago',
   ]);
 
+  // J205 O2: each receipt bar is on its own line below its text, starts at
+  // the text's left edge and stays 3 px tall without a list width variable.
+  const receiptBars = await page
+    .locator('[data-fuse="receipt"]')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const text = node.querySelector('[data-fuse-text]') as HTMLElement;
+        const bar = node.querySelector('[data-fuse-bar]') as HTMLElement;
+        const textRect = text.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        return {
+          x: barRect.x,
+          textX: textRect.x,
+          top: barRect.top,
+          textBottom: textRect.bottom,
+          width: barRect.width,
+          height: barRect.height,
+          ariaHidden: bar.getAttribute('aria-hidden'),
+        };
+      }),
+    );
+  for (const item of receiptBars) {
+    expect(Math.abs(item.x - item.textX)).toBeLessThan(1);
+    expect(item.top).toBeGreaterThanOrEqual(item.textBottom + 4);
+    expect(item.width).toBeGreaterThan(20);
+    expect(item.height).toBe(3);
+    expect(item.ariaHidden).toBe('true');
+  }
+
   await openStory(page, 'product-fuse--ssr-fallback');
   const fallback = page.locator('[data-fuse]');
   await expect(fallback).toHaveCount(2);
