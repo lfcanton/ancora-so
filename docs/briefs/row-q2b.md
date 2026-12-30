@@ -1,0 +1,13 @@
+# Row Q2b (Builder): reproduce first, then guard J/K and prev/next in the Peek
+
+Evidence (read first): `docs/reviews/q2-check.md` finding S1 and S2, `docs/backlog.md` row 291, `docs/reviews/qa-repro-1.md` section F5, and the code in `app/(roles)/RolesPageClient.tsx` (`openPeek`, `replacePeekHref`, `closePeek`, `pendingPeekRef`) plus `app/@peek/(.)jobs/[idslug]/PeekRouteClient.tsx` (lines around 76-80, the J/K and prev/next callers). Q2 (commit ea98f92) fixed the double click on a row; the same class of blank page may be reachable through `router.replace` to the same target.
+
+Step 1, reproduce, no code yet. On a production build (`npm run build`, then `npx next start -p 3150`, fixture data) probe with real pointer and key events (`page.mouse` in steps, `page.keyboard`), Chromium, at 1440 wide: with a Peek open on row 1 of at least 3, (a) hold `j` with key repeat (several `keydown` events 30 ms apart, no key up between), (b) double click the Peek's "next" button 80 ms apart, (c) the same with `k` and "previous". After each, wait 3 s and record: URL, `history.length`, rows present, `[data-peek]` present, `document.body.innerText.length`. Save the probe script and output under `private/qa/q2b/` (git-ignored). Stop the server you started by its PID.
+
+Step 2, decide. If none of the cases blanks the page or leaves the Peek on the wrong posting, STOP: write the evidence into `docs/reviews/q2b.md` (what you ran, counts, "not reproduced"), change no application code, and report. If any case reproduces, fix it at the root with the smallest change that reuses the Q2 guard (a shared helper for `openPeek` and `replacePeekHref`; also clear the pending target on `popstate`, finding S2, only if you changed the ref anyway). No new pattern, tokens only.
+
+Tests (only if you changed code): a unit test pinning the guard for `replacePeekHref`; a Playwright journey `e2e/journeys/q2b-peek-keys.spec.ts` that uses real events for the cases that reproduced, asserting rows present, the Peek showing the expected posting and `history.length` grew by at most the expected amount.
+
+Gates (only if you changed code): lint 0 warnings (ignore `private/`), typecheck, `npm test -- --maxWorkers=2`, `check:stories`. Playwright: ONLY your new spec, `scripts/with-browser-slot.sh bash -c 'nice -n 10 npx playwright test e2e/journeys/q2b-peek-keys.spec.ts --project=journeys --workers=1'` (`npm run e2e` ignores extra arguments and runs the whole suite: do not use it). The wrapper waits for the load guard by itself: keep polling its output file and do NOT end your turn until it has finished.
+
+Do not commit. Report: reproduced or not, per case with numbers, files changed, root cause with evidence, counts, commands run.
