@@ -29,9 +29,9 @@ Stop at the end of each phase in the brief and wait for his go. Within a phase, 
 
 - **Data.** This project holds public information only. Never read or reference files outside this repo, and in particular nothing from any Obsidian vault on this machine. One exception: `~/Code/job-board-refs/` is read-only reference material (sister-brand screenshots). Look at it, but never copy it into the repo. No LinkedIn scraping.
 - **Commits (D15 O1, standing authorization).** Commit at the end of every closed row (merged and checked) without asking. Push only when the founder asks. Before every commit check that nothing secret is staged (`.env*`, keys, tokens). One shared checkout is fine while rows run in series; worktrees are proposed as a J decision, with a budget and removal at merge, only when rows run in parallel (playbook F10, F7).
-- **Models.** The role table in `docs/brief.md` applies (Opus designs, Flash builds, Sonnet builds the ingestion pipeline, a fresh cross-family check on every merge). Briefs name roles, not models. Flash runs through T3 `delegate_task`: give it file paths to read, not skill names.
+- **Models.** The role table in `docs/brief.md` applies (Opus designs, Flash builds every row including the ingestion pipeline, Sonnet builds only on escalation, a fresh cross-family check on every merge; J197). Briefs name roles, not models. Flash runs through T3 `delegate_task`: give it file paths to read, not skill names.
 - **Handoff.** Keep one live status file, `docs/status.md`, overwritten in place: phase, what's done, open decisions, next step, and any running delegated task (its thread title and what to do when it ends). Update it at the end of each phase and before rotating the thread.
-- **Thread rotation (J62).** The Lead rotates its own thread; the founder never does it by hand. Rotate at a phase end, after a context summary, or around 200k context (J75), at a quiet point (no review mid-flight). Open the next Lead on the Lead model in the role table. To rotate:
+- **Thread rotation (J62).** The Lead rotates its own thread; the founder never does it by hand. Rotate at a phase end, after a context summary, or at 150k context at the latest (J197, replaces J75's 200k), at the next quiet point (no review mid-flight). Check the context size at every row boundary. Open the next Lead on the Lead model in the role table. To rotate:
   1. Say so in one line.
   2. Write the handoff into `docs/status.md`.
   3. Open the next Lead thread with `t3_thread_launch` in the project root, model `claude-sonnet-5-5`. Its first message reads CLAUDE.md, the brief and status, and names any running delegated task.
@@ -58,10 +58,12 @@ Briefs name the role, never the model. This table is the only place where models
 |---|---|---|
 | Lead | Orchestration: briefs, triage of review findings, status (J74: executes the signed plan; strategic, taste and money questions go to the founder as coded decisions) | Claude Sonnet 5.5 (Claude Code) |
 | Builder | UI and ordinary rows from a spec with AC IDs | DeepSeek V4.1 Flash (T3 `delegate_task`, OpenCode `opencode-go/deepseek-v4.1-flash`): give it file paths, not skill names |
-| Pipeline builder | Ingestion, deduplication and freshness: the stateful work in `docs/architecture.md` §4 | Claude Sonnet 5.5 |
+| Pipeline builder | Ingestion, deduplication and freshness: the stateful work in `docs/architecture.md` §4 | DeepSeek V4.1 Flash, like the Builder (J197); Opus designs the states first. Sonnet 5.5 only under the Escalation rule below |
 | Checker | One fresh check per merge, from a different model family than the builder: Claude Sonnet 5.5 for Flash work; GPT via Codex (`gpt-6.2-sol`) for Sonnet and Opus work, and for spec red-teams; Gemini (Antigravity `gemini-4-neon`) when Codex is unavailable (J19) | As stated |
 | Designer | Visual and UX design, prototypes, design-system direction | Claude Opus 5.5 (Claude Code) |
 | Classifier (runtime) | Fields the rules mark as uncertain, behind the spend guard | Claude Haiku 5.5 (Anthropic API) |
+
+**Escalation to a Sonnet builder (J197).** Flash builds every row. A row goes to a Sonnet builder only after it came back with `must` findings on its implementation twice in a row against the same spec. A round caused by a changed spec, a new requirement or a finding outside the brief's scope does not count, and the next round of that row goes back to Flash. Every Sonnet build launch states its reason in the row's entry in `docs/status.md` (which two rounds, which musts); no reason, no launch. The Lead never assigns Sonnet to a whole lane or row type up front.
 
 **Fallback map (J87, playbook M15).** When a model is down or out of quota the work moves at once to the next one, the row notes it, and the original model returns at the next row boundary. Independence always holds: never two passes by the same model on one row, never the builder's model as its reviewer. Quality of each fallback is unverified until measured.
 
@@ -70,7 +72,7 @@ Briefs name the role, never the model. This table is the only place where models
 | Lead | Sonnet 5.5 | Opus 5.5 |
 | Designer | Opus 5.5 | Codex Astra (model id unverified: check `orchestrator_capabilities` first) |
 | Builder | Flash | Sonnet 5.5 |
-| Pipeline builder | Sonnet 5.5 | Codex `gpt-6.2-sol` |
+| Pipeline builder | Flash | Sonnet 5.5, then Codex `gpt-6.2-sol` |
 | Checker, Flash or Sonnet work | Sonnet 5.5 for Flash work; Codex `gpt-6.2-sol` for Sonnet/Opus work | Codex, then Gemini (Antigravity `gemini-4-neon`), then Sonnet only if Flash built the row |
 | Classifier (runtime) | Haiku 5.5 | none: rules-only (principle 7) |
 
