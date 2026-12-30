@@ -20,6 +20,33 @@ ancora is a free aggregator of product design and UX jobs, worldwide with a Euro
 5. Backlog from the first real runs: Personio adapter "schema changed" (1 board), 16 `noLocation` held-out postings, 184 pending postings (L4 resolves them).
 6. After that: gold set and harness (D11a, D11b), classifier activation (L4), launch work (L5).
 
+## Lead 25 handoff (2026-12-30 15:30Z, J62 rotation) and the J208 window
+
+You are the 25th Lead. Reports go to the oversight thread `mcp:053af039-71a6-4a75-8e67-dad5794d7238` (`t3_thread_send`, short, Spanish). Read `CLAUDE.md`, `docs/brief.md`, this file, `docs/reviews/loc1-rollout.md` (THE runbook), `docs/reviews/morning-card-2026-12-30.md`, `docs/decisions.md` J205 to J208 (next code J209, next backlog number 299).
+
+**Decided by Luis (J208 O1):** rollout window on staging after the Plan B Ingest of 17:30Z (12:30 COT), only if that run is healthy. Writes to the real database and the push are authorised for this change and only in this window. Production stays on the fixture. If anything deviates, run the rehearsed rollback at once and tell the oversight. At the end re-enable Plan B and confirm. Report: start time, each step with its time, final numbers (expected 190 published, 2 held `noLocation`, `mapped.countryOnly` 12), and the staging check.
+
+**First thing you do:** rebind the Plan B task to your own thread: `schedule_task` with `scheduledTaskId: "scheduled-task:b5443ba4-1e88-4916-9a6f-3e6c8fffa674"` and `bindToCurrentThread: true` (it is bound to the previous Lead thread, which is archived). The 15:30Z firing may have gone to the old thread: check `gh run list --workflow=ingest.yml --limit 3` and dispatch by hand if none ran after 13:30Z (the rule: skip when one is running or was created under 60 minutes ago).
+
+**State of the tree:** the main working tree is on the local branch `loc1` (clean, HEAD has LOC1, LOC2a, LOC2b, docs). `main` and `origin/main` are at da4154f plus docs; `loc1` contains `main` merged in. Nothing of LOC is pushed. Pushes of anything else wait for the oversight's OK; pushes with UI changes wait for the oversight's visual OK.
+
+**Window checklist (details in the runbook; times in UTC; write each step's time down):**
+0. 17:30Z: the Plan B run fires (or dispatch it yourself); wait for it and check it healthy: conclusion success, `claimed` and `failed: []` in the shard lines, publish `served`. If not healthy: do NOT start, tell the oversight.
+1. Pause Plan B (`schedule_task` `enabled: false`); confirm no Ingest is running or queued (`gh run list`).
+2. Pre-flight, read-only on the real database: `npm run --silent rollout -- status` must say active `rules-role-1+fields-1`. Real DB access: in ONE subshell per command, `set -a; . ./.env.local; set +a` then use `DATABASE_URL_UNPOOLED` as `DATABASE_URL` with `ALLOW_REMOTE_DB=1` (a direct, non-pooled host with TLS; never print it, never echo env). Run the rollout commands from the repo root as they are only database commands (no Next build there: any build runs in a clean worktree without `.env.local`, see the runbook guard). Note the previous publish numbers (published and `heldOut.noLocation`) from the latest generation or the publish log before changing anything.
+3. `rollout -- sweep`, then `validate` (expect coverage 100 %, `missing: 0`, `delta: 0`, `deltaRule: within-limit`). On any other result stop; nothing is visible yet.
+4. `git checkout main`, `git merge --no-ff loc1`, push `main` and `main:staging` with `git -c credential.helper= -c credential.helper='!gh auth git-credential' push ...`. Check nothing secret is staged. This also deploys Production (alias `ancora-lyart.vercel.app`, fixture); that is expected.
+5. Wait until the Vercel deployment of the pushed commit is READY for BOTH the preview of `staging` and Production: Vercel API with the one-day token read from `/Users/luisfernandocanton/.t3/userdata/secrets/files/ea46ac5837b2abb7137f1feea7d00e57` (team `team_LEwfwoCL0yUsK1Tvp5EiHp4i`, project `prj_hdZ6A9vgQUUJd7K4EhFIQg4oWU7h`; never print it). The token was alive (HTTP 200) at 15:28Z.
+6. Activate at once: `ALLOW_STAGING_ACTIVATION=1 ... rollout -- activate --expected-active "rules-role-1+fields-1" --staging-waiver "LOC rules and country-level places, staging only (J207 O2, J208)"`.
+7. Dispatch the Ingest (`gh workflow run ingest.yml`), wait for success, read the publish JSON line (`outcome served`, `g`) and the build report numbers in the log.
+8. Verify: `rollout -- status` (active `fields-2`, waiver yes, public launch blocked); numbers 190 / 2 / countryOnly 12 against the previous generation; staging check by `curl` with the project's protection bypass: read the project's bypass secret from the Vercel API (`GET /v9/projects/<id>`, `protectionBypass`), send it only as the header `x-vercel-protection-bypass`, never print it; check `/` shows a `Poland` row and `Canada, United States` rows, one `/jobs/<id>` of each reads `Peloton · Poland` and Work mode `Not stated`, and the country filter `?country=...` (use the URL the UI produces) lists them; also check Production (`ancora-lyart.vercel.app`) still shows the fixture ("Gridline Analytics").
+9. Re-enable Plan B (`enabled: true`), confirm, report to the oversight with the times.
+ROLLBACK (rehearsed, `docs/reviews/loc2r.md`): label back (`rollout -- rollback --to "rules-role-1+fields-1" --expected-active "rules-role-1+fields-2"`), `git revert -m 1` of the merge on `main` and push (main and staging), dispatch the Ingest, verify 175 / 17 and no Poland row. Triggers: step 3 or 8 numbers off, a wrong city or country on staging, Vercel not Ready, an unexpected failure.
+
+**After the window:** one small row for J205 O2 (freshness bar of the Peek on its own line, same width as the list's) and J206 O1 (wordmark to the 24 px step): brief, Flash, Sonnet check, screenshots to the oversight BEFORE any push. Backlog 298 has out-of-guide polish items.
+
+**Still open:** revoke the Vercel one-day token at the end (J105): it is alive; ask the oversight to have Luis revoke it after the window and the J205/J206 row. J203 theme control position and row Q6; PRIV-1 signature; default Latin America region chip; Personio board id 1 check on 2026-12-31 after 03:02Z (healthy yes/no and how many of its 68 are in scope). The GitHub cron of the Ingest has fired once in many slots (11:44Z): Plan B stays until it fires twice in a row.
+
 ## Working repository (J192)
 
 Development happens in a normal clone of this repository. The earlier private checkout is a frozen archive and is never pushed.
