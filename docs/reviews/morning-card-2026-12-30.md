@@ -14,7 +14,7 @@ Published roles **175 to 190**, held for no location **17 to 2**. The 15 more ar
 ## Rollout window proposed
 - **Need from you:** permission to write the new classification rows to the real database and to flip the active rules label (a staging waiver, public launch stays blocked), and a time.
 - **Duration:** about 30 minutes end to end. Sweep, validate and the push about 10 minutes (the label and code disagree for seconds, between the push and the activation, while no Ingest runs), then one publishing Ingest of 3 to 17 minutes, then 5 minutes of checks on staging. Best done right after a successful Ingest, so the roles have about 7 hours of freshness left.
-- **Rollback:** two steps done together, about 5 minutes plus one publishing Ingest: the label back to the previous one, and a revert of the merge (data and web together). Rehearsed locally: the numbers return exactly (175 and 17).
+- **Rollback:** two steps done together, about 5 minutes plus one publishing Ingest: the label back to the previous one, and a revert of the merge (data and web together). The label rollback was rehearsed locally for the first part of the change (numbers returned exactly, 175 and 17); the combined rollback with the web revert has not been rehearsed (it can be, on request).
 - **What a visitor sees:** nothing changes for existing roles; during the seconds of disagreement, a role that is new in an Ingest running at that moment would wait for the next one (no Ingest runs then). Production is unaffected.
 
 ## Cron state (decide before the window)
