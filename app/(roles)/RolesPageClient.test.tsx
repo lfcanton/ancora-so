@@ -233,6 +233,23 @@ function setIntersection(
   });
 }
 
+function useDesktopMatchMedia(): void {
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: query === '(min-width: 900px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    })),
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(FIXTURE_NOW));
@@ -889,6 +906,35 @@ describe('RolesPageClient', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: /All roles/ }),
     );
+  });
+
+  test('openPeek pushes once for a duplicate click while the peek navigation is pending', () => {
+    useDesktopMatchMedia();
+    renderPage();
+    const links = jobLinks();
+    expect(links.length).toBeGreaterThan(0);
+    const href = links[0].getAttribute('href') ?? '';
+
+    fireEvent.click(links[0]);
+    expect(navigationMocks.push).toHaveBeenCalledTimes(1);
+    expect(navigationMocks.push).toHaveBeenLastCalledWith(href, {
+      scroll: false,
+    });
+
+    fireEvent.click(links[0]);
+    expect(navigationMocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  test('openPeek does not push when the clicked row is already the open peek URL', () => {
+    useDesktopMatchMedia();
+    renderPage();
+    const link = jobLinks()[0];
+    const href = link.getAttribute('href') ?? '';
+    navigationMocks.pathname.current = href;
+    window.history.replaceState(null, '', href);
+
+    fireEvent.click(link);
+    expect(navigationMocks.push).not.toHaveBeenCalled();
   });
 
   test('probe: a client clock 45 minutes ahead triggers zero expiry refetches and cannot skew ages', () => {

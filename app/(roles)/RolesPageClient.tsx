@@ -229,6 +229,7 @@ export function RolesPageClient({
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const lastInterestKeyRef = useRef<string | null>(null);
   const dropLockRef = useRef(false);
+  const pendingPeekRef = useRef<string | null>(null);
   const beacon = useBeaconClient();
   const [railOpen, setRailOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -354,9 +355,19 @@ export function RolesPageClient({
         return;
       }
       event.preventDefault();
+      const target = `${row.href}${listSearch}`;
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (target === current || pendingPeekRef.current === target) {
+        // Clicking the open row, the second click of a double click, or a
+        // click while the push is still in flight must not navigate again:
+        // a second push to the current intercepted `/jobs` URL replaces the
+        // Roles children slot with Next's default and blanks the viewport (Q2).
+        return;
+      }
+      pendingPeekRef.current = target;
       listScrollRef.current =
         typeof window === 'undefined' ? null : window.scrollY;
-      router.push(`${row.href}${listSearch}`, { scroll: false });
+      router.push(target, { scroll: false });
     },
     [router, listSearch],
   );
@@ -371,6 +382,9 @@ export function RolesPageClient({
   }, [router, listUrl]);
 
   const listScrollRef = useRef<number | null>(null);
+  useEffect(() => {
+    pendingPeekRef.current = null;
+  }, [pathname]);
   const previousPeekIdRef = useRef<string | null>(null);
   useEffect(() => {
     const previous = previousPeekIdRef.current;
