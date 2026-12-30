@@ -1,0 +1,22 @@
+# Row LOC2R (Pipeline builder): rehearse the COMBINED rollback on the local copy
+
+Why: the oversight will not take a rollout window to the founder with an unrehearsed rollback. The rollback of the combined change (LOC1, LOC2a, LOC2b) is: the rules label back to `rules-role-1+fields-1` AND the code back to the pre-change tree (the local branch `main` is exactly that tree: it has none of the three rows) AND a new publish. Measure it, and find out what the web does in between.
+
+Same environment rules and guards as `docs/briefs/row-loc2v.md` (read it and its final "Guards" section, binding): branch `loc1` stays checked out in the main working tree and you do not switch branches there; no production credentials in the environment of any command except the single `pg_dump` (own subshell, `private/qa/loc2r/` only, deleted at the end, stop and report on any visitor data); the publisher aborts unless the destination host is `127.0.0.1`; the real database is read ONCE; nothing is committed or pushed; browser runs only through `scripts/with-browser-slot.sh`, but prefer `curl` of the server-rendered HTML for this row (list rows, place texts, status codes), no Playwright needed. Stop only the processes you started, by PID. Application code is not changed.
+
+Setup:
+- The pre-change tree: `git worktree add private/qa/loc2r/main-tree main` (git-ignored directory inside the repo), symlink `node_modules` from the repo root into it. Remove the worktree and the symlink at the end (`git worktree remove --force`).
+- A local copy of the real database as in LOC2V (restore the same tables).
+
+Steps (record wall time of each, and the counts of each published generation: `postings`, `heldOut.noLocation`, `mapped.countryOnly` when the field exists):
+1. STATE A, the real situation today: on the copy, active label `fields-1`; build and publish a generation `G_A` with the pre-change tree (`main-tree`) through the loopback publisher (the same mechanism as in LOC2V; its scripts are under `private/qa/loc2v/` if still there, otherwise rebuild them). Expect about 175 published, 17 held.
+2. STATE B, after the rollout: with the `loc1` tree, `rollout sweep`, `validate`, `activate --staging-waiver "LOC2R local rehearsal"` (env `ALLOW_STAGING_ACTIVATION=1`), then publish `G_B` with the `loc1` tree. Expect 190 published, 2 held. Serve it to a web built from `loc1` (`npm run build`, production server, live mode as in LOC2V) and confirm with curl that a Poland role reads `Poland`.
+3. THE GAP, in both orders, measured with the ingest of one board (the local copy's Stripe board, made due locally only):
+   a. pointer back first, code still `loc1`: `rollout rollback --to "rules-role-1+fields-1" --expected-active "rules-role-1+fields-2"` from the `loc1` tree, then run the ingest of that one board with the `loc1` tree: does the new or edited posting get a current row or is it invisible (the check predicted: invisible, `activeUnmapped`)? Record the ingest summary line.
+   b. code back first, pointer still `fields-2`: ingest of the same board with the `main-tree`: record the same.
+   Say which order leaves the shorter or safer gap and why (the answer goes into the runbook).
+4. THE WEB BETWEEN: start a web built from the `main-tree` (pre-change web: `npm run build` inside the worktree) in live mode pointed at `G_B` (a generation that carries `place_countries`): record the HTTP status of `/` and of one `/jobs/<id>`, whether the page renders roles, and the exact visible error or empty state, if any. This is the "what does the old web show when it meets the new data" unknown.
+5. THE ROLLBACK END STATE: label at `fields-1` (rollback done), pre-change tree: publish `G_C` with the `main-tree` publisher. Serve it to the `main-tree` web and confirm with curl: published count and `noLocation` back to the STATE A numbers (about 175 and 17), no `Poland` row. Record the total time from the start of the rollback command to the moment curl shows the old numbers, EXCLUDING the Vercel build (state it, and time the two `npm run build` runs separately so the oversight can estimate Vercel's).
+6. Cleanup: stop servers and the local Postgres by PID, delete the dump, temp dirs, the worktree and the symlink; say so in the report.
+
+Report to `docs/reviews/loc2r.md`: commands (no URLs), the table of timings and counts for A, B, the gap in both orders, the old web on new data (exact result), C, and a recommended rollback order for the runbook with its measured duration. Anything unexpected first. Do not commit.
