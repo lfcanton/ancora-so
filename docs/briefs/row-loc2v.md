@@ -18,3 +18,10 @@ Goal: prove, with real data, that a country-only role goes through the whole pat
 6. Cleanup: stop the web server and the loopback server and the local Postgres by their PIDs, delete the dump and any temp dirs; say so in the report.
 
 Do not change application code. Report to `docs/reviews/loc2v.md`: commands without URLs, the numbers (before, after), what the ingest step did or why it was skipped, the assertion list with observed text, the screenshot paths, anything unexpected, and whether the publish-to-web path worked unmodified. Do not commit.
+
+## Guards added by the oversight (binding)
+
+1. Start every command of this row WITHOUT production credentials or a Vercel token in the environment: use `env -i` plus the minimum (PATH, HOME, the local `DATABASE_URL`, the vars listed above) for the sweep, the ingest, the publisher and the web server. Only the single `pg_dump` command reads `.env.local`, inside its own subshell. The publisher script must abort before any request unless its destination host is exactly `127.0.0.1` (check in the script, print the check).
+2. The real database is read ONCE, by the dump. Everything else writes only to the local copy.
+3. If the Stripe ingest needs any change to application code, skip it and take the screenshots from the roles already in the copy.
+4. In the report put the real `heldOut.noLocation` and `mapped.countryOnly` numbers next to what was expected (17 to 6 or fewer, and 12) and explain any difference.
