@@ -21,7 +21,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shard-count: ${{ steps.plan.outputs.shard-count }}
     steps:
-      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+      - uses: actions/checkout@v7 # TODO pin SHA (needs network)
         with:
           persist-credentials: false
 
@@ -80,7 +80,7 @@ jobs:
       matrix:
         shard: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+      - uses: actions/checkout@v7 # TODO pin SHA (needs network)
         with:
           persist-credentials: false
 
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4 # TODO pin SHA (needs network)
+      - uses: actions/checkout@v7 # TODO pin SHA (needs network)
         with:
           persist-credentials: false
 
