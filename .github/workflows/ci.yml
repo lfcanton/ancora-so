@@ -54,7 +54,7 @@ jobs:
       - name: Lighthouse budget
         run: npm run build && npm run lighthouse
 
-      - uses: actions/upload-artifact@v4 # TODO pin SHA (needs network)
+      - uses: actions/upload-artifact@v7 # TODO pin SHA (needs network)
         if: always()
         with:
           name: lighthouse-report
