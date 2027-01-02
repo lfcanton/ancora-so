@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4 # TODO pin SHA (needs network)
+      - uses: actions/setup-node@v7 # TODO pin SHA (needs network)
         with:
           node-version: 24
           cache: npm
